@@ -24,3 +24,12 @@ build/
 
 # Cloudflare wrangler local state
 .wrangler/
+
+# Claude Code Game Studios（CCGS）本地状态
+project.local.yaml
+CLAUDE.local.md
+production/session-logs/
+production/session-state/
+.claude/agent-memory/
+.scratch/
+studio-docs/consistency-failures.md
