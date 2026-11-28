@@ -1,0 +1,4 @@
+# CCGS 的 bash 脚本必须保持 LF，否则在 Windows（autocrlf=true）检出后 bash 会报 $'\r'
+*.sh text eol=lf
+*.awk text eol=lf
+*.tsv text eol=lf
