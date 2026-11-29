@@ -25,7 +25,14 @@ public sealed record SimulSlotView(int Index, bool IsSafe, bool IsTemporary, int
 /// <see cref="Effective"/> 只是生效判定（J2）。望台、军旗只在回合开始读一次（L5）：回合中途才装上的望台 / 军旗此处为真，但本回合的候选与顺位不变，下回合开始才起作用；
 /// 本回合实际读到的望台见结构参数、军旗见顺位形成过程。号令、战鼓、百变按当前 / 锁定的配置读，与本字段一致。
 /// </remarks>
-public sealed record SimulHeldRelic(int Id, RelicKind Kind, Coord Cell, int AcquiredRound, int? Slot, bool Effective, bool EffectiveNextRound);
+public sealed record SimulHeldRelic(int Id, RelicKind Kind, Coord Cell, int AcquiredRound, int? Slot, bool Effective, bool EffectiveNextRound)
+{
+    /// <summary>
+    /// 本回合不起作用（L5 / B3 E7）：生效的望台或军旗，但回合开始时没有被读到（回合中途才装上）——本回合的候选与顺位不变，下回合开始才起作用。
+    /// 只对望台、军旗可能为真。
+    /// </summary>
+    public bool NotAppliedThisRound { get; init; }
+}
 
 /// <summary>
 /// 一名玩家的信物配置（simul-b J2 / J5，v0.1 §6.2 对所有玩家公开）：持有列表（按进入列表的先后）、全部插槽（5 个固定槽 + 临时槽）、每件持有信物的状态。

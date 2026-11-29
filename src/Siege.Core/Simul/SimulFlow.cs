@@ -39,6 +39,7 @@ public sealed class SimulFlow
     private ImmutableArray<SimulMapRelic> _landedThisRound = [];
     private RelicForecast? _forecastThisRound;
     private ImmutableArray<SimulRelicChange> _startChanges = [];
+    private ImmutableHashSet<int> _readAtStart = [];
 
     private SimulFlow(MapData map, GameBoard board, GameSeed seed, ImmutableArray<PlayerId> players, SimulOptions options)
     {
@@ -294,11 +295,14 @@ public sealed class SimulFlow
     public SimulLoadoutView LoadoutOf(PlayerId player)
     {
         Require(player);
-        return _relics.LoadoutView(player, Round);
+        return _relics.LoadoutView(player, Round, _readAtStart);
     }
 
     /// <summary>信物的公开视图：地图上的信物、全员配置、待落位的预告、本回合的顺位形成过程。</summary>
-    public SimulRelicsView Relics() => new(_relics.OnMap(), _relics.Loadouts(Round), _relics.Pending, _formation);
+    public SimulRelicsView Relics() => new(_relics.OnMap(), _relics.Loadouts(Round, _readAtStart), _relics.Pending, _formation);
+
+    /// <summary>本回合开始时实际读到的望台与军旗编号（B3 E7：区分"生效但本回合不起作用"）。</summary>
+    public ImmutableHashSet<int> RelicsReadAtRoundStart => _readAtStart;
 
     /// <summary>本回合开始时为该玩家读到的生效望台件数（展示数 / 选取数的加成只按它算，L5；回合中途换入的不计）。</summary>
     public int RoundStartWatchtowersOf(PlayerId player) => Require(player).RoundStartWatchtowers;
@@ -382,7 +386,7 @@ public sealed class SimulFlow
         ImmutableArray<PlayerId> order = _order;
 
         // 全员提交（统一揭晓）起信物配置锁定到本回合结算完成（Q01）：结算期间没有任何换装入口；记下锁定时的配置供报告与日志。
-        ImmutableArray<SimulLoadoutView> locked = _relics.Loadouts(Round);
+        ImmutableArray<SimulLoadoutView> locked = _relics.Loadouts(Round, _readAtStart);
 
         // 4. 揭晓：按顺位公开全部批次；提交的单位一律从手牌扣除（冲突落败的也扣）。
         // 顺位外的参赛玩家只可能来自测试接缝改写的顺位，排在最后揭晓、不执行围杀步骤。
@@ -529,6 +533,14 @@ public sealed class SimulFlow
         _startChanges = returned.ToImmutable();
         _formation = SimulRelicRules.ApplyBanners(order, p => _relics.EffectiveBanners(p, Round));
         _order = _formation.Final;
+        var read = ImmutableHashSet.CreateBuilder<int>();
+        read.UnionWith(_formation.Steps.Select(s => s.RelicId));
+        foreach (PlayerId p in _order)
+        {
+            read.UnionWith(_relics.EffectiveIds(p, RelicKind.Watchtower, Round));
+        }
+
+        _readAtStart = read.ToImmutable();
         _s0 = Board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
         foreach (PlayerId p in _order)

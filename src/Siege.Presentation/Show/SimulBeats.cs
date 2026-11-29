@@ -20,7 +20,7 @@ public static class SimulBeats
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(report);
-        ImmutableArray<SettlementBeat> settlement = SettlementBeats.Generate(before, after, record: null);
+        ImmutableArray<SettlementBeat> settlement = WithSimulRelics(SettlementBeats.Generate(before, after, record: null), report);
         if (report.Conflicts.IsEmpty)
         {
             return settlement;
@@ -31,5 +31,22 @@ public static class SimulBeats
             .. report.Conflicts.Select(c => new ConflictCallout(c.Cell, Labels.SimulConflictBanner(c), Labels.SimulConflictCallout(c))),
         ]);
         return [conflicts, .. settlement];
+    }
+
+    /// <summary>
+    /// B3 E11：新玩法的信物节拍按本回合报告的取得 / 失去 / 退回列表记录生成（<see cref="SimulTexts.RelicChange"/>），替换现有节拍生成按两份盘面之差得出的"拾取"节拍；
+    /// 位置与现有信物节拍相同（落子、提子之后，军势揭示与势力之前）。本回合没有信物变化时不出信物节拍；经典模式不经这里。
+    /// </summary>
+    internal static ImmutableArray<SettlementBeat> WithSimulRelics(ImmutableArray<SettlementBeat> settlement, SimulRoundReport report)
+    {
+        List<SettlementBeat> beats = [.. settlement.Where(b => b is not RelicRevealBeat)];
+        if (report.RelicChanges.IsEmpty)
+        {
+            return [.. beats];
+        }
+
+        int at = beats.FindLastIndex(b => b is PlacementBeat or CaptureBeat) + 1;
+        beats.Insert(at, new RelicRevealBeat([.. report.RelicChanges.Select(c => new RevealedRelic(c.Cell, SimulTexts.RelicChange(c)))]));
+        return [.. beats];
     }
 }

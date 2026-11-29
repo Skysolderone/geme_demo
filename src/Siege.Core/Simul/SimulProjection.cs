@@ -3,6 +3,7 @@ using System.Numerics;
 using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Match;
+using Siege.Core.PieceRelics;
 using Siege.Core.Preview;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
@@ -52,6 +53,8 @@ public static class SimulProjection
         SimulFlow.Seat seat = flow.SeatOf(viewer);
 
         GameBoard board = flow.Board.Clone();
+        SimulRelicsView relics = flow.Relics();
+        AttachRelics(board, relics);
         string serialized = board.Serialize();
         bool preparing = flow.Phase == SimulPhase.InProgress && flow.Stage == SimulStage.Prep
             && seat.Status == PlayerStatus.Active && !seat.Submitted;
@@ -79,7 +82,7 @@ public static class SimulProjection
             board,
             serialized,
             power,
-            RelicForecast: null,
+            relics.Forecast,
             flow.Hands.PublicViews(),
             PassStreak: 0,
             Result: null,
@@ -104,8 +107,23 @@ public static class SimulProjection
 
         return new SimulViewerPayload(viewer, view, supplement, flow.Hands.PrivateViewOf(viewer), preview, check, zones)
         {
-            Relics = flow.Relics(),
+            Relics = relics,
         };
+    }
+
+    /// <summary>
+    /// B3 E1：把新玩法的信物挂进<b>投影盘面副本</b>的信物层（编号与种类原样，地图刷出件），供现有默认盘面视图画地图信物 / 有主信物；来源格不可落子或已有信物时跳过。
+    /// 只用于显示：投影的势力取 <see cref="SimulFlow.Power"/>（结算口径，读不带信物的正式盘面），不按这份副本重算；正式盘面与 <see cref="SimulFlow.PublicView"/> 的盘面都不挂信物。
+    /// </summary>
+    internal static void AttachRelics(GameBoard board, SimulRelicsView relics)
+    {
+        foreach (SimulMapRelic relic in relics.OnMap)
+        {
+            if (board.Map.IsPlayable(relic.Cell) && board.RelicAt(relic.Cell) is null)
+            {
+                board.AttachRelic(relic.Cell, RelicToken.Spawned(relic.Id, relic.Kind));
+            }
+        }
     }
 
     /// <summary>把新玩法势力装回既有的势力快照：独占 / 计分格与总势力换成修正后的值，棋串军势原样，名次按修正后的总势力重排（与现有名次同一实现）。</summary>

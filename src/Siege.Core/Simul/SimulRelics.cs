@@ -40,6 +40,9 @@ public static class SimulRelicRules
     /// <summary>百变：每件加的临时槽数，<b>未校准的初值 1</b>。</summary>
     public const int UncalibratedChameleonSlots = 1;
 
+    /// <summary>只在回合开始读一次的种类（L5）：望台、军旗。</summary>
+    public static bool IsReadAtRoundStart(RelicKind kind) => kind is RelicKind.Watchtower or RelicKind.Banner;
+
     /// <summary>该下标是否安全槽。</summary>
     public static bool IsSafeSlot(int slot) => slot is >= 0 and < SafeSlots;
 
@@ -199,6 +202,10 @@ internal sealed class SimulRelicLedger
         _loadouts[player].Equipped().Count(e => _relics[e.Id].Kind == kind && SimulRelicRules.IsEffective(e.Slot, _relics[e.Id].AcquiredRound!.Value, round));
 
     /// <summary><paramref name="player"/> 本回合生效的军旗（插槽下标、编号），按槽位顺序（固定槽 0–4，再临时槽）。</summary>
+    /// <summary><paramref name="player"/> 在第 <paramref name="round"/> 回合生效的 <paramref name="kind"/> 的编号，按槽位顺序。</summary>
+    internal IEnumerable<int> EffectiveIds(PlayerId player, RelicKind kind, int round) =>
+        _loadouts[player].Equipped().Where(e => _relics[e.Id].Kind == kind && SimulRelicRules.IsEffective(e.Slot, _relics[e.Id].AcquiredRound!.Value, round)).Select(e => e.Id);
+
     internal IEnumerable<(int Slot, int RelicId)> EffectiveBanners(PlayerId player, int round) =>
         _loadouts[player].Equipped().Where(e => _relics[e.Id].Kind == RelicKind.Banner && SimulRelicRules.IsEffective(e.Slot, _relics[e.Id].AcquiredRound!.Value, round));
 
@@ -304,7 +311,10 @@ internal sealed class SimulRelicLedger
     internal ImmutableArray<SimulMapRelic> OnMap() => [.. _relics.Values.Select(r => r.View())];
 
     /// <summary>某玩家在第 <paramref name="round"/> 回合的信物配置视图。</summary>
-    internal SimulLoadoutView LoadoutView(PlayerId player, int round)
+    /// <param name="player">玩家。</param>
+    /// <param name="round">当前回合。</param>
+    /// <param name="readAtStart">本回合开始时实际读到的望台 / 军旗编号（E7）；生效的望台 / 军旗不在其中即标"本回合不起作用"。<c>null</c> 即不标。</param>
+    internal SimulLoadoutView LoadoutView(PlayerId player, int round, IReadOnlySet<int>? readAtStart = null)
     {
         Loadout l = _loadouts[player];
         ImmutableArray<SimulSlotView> slots =
@@ -323,14 +333,18 @@ internal sealed class SimulRelicLedger
             Relic r = _relics[id];
             int acquired = r.AcquiredRound!.Value;
             bool effective = SimulRelicRules.IsEffective(slot, acquired, round);
-            held.Add(new SimulHeldRelic(id, r.Kind, r.Cell, acquired, slot, effective, EffectiveNextRound: !effective));
+            held.Add(new SimulHeldRelic(id, r.Kind, r.Cell, acquired, slot, effective, EffectiveNextRound: !effective)
+            {
+                NotAppliedThisRound = effective && readAtStart is not null && SimulRelicRules.IsReadAtRoundStart(r.Kind) && !readAtStart.Contains(id),
+            });
         }
 
         return new SimulLoadoutView(player, [.. l.List], slots, [.. held]);
     }
 
     /// <summary>全员的信物配置视图（按玩家编号）。</summary>
-    internal ImmutableArray<SimulLoadoutView> Loadouts(int round) => [.. _loadouts.Keys.Select(p => LoadoutView(p, round))];
+    internal ImmutableArray<SimulLoadoutView> Loadouts(int round, IReadOnlySet<int>? readAtStart = null) =>
+        [.. _loadouts.Keys.Select(p => LoadoutView(p, round, readAtStart))];
 
     // ---------- 测试接缝 ----------
 

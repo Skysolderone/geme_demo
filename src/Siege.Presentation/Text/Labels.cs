@@ -271,12 +271,13 @@ public static class Labels
 
     /// <summary>
     /// 冲突的横幅文字：<c>E5 冲突：金方(P0) 3 : 银方(P1) 2，金方(P0) 胜</c>；有掷骰时在胜者前加 <c>掷骰 3 : 3 → 5 : 2，</c>。
+    /// 战力含信物加成的投入者在战力后加 <c>（信物 +n）</c>（simul-b B3 E10），如 <c>金方(P0) 3（信物 +1） : 银方(P1) 2</c>；没有加成时文字与段 A 相同。
     /// 战力与骰点原样取自 Core 的冲突记录，本层不重算。
     /// </summary>
     public static string SimulConflictBanner(Core.Simul.SimulConflict conflict)
     {
         ArgumentNullException.ThrowIfNull(conflict);
-        string powers = string.Join(" : ", conflict.Entrants.Select(e => $"{Player(e.Player)} {e.Power}"));
+        string powers = string.Join(" : ", conflict.Entrants.Select(e => $"{Player(e.Player)} {e.Power}{(e.RelicBonus != 0 ? $"（信物 +{e.RelicBonus}）" : string.Empty)}"));
         string dice = conflict.Rolls.IsEmpty ? string.Empty : "掷骰 " + string.Join(" → ", conflict.Rolls.Select(r => string.Join(" : ", r.Select(d => d.Value)))) + "，";
         return $"{conflict.Cell.ToNotation()} 冲突：{powers}，{dice}{Player(conflict.Winner)} 胜";
     }
