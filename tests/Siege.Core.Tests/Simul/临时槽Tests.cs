@@ -6,7 +6,7 @@ using static Siege.Core.Tests.Simul.SimulFixtures;
 namespace Siege.Core.Tests.Simul;
 
 /// <summary>openspec/specs/simultaneous-round —— Requirement: 临时槽（simul-b J3；v0.1 §5.3；Q12、L6）。算例 F9 取自 design.md。</summary>
-/// <remarks>变异记录（B1 实跑）：M5 临时槽缩减不退回 → 红 3（本类全部）；M9 缩减后连锁重算 → 红 1（临时槽缩减只退一次不连锁）；M11 回合开始不重算临时槽 → 红 1（同上）。</remarks>
+/// <remarks>变异记录（B1 实跑）：M5 临时槽缩减不退回 → 红 3（本类全部）；M9 缩减后连锁重算 → 红 1（临时槽缩减只退一次不连锁）；M11 回合开始不重算临时槽 → 红 1（同上）；M12 回合开始先读军旗再重算临时槽（L6-b 改回去）→ 红 1（回合开始先重算临时槽再读军旗与望台）。</remarks>
 public sealed class 临时槽Tests
 {
     [Fact]
@@ -84,5 +84,37 @@ public sealed class 临时槽Tests
         SimulRelicChange back = Assert.Single(two.RoundStartRelicChanges);
         Assert.Equal((SimulRelicChangeKind.ReturnedToList, ids[3], P0), (back.Change, back.RelicId, back.Player));
         Assert.Empty(two.RelicChanges);
+    }
+
+    [Fact]
+    public void 回合开始先重算临时槽再读军旗与望台()
+    {
+        // L6-b：同上的局面，但留在多出的临时槽（槽 5）里的是军旗 B。第 2 回合开始先重算临时槽（B 退回列表），再按顺位应用军旗——
+        // 基础顺位 P1 > P0（P1 单位多），B 不再生效，顺位不变、形成过程没有调整。
+        SimulFlow flow = Started(2, f =>
+        {
+            f.Debug.Stones(P0, "C3", "D3", "E3", "F3");
+            f.Debug.Stones(P1, "C8", "D8", "E8", "F8", "G8", "H8", "J8", "K8");
+        });
+        int c1 = flow.Debug.GrantRelic(P0, "C3", RelicKind.Chameleon, 0);
+        int c2 = flow.Debug.GrantRelic(P0, "D3", RelicKind.Chameleon, 0);
+        int c3 = flow.Debug.GrantRelic(P0, "E3", RelicKind.Chameleon, 0);
+        int banner = flow.Debug.GrantRelic(P0, "F3", RelicKind.Banner, 0);
+        SimulPrep prep = flow.PrepFor(P0);
+        prep.Equip(c1, 0);
+        prep.Equip(c2, 1);
+        prep.Equip(banner, 5);
+        prep.Equip(c3, 6);
+        prep.Unequip(0);
+        prep.Unequip(1);
+        Assert.Equal(banner, flow.Loadout(P0).Slots[5].RelicId);
+        Assert.True(flow.Loadout(P0).Relic(banner).Effective);
+
+        flow.Play(P0, "C5");
+        SimulOrderFormation formation = flow.Relics().OrderFormation!;
+        Assert.Equal([P1, P0], formation.Base);
+        Assert.Empty(formation.Steps);
+        Assert.Equal([P1, P0], flow.Order);
+        Assert.Null(flow.Loadout(P0).Relic(banner).Slot);
     }
 }

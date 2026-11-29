@@ -300,6 +300,9 @@ public sealed class SimulFlow
     /// <summary>信物的公开视图：地图上的信物、全员配置、待落位的预告、本回合的顺位形成过程。</summary>
     public SimulRelicsView Relics() => new(_relics.OnMap(), _relics.Loadouts(Round), _relics.Pending, _formation);
 
+    /// <summary>本回合开始时为该玩家读到的生效望台件数（展示数 / 选取数的加成只按它算，L5；回合中途换入的不计）。</summary>
+    public int RoundStartWatchtowersOf(PlayerId player) => Require(player).RoundStartWatchtowers;
+
     /// <summary>本人此刻可部署的格（单枚口径，见 <see cref="SimulRules.DeployableCells"/>）。</summary>
     internal ImmutableArray<Coord> DeployableCells(PlayerId player)
     {
@@ -508,8 +511,8 @@ public sealed class SimulFlow
     // ---------- 内部 ----------
 
     /// <summary>
-    /// 回合开始（J2-1）：信物落位与预告（simul-b J2）→ 在基础顺位上应用生效的军旗（J3）→ 记 S0 → 重算临时槽 →
-    /// 按最终顺位逐人开准备（部署上限 <see cref="SimulRules.DeployLimit"/>，展示数 / 选取数加生效望台）并预抽征召候选（K5）。
+    /// 回合开始（J2-1）：信物落位与预告（simul-b J2）→ 重算临时槽（L6-b：先于一切读取，即将被清掉的临时槽里的信物本回合不生效）→
+    /// 在基础顺位上应用生效的军旗（J3）→ 记 S0 → 按最终顺位逐人开准备（部署上限 <see cref="SimulRules.DeployLimit"/>，展示数 / 选取数加生效望台）并预抽征召候选（K5）。
     /// 望台与军旗只在这里读一次，本回合之后再换入不回溯（L5）。
     /// </summary>
     private void StartRound(ImmutableArray<PlayerId> order)
@@ -517,10 +520,6 @@ public sealed class SimulFlow
         Round++;
         Stage = SimulStage.Prep;
         (_landedThisRound, _forecastThisRound) = _relics.StartRound(Board, Seed, Round, _players.Length);
-        _formation = SimulRelicRules.ApplyBanners(order, p => _relics.EffectiveBanners(p, Round));
-        _order = _formation.Final;
-        _s0 = Board.Clone();
-        _s0Life = LifeShapeReport.Analyze(_s0);
         var returned = ImmutableArray.CreateBuilder<SimulRelicChange>();
         foreach (PlayerId p in _players)
         {
@@ -528,6 +527,10 @@ public sealed class SimulFlow
         }
 
         _startChanges = returned.ToImmutable();
+        _formation = SimulRelicRules.ApplyBanners(order, p => _relics.EffectiveBanners(p, Round));
+        _order = _formation.Final;
+        _s0 = Board.Clone();
+        _s0Life = LifeShapeReport.Analyze(_s0);
         foreach (PlayerId p in _order)
         {
             Seat seat = _seats[p];

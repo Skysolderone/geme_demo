@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using Siege.Core.Batch;
 using Siege.Core.Board;
+using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 
@@ -13,13 +14,20 @@ public sealed record SimulAiDecision(
     ImmutableArray<PieceType> Recruited,
     ImmutableArray<Placement> Placements,
     int Evaluated,
-    BigInteger ExpectedGain);
+    BigInteger ExpectedGain)
+{
+    /// <summary>本回合准备阶段做的信物换装（simul-b J6，按先后；"#编号→槽 n" / "#编号↔槽 a,b"）。</summary>
+    public ImmutableArray<string> RelicMoves { get; init; } = [];
+}
 
 /// <summary>
 /// 新玩法的最简贪心 AI（simul-a G6 / design J4）。只读三样东西：公开视图（回合开始盘面 S0、活形、势力、名册）、本人的准备句柄（手牌、征召面板、
 /// 可部署格与校验）、对局计分版本；<b>不读</b>任何人的暂放，<b>不消费</b>任何随机。合法性只经句柄（<see cref="SimulPrep.Check"/>）判定，提交也走句柄。
 /// </summary>
 /// <remarks>
+/// <para>simul-b（J6）：征召之前先装槽——按"军旗 &gt; 号令 &gt; 战鼓 &gt; 望台 &gt; 百变"把持有列表里的信物装进空槽，满了就替换优先级更低的；
+/// 稀有件优先放安全槽（槽 0、1）。部署上限读句柄（<see cref="SimulPrep.DeployLimit"/>，含生效号令）。
+/// 选点时给中立信物的来源格一个固定加分 <see cref="UncalibratedRelicCellBonus"/>（只为让 AI 会去抢信物，数值未校准、只记录不调）。</para>
 /// <para>三步：① 征召——按基础战力从高到低（同值按面板下标）选满免费选取数；② 选点——逐枚贪心：对每个候选格推演"只有自己落下"
 /// （<see cref="SimulRules.ProjectAlone"/>）后的新玩法势力，取增量最大且校验通过的格，再在该格上比较手里各类型的增量取最大者；增量 ≤ 0 即停；③ 提交。</para>
 /// <para>候选格：可部署格中与任一单位切比雪夫距离 ≤ <see cref="CandidateReach"/> 的格；盘面附近没有单位时取全部可部署格。并列一律按坐标字典序、类型枚举序打破。</para>
@@ -29,6 +37,20 @@ public static class SimulGreedyAi
 {
     /// <summary>候选格预筛的半径（切比雪夫距离）。</summary>
     public const int CandidateReach = 2;
+
+    /// <summary>选点时中立信物来源格的固定加分（势力单位），<b>未校准的初值 2</b>（simul-b J6：只记录，不调）。</summary>
+    public const int UncalibratedRelicCellBonus = 2;
+
+    /// <summary>装槽优先级（J6）：军旗 &gt; 号令 &gt; 战鼓 &gt; 望台 &gt; 百变。数小者优先。</summary>
+    internal static int EquipPriority(RelicKind kind) => kind switch
+    {
+        RelicKind.Banner => 0,
+        RelicKind.Command => 1,
+        RelicKind.WarDrum => 2,
+        RelicKind.Watchtower => 3,
+        RelicKind.Chameleon => 4,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知信物种类。"),
+    };
 
     /// <summary>为 <paramref name="prep"/> 的玩家做完本回合的征召、暂放并提交，返回决策记录。</summary>
     public static SimulAiDecision Play(SimulPublicView view, SimulPrep prep)
@@ -46,17 +68,21 @@ public static class SimulGreedyAi
         }
 
         PlayerId me = prep.Player;
+        ImmutableArray<string> moves = EquipRelics(prep);
         ImmutableArray<PieceType> recruited = Recruit(prep);
 
         GameBoard s0 = view.Board;
         IReadOnlyDictionary<PlayerId, PlayerStatus> roster = view.Seats.ToImmutableSortedDictionary(s => s.Player, s => s.Status);
-        ImmutableArray<Coord> candidates = Candidates(s0, prep.DeployableCells());
+        ImmutableArray<Coord> deployable = prep.DeployableCells();
+        ImmutableHashSet<Coord> relicCells = [.. view.Relics.OnMap.Where(r => r.Holder is null).Select(r => r.Cell).Where(deployable.Contains)];
+        ImmutableArray<Coord> candidates = [.. Candidates(s0, deployable).Union(relicCells).Order()];
+        int limit = prep.DeployLimit;
         prep.Clear();
 
         BigInteger start = PowerAfter(view, roster, me, []);
         BigInteger current = start;
         int evaluated = 0;
-        while (prep.Placements.Length < SimulRules.DeployLimit)
+        while (prep.Placements.Length < limit)
         {
             Dictionary<PieceType, int> stock = Remaining(prep);
             if (stock.Count == 0)
@@ -75,7 +101,8 @@ public static class SimulGreedyAi
                     continue;
                 }
 
-                scored.Add((c, PowerAfter(view, roster, me, [.. staged, new Placement(c, probe)]) - current));
+                BigInteger bonus = relicCells.Contains(c) ? UncalibratedRelicCellBonus : BigInteger.Zero;
+                scored.Add((c, PowerAfter(view, roster, me, [.. staged, new Placement(c, probe)]) - current + bonus));
                 evaluated++;
             }
 
@@ -133,7 +160,68 @@ public static class SimulGreedyAi
             throw new SiegeRuleException($"AI {me} 的批次未通过校验：{check.FirstReason}");
         }
 
-        return new SimulAiDecision(me, recruited, placements, evaluated, current - start);
+        return new SimulAiDecision(me, recruited, placements, evaluated, current - start) { RelicMoves = moves };
+    }
+
+    /// <summary>
+    /// 装槽（J6，最简）：持有列表里的信物按优先级（<see cref="EquipPriority"/>，同级按编号）逐件处理——有空槽就装进空槽，没有就替换已装件里优先级最低、且比它低的那件
+    /// （被替换的回到列表）；之后把稀有件换进安全槽（与安全槽里的普通件或空位交换）。不消费随机；只经句柄操作。
+    /// 空槽的选择：稀有件先安全槽，普通件先风险槽（槽 2 起，含临时槽）再安全槽。
+    /// </summary>
+    internal static ImmutableArray<string> EquipRelics(SimulPrep prep)
+    {
+        var moves = ImmutableArray.CreateBuilder<string>();
+        for (int guard = 0; guard < 64; guard++)
+        {
+            SimulLoadoutView loadout = prep.Loadout;
+            SimulHeldRelic? next = loadout.Held
+                .Where(h => h.Slot is null)
+                .OrderBy(h => EquipPriority(h.Kind)).ThenBy(h => h.Id)
+                .FirstOrDefault(h => TargetSlot(loadout, h) is not null);
+            if (next is null)
+            {
+                break;
+            }
+
+            int slot = TargetSlot(loadout, next)!.Value;
+            prep.Equip(next.Id, slot);
+            moves.Add($"#{next.Id}{next.Kind.DisplayName()}→槽{slot + 1}");
+        }
+
+        for (int guard = 0; guard < SimulRelicRules.SafeSlots; guard++)
+        {
+            SimulLoadoutView loadout = prep.Loadout;
+            SimulHeldRelic? rare = loadout.Held
+                .Where(h => h.Slot is int s && !SimulRelicRules.IsSafeSlot(s) && RelicKinds.TierOf(h.Kind) == RelicTier.Rare)
+                .OrderBy(h => h.Slot).FirstOrDefault();
+            SimulSlotView? safe = loadout.Slots.Where(s => s.IsSafe)
+                .FirstOrDefault(s => s.RelicId is not { } id || RelicKinds.TierOf(loadout.Relic(id).Kind) != RelicTier.Rare);
+            if (rare is null || safe is null)
+            {
+                break;
+            }
+
+            prep.SwapSlots(rare.Slot!.Value, safe.Index);
+            moves.Add($"#{rare.Id}{rare.Kind.DisplayName()}↔槽{rare.Slot.Value + 1},{safe.Index + 1}");
+        }
+
+        return moves.ToImmutable();
+    }
+
+    /// <summary>某件列表里的信物该装到哪个槽：有空槽取空槽（稀有先安全槽，普通先风险槽）；否则取已装件里优先级最低（同级编号最大）且比它低的那件所在槽；都没有为 <c>null</c>。</summary>
+    private static int? TargetSlot(SimulLoadoutView loadout, SimulHeldRelic relic)
+    {
+        bool rare = RelicKinds.TierOf(relic.Kind) == RelicTier.Rare;
+        SimulSlotView? empty = loadout.Slots.Where(s => s.RelicId is null)
+            .OrderBy(s => s.IsSafe == rare ? 0 : 1).ThenBy(s => s.Index).FirstOrDefault();
+        if (empty is not null)
+        {
+            return empty.Index;
+        }
+
+        SimulHeldRelic? worst = loadout.Held.Where(h => h.Slot is not null)
+            .OrderByDescending(h => EquipPriority(h.Kind)).ThenByDescending(h => h.Id).FirstOrDefault();
+        return worst is not null && EquipPriority(worst.Kind) > EquipPriority(relic.Kind) ? worst.Slot : null;
     }
 
     /// <summary>征召：按基础战力从高到低（同值按面板下标）逐个选取可选的候选，选满免费选取数为止。</summary>

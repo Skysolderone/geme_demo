@@ -4,6 +4,7 @@ using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Board.Maps;
 using Siege.Core.Determinism;
+using Siege.Core.PieceRelics;
 using Siege.Core.Simul;
 using Siege.Sim.Cli;
 
@@ -12,7 +13,12 @@ namespace Siege.Sim.Simul;
 /// <summary>
 /// 新玩法（同时决策，simul-a J5）的全 AI 跑局入口：<c>Siege.Sim simul</c>。每名玩家都用 <see cref="SimulGreedyAi"/>，
 /// 日志逐回合写结算顺位、各家部署、冲突（战力构成与骰点）、围杀分步、本回合势力，最后写终局原因与名次。
+/// simul-b 起另写信物：落位与预告、顺位形成过程（军旗调序）、AI 换装、揭晓时锁定的每人槽位配置与本回合实际起作用的效果、取得 / 失去 / 退回、冲突里的信物加成。
 /// </summary>
+/// <remarks>
+/// "实际起作用"不直接数生效判定（<see cref="SimulHeldRelic.Effective"/>）：望台取回合开始读到的件数（<see cref="SimulFlow.RoundStartWatchtowersOf"/>），
+/// 军旗取顺位形成过程里的步数，号令、战鼓、百变取锁定配置里的生效件数（它们按当前 / 锁定的配置读）。
+/// </remarks>
 internal static class SimulCommand
 {
     internal const string Usage =
@@ -69,19 +75,53 @@ internal static class SimulCommand
         {
             int round = flow.Round;
             write($"== 第 {round} 回合  结算顺位 {string.Join(" > ", flow.Order)}");
+            SimulRelicsView atStart = flow.Relics();
+            Dictionary<PlayerId, int> watch = flow.Players.ToDictionary(p => p, flow.RoundStartWatchtowersOf);
+            if (atStart.OrderFormation is { Steps.IsEmpty: false } formation)
+            {
+                write($"  顺位形成 {formation}");
+            }
+
             foreach (PlayerId p in flow.Order)
             {
                 var clock = Stopwatch.StartNew();
                 SimulAiDecision decision = SimulGreedyAi.Play(flow.PublicView(), flow.PrepFor(p));
                 clock.Stop();
                 write($"  {p} 部署 [{string.Join(", ", decision.Placements.Select(Describe))}]"
-                    + $" 征召 [{string.Join(",", decision.Recruited)}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms");
+                    + $" 征召 [{string.Join(",", decision.Recruited)}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms"
+                    + (decision.RelicMoves.IsEmpty ? string.Empty : $" 换装 [{string.Join(" ", decision.RelicMoves)}]"));
             }
 
             SimulRoundReport report = flow.ResolveRound();
+            if (!report.RelicsLanded.IsEmpty)
+            {
+                write($"  信物落位 [{string.Join(", ", report.RelicsLanded.Select(r => $"#{r.Id}{r.Kind.DisplayName()}@{r.Cell.ToNotation()}"))}]");
+            }
+
+            if (report.RelicForecast is { } forecast)
+            {
+                write($"  信物预告 第 {forecast.LandingRound} 回合落位 [{string.Join(", ", forecast.Slots)}]");
+            }
+
+            int applied = 0;
+            foreach (SimulLoadoutView l in report.Loadouts.Where(l => l.HeldCount > 0))
+            {
+                int banners = report.OrderFormation?.Steps.Count(s => s.Player == l.Player) ?? 0;
+                int[] effects =
+                [
+                    l.EffectiveOf(RelicKind.WarDrum), l.EffectiveOf(RelicKind.Command), watch[l.Player], l.EffectiveOf(RelicKind.Chameleon), banners,
+                ];
+                applied += effects.Sum();
+                string slots = string.Join(" ", l.Slots.Select(s => (s.IsSafe ? "安" : s.IsTemporary ? "临" : "槽")
+                    + (s.RelicId is { } id ? $"#{id}{l.Relic(id).Kind.DisplayName()}" : "-")));
+                string list = string.Join(" ", l.List.Select(id => $"#{id}{l.Relic(id).Kind.DisplayName()}"));
+                write($"  信物配置 {l.Player} [{slots}] 列表 [{list}] 起作用 战鼓 {effects[0]} 号令 {effects[1]} 望台 {effects[2]} 百变 {effects[3]} 军旗 {effects[4]}");
+            }
+
             foreach (SimulConflict c in report.Conflicts)
             {
-                string parts = string.Join("；", c.Entrants.Select(e => $"{e.Player} {e.Type} 基础 {e.BasePower} + 支援 {e.Support} = {e.Power}"));
+                string parts = string.Join("；", c.Entrants.Select(e => $"{e.Player} {e.Type} 基础 {e.BasePower} + 支援 {e.Support}"
+                    + (e.RelicBonus != 0 ? $" + 信物 {e.RelicBonus}" : string.Empty) + $" = {e.Power}"));
                 write($"  冲突 {c.Describe()}（{parts}）");
             }
 
@@ -101,7 +141,16 @@ internal static class SimulCommand
                 .Select(p => $"{p.Player}={p.Total}（领地 {p.ScoredTerritory.Length} + 军势 {p.GroupScore}，单位 {flow.Board.GroupsOf(p.Player).Sum(g => g.Size)}）")));
             int captured = report.Captures.Sum(s => s.Removed.Length);
             string top = string.Join(" ", report.Power.Players.OrderByDescending(p => p.Total).ThenBy(p => p.Player).Take(3).Select(p => $"{p.Player}={p.Total}"));
+            foreach (SimulRelicChange change in report.RoundStartRelicChanges.Concat(report.RelicChanges))
+            {
+                write($"  信物 {change}");
+            }
+
+            int relicBoosts = report.Conflicts.Sum(c => c.Entrants.Count(e => e.RelicBonus != 0));
+            bool reordered = report.OrderFormation?.Steps.Any(s => s.Moved) ?? false;
             write($"  摘要 回合 {round}：部署 {report.SubmittedCount} 落下 {report.Landed.Length} 冲突 {report.Conflicts.Length} 掷骰 {report.DiceRolled} 围杀移除 {captured} 势力前三 {top}");
+            write($"  信物摘要 回合 {round}：落位 {report.RelicsLanded.Length} 取得 {report.RelicChanges.Count(c => c.Change == SimulRelicChangeKind.Acquired)}"
+                + $" 失去 {report.RelicChanges.Count(c => c.Change == SimulRelicChangeKind.Lost)} 起作用 {applied} 调序 {(reordered ? "有" : "无")} 冲突信物加成 {relicBoosts} 次");
         }
 
         if (flow.Result is { } result)
