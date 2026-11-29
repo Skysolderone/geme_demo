@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/core/index.md", "reason": "核心开发规范入口与质量检查"}
+{"file": ".trellis/spec/core/boundaries.md", "reason": "零 Godot 依赖、单一实现、视图分离"}
+{"file": ".trellis/spec/core/determinism.md", "reason": "随机子流（relic-spawn 新消费者）"}
+{"file": ".trellis/spec/core/testing.md", "reason": "Requirement→测试类、变异验证"}
+{"file": ".trellis/tasks/11-29-simul-b/design.md", "reason": "J 实现决策、算例 F1–F10、L 缺口裁决"}
+{"file": ".trellis/tasks/11-29-simul-b/implement.md", "reason": "分阶段步骤与通用约束"}
+{"file": ".trellis/tasks/archive/2026-11/11-24-simul-a/design.md", "reason": "段 A 设计（新玩法回合结构与接口）"}
