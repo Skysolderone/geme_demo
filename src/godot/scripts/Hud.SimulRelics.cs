@@ -20,6 +20,7 @@ public sealed partial class Hud
     private const float SimulRelicRowPx = 34f;
 
     private Label? _simulFormation;
+    private PanelContainer? _simulFormationPanel;
 
     /// <summary>开 / 关信物插槽面板（"信物 [R]"按钮）。</summary>
     public event Action? SimulRelicPanelToggled;
@@ -175,24 +176,29 @@ public sealed partial class Hud
     private void RefreshSimulFormation(SimulSession session)
     {
         string? line = SimulTexts.FormationLine(session.Relics.OrderFormation);
-        if (_simulFormation is null)
+        if (_simulFormation is null || _simulFormationPanel is null)
         {
             if (line is null)
             {
                 return;
             }
 
-            _simulFormation = Ui.Text(string.Empty, Ui.InfoText, UiTheme.Small);
+            // 与顺序栏同一档的次级面板（有底色，压在地图上也看得清）；宽于顺序栏，四人局的全名一行放得下。
+            (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
+            panel.MouseFilter = Control.MouseFilterEnum.Ignore;
+            _simulFormation = Ui.Text(string.Empty, Ui.InfoText, UiTheme.Caption);
             _simulFormation.HorizontalAlignment = HorizontalAlignment.Center;
             _simulFormation.MouseFilter = Control.MouseFilterEnum.Ignore;
-            Ui.Anchor(_simulFormation, 0.5f, 0f, -420f, 62f, 420f, 84f);
-            _root.AddChild(_simulFormation);
+            body.AddChild(_simulFormation);
+            Ui.Anchor(panel, 0.5f, 0f, -460f, 64f, 460f, 92f);
+            _root.AddChild(panel);
+            _simulFormationPanel = panel;
         }
 
-        _simulFormation.Visible = line is not null;
+        _simulFormationPanel.Visible = line is not null;
         _simulFormation.Text = line ?? string.Empty;
-        // 提示条（_notice）原锚点 66–90，与 BuildHud 里的同一组数；有调序行时下移到 88–112。
-        Ui.Anchor(_notice, 0.5f, 0f, -420f, line is null ? 66f : 88f, 420f, line is null ? 90f : 112f);
+        // 提示条（_notice）原锚点 66–90，与 BuildHud 里的同一组数；有调序行时下移到 98–122。
+        Ui.Anchor(_notice, 0.5f, 0f, -420f, line is null ? 66f : 98f, 420f, line is null ? 90f : 122f);
     }
 
     /// <summary>信物层面板（3 键）在新玩法下的内容（E4）：地图上的信物与预告逐行，文案取 <see cref="SimulTexts"/>（经典的"挂在…上"文案不用）。</summary>
