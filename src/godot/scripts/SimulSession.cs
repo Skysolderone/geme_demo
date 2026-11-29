@@ -8,6 +8,7 @@ using Siege.Core.Determinism;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 using Siege.Core.Simul;
+using Siege.Presentation.Hud;
 using Siege.Presentation.Show;
 using Siege.Presentation.Text;
 using Siege.Presentation.Visibility;
@@ -27,6 +28,7 @@ public sealed class SimulSession
     {
         _flow = flow;
         Me = me;
+        RelicViewOf = me;
         Seed = seed;
         Payload = flow.PublishFor(me);
         World = Build(Payload);
@@ -113,6 +115,87 @@ public sealed class SimulSession
     public ImmutableArray<Coord> DeployableCells => CanEdit ? Prep.DeployableCells() : [];
 
     private SimulPrep Prep => _flow.PrepFor(Me);
+
+    // ---------- 信物（simul-b B3 E5 / E6 / E8） ----------
+
+    /// <summary>信物的公开视图（地图信物、全员配置、预告、顺位形成过程）。只读，与 <see cref="Payload"/> 同一时刻。</summary>
+    public SimulRelicsView Relics => Payload.Relics;
+
+    /// <summary>信物插槽面板是否展开（界面状态，R 键 / "信物 [R]" 按钮）。</summary>
+    public bool RelicPanelOpen { get; private set; }
+
+    /// <summary>面板当前显示谁的配置（E8：点座位切到他的只读视图）；缺省本机。</summary>
+    public PlayerId RelicViewOf { get; private set; }
+
+    /// <summary>面板的选择状态（先选信物、再点槽）。</summary>
+    public SimulRelicSelection RelicSelection { get; } = new();
+
+    /// <summary>面板视图模型（本机可编辑 = 准备中、未提交）。</summary>
+    public SimulRelicPanelView RelicPanel => SimulRelicPanel.Build(Relics, RelicViewOf, Me, CanEdit, RelicSelection);
+
+    /// <summary>开 / 关信物面板；收起时清空选择并切回本机视图。</summary>
+    public void ToggleRelicPanel()
+    {
+        RelicPanelOpen = !RelicPanelOpen;
+        RelicSelection.Clear();
+        if (!RelicPanelOpen)
+        {
+            RelicViewOf = Me;
+        }
+
+        Rebuild();
+    }
+
+    /// <summary>E8：查看某名玩家的信物配置（展开面板；别人的只读）。再点同一名已在看的玩家即收起。</summary>
+    public void ViewRelicsOf(PlayerId player)
+    {
+        if (RelicPanelOpen && RelicViewOf == player)
+        {
+            ToggleRelicPanel();
+            return;
+        }
+
+        RelicViewOf = player;
+        RelicPanelOpen = true;
+        RelicSelection.Clear();
+        Rebuild();
+    }
+
+    /// <summary>点列表里的一件信物（选中 / 取消）。只对本机可编辑的面板有效。</summary>
+    public void ClickRelic(int relicId)
+    {
+        if (CanEdit && RelicViewOf == Me)
+        {
+            RelicSelection.ClickList(relicId);
+        }
+
+        Rebuild();
+    }
+
+    /// <summary>点一个插槽：按选择状态翻译成命令并执行（不合法的原因进 <see cref="Notice"/>）。</summary>
+    public void ClickSlot(int slot) => Guard(() =>
+    {
+        if (!CanEdit || RelicViewOf != Me)
+        {
+            return;
+        }
+
+        bool occupied = Relics.LoadoutOf(Me).Slots.FirstOrDefault(s => s.Index == slot)?.RelicId is not null;
+        if (RelicSelection.ClickSlot(slot, occupied) is { } command)
+        {
+            SimulRelicPanel.Execute(command, Prep);
+        }
+    });
+
+    /// <summary>执行一条面板命令（装入 / 卸下 / 上下移）；执行前清空选择，不合法的原因进 <see cref="Notice"/>。</summary>
+    public void RelicCommand(SimulRelicCommand? command) => Guard(() =>
+    {
+        RelicSelection.Clear();
+        if (command is not null && CanEdit && RelicViewOf == Me)
+        {
+            SimulRelicPanel.Execute(command, Prep);
+        }
+    });
 
     // ---------- 本机操作（全部经 SimulPrep 句柄；被拒原因进 Notice） ----------
 
@@ -220,6 +303,7 @@ public sealed class SimulSession
 
         SimulBatchCheck check = Prep.Submit();
         RecruitOpen = false;
+        RelicSelection.Clear();
         Notice = check.IsValid ? SimulTexts.WaitingOthers : check.FirstReason ?? string.Empty;
     });
 
@@ -234,6 +318,7 @@ public sealed class SimulSession
         Prep.Clear();
         Prep.Submit();
         RecruitOpen = false;
+        RelicSelection.Clear();
         Notice = SimulTexts.WaitingOthers;
     });
 
@@ -306,6 +391,7 @@ public sealed class SimulSession
         SimulRoundReport report = _flow.ResolveRound();
         Siege.Core.Match.MatchPublicView after = _flow.PublishFor(Me).View;
         RecruitOpen = false;
+        RelicSelection.Clear();
         Notice = SimulTexts.RoundResolved(report.Round, report.Conflicts.Length, report.Landed.Length, report.Captures.Sum(s => s.Removed.Length));
         Rebuild();
         return (report, SimulBeats.Generate(before, after, report));

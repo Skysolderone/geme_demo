@@ -1,0 +1,220 @@
+using System;
+using System.Linq;
+using Godot;
+using Siege.Core.Board;
+using Siege.Core.Simul;
+using Siege.Presentation.Hud;
+using Siege.Presentation.Layers;
+using Siege.Presentation.Style;
+using Siege.Presentation.Text;
+
+namespace Siege.Godot;
+
+/// <summary>
+/// 新玩法信物（simul-b B3 E4 / E5 / E6 / E8 / E9 / E15）的 HUD：左侧中央面板里的信物插槽面板、座位行的信物摘要、顺序栏下方的军旗调序一行、信物层面板的新玩法文案。
+/// 内容一律取自表现层视图模型（<see cref="SimulRelicPanel"/>）与 <see cref="SimulTexts"/>；本类只摆放、取色、转发点击，不判任何规则。经典模式从不调用。
+/// </summary>
+public sealed partial class Hud
+{
+    private const float SimulRelicWidthPx = 520f;
+    private const float SimulRelicRowPx = 34f;
+
+    private Label? _simulFormation;
+
+    /// <summary>开 / 关信物插槽面板（"信物 [R]"按钮）。</summary>
+    public event Action? SimulRelicPanelToggled;
+
+    /// <summary>点座位行的信物摘要：面板切到该玩家的配置（E8）。</summary>
+    public event Action<PlayerId>? SimulRelicSeatPressed;
+
+    /// <summary>点列表里的一件信物（选中 / 取消）。</summary>
+    public event Action<int>? SimulRelicListPressed;
+
+    /// <summary>点一个插槽（装入 / 选中 / 交换）。</summary>
+    public event Action<int>? SimulRelicSlotPressed;
+
+    /// <summary>面板按钮给出的命令（装入第一个空槽、卸下、上下移）；<c>null</c> 即无可执行（如没有空槽）。</summary>
+    public event Action<SimulRelicCommand?>? SimulRelicCommandPressed;
+
+    /// <summary>座位行右侧的信物摘要按钮（E8）。</summary>
+    private Button SimulRelicSeatButton(SimulSession session, PlayerId player)
+    {
+        Button button = Ui.Action(SimulTexts.LoadoutSummary(session.Relics.LoadoutOf(player)), 96);
+        button.AddThemeFontSizeOverride("font_size", UiTheme.Small);
+        button.Pressed += () => SimulRelicSeatPressed?.Invoke(player);
+        return button;
+    }
+
+    /// <summary>
+    /// 新玩法的行动面板多了座位行的信物摘要按钮与"信物 [R]"一行，比锚定高度高：贴右下角的面板改为向上长（缺省向下长会把底部按钮挤出屏幕）。只在新玩法刷新里调用。
+    /// </summary>
+    private void SimulActionPanelGrowsUp()
+    {
+        for (Node? node = _actionBody.GetParent(); node is not null; node = node.GetParent())
+        {
+            if (node is PanelContainer panel)
+            {
+                panel.GrowVertical = Control.GrowDirection.Begin;
+                return;
+            }
+        }
+    }
+
+    /// <summary>行动面板里的"信物 [R]"开关。</summary>
+    private Button SimulRelicToggleButton(SimulSession session)
+    {
+        Button button = Ui.Toggle(SimulTexts.RelicPanelToggle, session.RelicPanelOpen, 92);
+        button.Pressed += () => SimulRelicPanelToggled?.Invoke();
+        return button;
+    }
+
+    /// <summary>信物插槽面板（E6）：标题 / 锁定 → 插槽行 → 持有列表 → 提示 → 顺位形成过程。</summary>
+    private void BuildSimulRelicPanel(SimulSession session)
+    {
+        SimulRelicPanelView panel = session.RelicPanel;
+        int rows = panel.Slots.Length + Math.Max(1, panel.List.Length) + panel.FormationSteps.Length;
+        CenterBox(0.5f, SimulRelicWidthPx, 150f + (SimulRelicRowPx * rows) + (panel.FormationLine is null ? 0f : 24f));
+
+        _centerBody.AddChild(Ui.Heading(panel.TitleText));
+        if (panel.LockText is { } locked)
+        {
+            _centerBody.AddChild(Ui.Text(locked, Ui.Accent, UiTheme.Small, wrap: true));
+        }
+
+        if (panel.EmptyText is { } empty)
+        {
+            _centerBody.AddChild(Ui.Text(empty, Ui.MutedText, UiTheme.Small, wrap: true));
+        }
+
+        foreach (SimulSlotRowView slot in panel.Slots)
+        {
+            _centerBody.AddChild(SimulSlotRow(slot, panel.Editable));
+        }
+
+        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.Text(SimulTexts.RelicListTitle, Ui.MutedText, UiTheme.Caption));
+        if (panel.List.IsEmpty)
+        {
+            _centerBody.AddChild(Ui.Text(SimulTexts.RelicListEmpty, Ui.MutedText, UiTheme.Small));
+        }
+
+        SimulLoadoutView loadout = session.Relics.LoadoutOf(panel.Owner);
+        foreach (SimulListRowView row in panel.List)
+        {
+            var line = new HBoxContainer();
+            line.AddThemeConstantOverride("separation", UiTheme.Space2);
+            Button item = Ui.Toggle($"{row.Relic.NameText}　{row.Relic.StatusText}", row.Relic.Selected);
+            item.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            item.Disabled = !panel.Editable;
+            int id = row.Relic.Id;
+            item.Pressed += () => SimulRelicListPressed?.Invoke(id);
+            line.AddChild(item);
+            Button equip = Ui.Action(SimulTexts.RelicEquip, 72);
+            equip.Disabled = !row.CanEquip;
+            equip.Pressed += () => SimulRelicCommandPressed?.Invoke(SimulRelicPanel.EquipToFirstEmpty(loadout, id));
+            line.AddChild(equip);
+            _centerBody.AddChild(line);
+        }
+
+        if (panel.HintText is { } hint)
+        {
+            _centerBody.AddChild(Ui.Text(hint, Ui.MutedText, UiTheme.Caption, wrap: true));
+        }
+
+        if (panel.FormationLine is { } formation)
+        {
+            _centerBody.AddChild(Ui.Separator());
+            _centerBody.AddChild(Ui.Text(formation, Ui.InfoText, UiTheme.Small, wrap: true));
+            foreach (string step in panel.FormationSteps)
+            {
+                _centerBody.AddChild(Ui.Text(step, Ui.MutedText, UiTheme.Caption, wrap: true));
+            }
+        }
+
+        Button close = Ui.Action(SimulTexts.RelicPanelToggle);
+        close.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        close.Pressed += () => SimulRelicPanelToggled?.Invoke();
+        _centerBody.AddChild(close);
+    }
+
+    /// <summary>一个插槽行：槽名（安全槽强调色、临时槽弱化，E15）| 信物按钮（点它装入 / 选中 / 交换）| ↑ ↓ 卸下。</summary>
+    private Control SimulSlotRow(SimulSlotRowView slot, bool editable)
+    {
+        var line = new HBoxContainer();
+        line.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Label name = Ui.Text(slot.NameText, slot.IsSafe ? Ui.Accent : slot.IsTemporary ? Ui.MutedText : Ui.InfoText, UiTheme.Small);
+        name.CustomMinimumSize = new Vector2(76f, 0f);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        line.AddChild(name);
+
+        string text = slot.Relic is { } relic ? $"{relic.NameText}　{relic.StatusText}" : SimulTexts.SlotEmpty;
+        Button item = Ui.Toggle(text, slot.Selected || slot.IsTarget);
+        item.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        item.Disabled = !editable;
+        int index = slot.Index;
+        item.Pressed += () => SimulRelicSlotPressed?.Invoke(index);
+        line.AddChild(item);
+
+        line.AddChild(SlotButton(SimulTexts.SlotUp, slot.CanMoveUp, () => SimulRelicPanel.Move(index, up: true)));
+        line.AddChild(SlotButton(SimulTexts.SlotDown, slot.CanMoveDown, () => SimulRelicPanel.Move(index, up: false)));
+        line.AddChild(SlotButton(SimulTexts.RelicUnequip, slot.CanUnequip, () => new UnequipRelicCommand(index)));
+        return line;
+    }
+
+    private Button SlotButton(string text, bool enabled, Func<SimulRelicCommand> command)
+    {
+        Button button = Ui.Action(text, text.Length > 1 ? 56 : 32);
+        button.Disabled = !enabled;
+        button.Pressed += () => SimulRelicCommandPressed?.Invoke(command());
+        return button;
+    }
+
+    /// <summary>
+    /// 顺序栏下方的军旗调序一行（E9）：有军旗调整时显示 <see cref="SimulTexts.FormationLine"/>，并把提示条下移一行让出位置；没有调整时收起并恢复提示条原位。
+    /// </summary>
+    private void RefreshSimulFormation(SimulSession session)
+    {
+        string? line = SimulTexts.FormationLine(session.Relics.OrderFormation);
+        if (_simulFormation is null)
+        {
+            if (line is null)
+            {
+                return;
+            }
+
+            _simulFormation = Ui.Text(string.Empty, Ui.InfoText, UiTheme.Small);
+            _simulFormation.HorizontalAlignment = HorizontalAlignment.Center;
+            _simulFormation.MouseFilter = Control.MouseFilterEnum.Ignore;
+            Ui.Anchor(_simulFormation, 0.5f, 0f, -420f, 62f, 420f, 84f);
+            _root.AddChild(_simulFormation);
+        }
+
+        _simulFormation.Visible = line is not null;
+        _simulFormation.Text = line ?? string.Empty;
+        // 提示条（_notice）原锚点 66–90，与 BuildHud 里的同一组数；有调序行时下移到 88–112。
+        Ui.Anchor(_notice, 0.5f, 0f, -420f, line is null ? 66f : 88f, 420f, line is null ? 90f : 112f);
+    }
+
+    /// <summary>信物层面板（3 键）在新玩法下的内容（E4）：地图上的信物与预告逐行，文案取 <see cref="SimulTexts"/>（经典的"挂在…上"文案不用）。</summary>
+    private void RefreshSimulRelicLayer(SimulSession session, TacticalLayerState layers)
+    {
+        if (layers.Active != TacticalLayer.Relics)
+        {
+            return;
+        }
+
+        SimulRelicsView relics = session.Relics;
+        Ui.Clear(_layerBody);
+        _layerBody.AddChild(Ui.Heading($"{Names.Layer(TacticalLayer.Relics)}层"));
+        var rows = relics.OnMap
+            .OrderBy(r => r.Cell)
+            .Select(r => ($"{r.Cell.ToNotation()}　{SimulTexts.RelicLayerRow(r)}", Ui.InfoText))
+            .ToList();
+        if (relics.Forecast is { } forecast)
+        {
+            rows.AddRange(forecast.Slots.Select(s => ($"{s.Cell.ToNotation()}　{SimulTexts.RelicForecastRow(s.Kind, forecast.LandingRound)}", Ui.MutedText)));
+        }
+
+        AddScroll(_layerBody, rows);
+    }
+}

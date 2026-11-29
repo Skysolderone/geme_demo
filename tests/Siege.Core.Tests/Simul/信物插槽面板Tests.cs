@@ -33,6 +33,7 @@ public sealed class 信物插槽面板Tests
         Assert.False(panel.Slots[0].CanMoveUp);
         Assert.True(panel.Slots[0].CanMoveDown && panel.Slots[0].CanUnequip);
         Assert.False(panel.Slots[5].CanMoveDown);
+        Assert.False(panel.Slots[1].CanMoveUp || panel.Slots[1].CanMoveDown || panel.Slots[1].CanUnequip);   // 空槽没有上下移与卸下
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class 信物插槽面板Tests
 
         SimulRelicCommand command = selection.ClickSlot(1, occupied: true)!;
         Assert.Equal(new EquipRelicCommand(ids[1], 1), command);
-        SimulRelicPanel.Apply(command, flow.PrepFor(P0));
+        SimulRelicPanel.Execute(command, flow.PrepFor(P0));
         Assert.Equal(ids[1], flow.Loadout(P0).Slots[1].RelicId);
         Assert.Equal([ids[0]], flow.Loadout(P0).List);   // 满槽替换，原件回列表
         Assert.Null(selection.Relic);
@@ -99,10 +100,10 @@ public sealed class 信物插槽面板Tests
         selection.ClickSlot(3, occupied: true);
         SimulRelicCommand swap = selection.ClickSlot(0, occupied: true)!;
         Assert.Equal(new SwapSlotsCommand(3, 0), swap);
-        SimulRelicPanel.Apply(swap, flow.PrepFor(P0));
-        SimulRelicPanel.Apply(SimulRelicPanel.Move(0, up: false), flow.PrepFor(P0));
+        SimulRelicPanel.Execute(swap, flow.PrepFor(P0));
+        SimulRelicPanel.Execute(SimulRelicPanel.Move(0, up: false), flow.PrepFor(P0));
         Assert.Equal([null, ids[1], null, ids[0], null], flow.Loadout(P0).Slots.Select(s => s.RelicId));
-        SimulRelicPanel.Apply(new UnequipRelicCommand(1), flow.PrepFor(P0));
+        SimulRelicPanel.Execute(new UnequipRelicCommand(1), flow.PrepFor(P0));
         Assert.Equal([ids[1]], flow.Loadout(P0).List);
     }
 
@@ -121,7 +122,7 @@ public sealed class 信物插槽面板Tests
         Assert.Null(panel.HintText);
         Assert.All(panel.Slots, s => Assert.False(s.CanMoveUp || s.CanMoveDown || s.CanUnequip || s.IsTarget || s.Selected));
         Assert.All(panel.List, r => Assert.False(r.CanEquip || r.Relic.Selected));
-        Assert.Throws<SiegeRuleException>(() => SimulRelicPanel.Apply(new EquipRelicCommand(ids[1], 1), flow.PrepFor(P0)));
+        Assert.Throws<SiegeRuleException>(() => SimulRelicPanel.Execute(new EquipRelicCommand(ids[1], 1), flow.PrepFor(P0)));
     }
 
     [Fact]

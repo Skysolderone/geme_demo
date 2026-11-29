@@ -26,7 +26,7 @@ public enum SimulRelicStatus
 public sealed record SimulRelicItemView(int Id, RelicKind Kind, string NameText, SimulRelicStatus Status, string StatusText, bool Selected);
 
 /// <summary>
-/// 面板里的一个插槽（E6）：下标、名字（安全槽 / 槽 / 临时槽）、装着的信物（空槽为 <c>null</c>），以及本人可编辑时各按钮是否可用。
+/// 面板里的一个插槽（E6）：下标、名字（安全槽 / 槽 / 临时槽）、装着的信物（空槽为 <c>null</c>），以及本人可编辑时各按钮是否可用（空槽没有上下移与卸下）。
 /// <see cref="IsTarget"/>：已选中一件列表里的信物时为真（点它即装入）；<see cref="Selected"/>：这个槽被选中、等待点另一个槽交换。
 /// </summary>
 public sealed record SimulSlotRowView(
@@ -71,7 +71,7 @@ public sealed record SimulRelicPanelView(
     string? FormationLine,
     ImmutableArray<string> FormationSteps);
 
-/// <summary>面板操作翻译成的一条信物命令（由引擎层经准备句柄执行，见 <see cref="SimulRelicPanel.Apply"/>）。</summary>
+/// <summary>面板操作翻译成的一条信物命令（由引擎层经准备句柄执行，见 <see cref="SimulRelicPanel.Execute"/>）。</summary>
 public abstract record SimulRelicCommand;
 
 /// <summary>把列表里的信物装进插槽（满槽替换，原件回列表）。</summary>
@@ -153,8 +153,8 @@ public static class SimulRelicPanel
                 s.IsSafe,
                 s.IsTemporary,
                 s.RelicId is { } id ? Item(loadout.Relic(id), false) : null,
-                CanMoveUp: canEdit && s.Index > 0,
-                CanMoveDown: canEdit && s.Index < count - 1,
+                CanMoveUp: canEdit && s.RelicId is not null && s.Index > 0,
+                CanMoveDown: canEdit && s.RelicId is not null && s.Index < count - 1,
                 CanUnequip: canEdit && s.RelicId is not null,
                 IsTarget: sel?.Relic is not null,
                 Selected: sel?.Slot == s.Index)),
@@ -191,7 +191,7 @@ public static class SimulRelicPanel
     public static SimulRelicCommand Move(int slot, bool up) => new SwapSlotsCommand(slot, up ? slot - 1 : slot + 1);
 
     /// <summary>经本人准备句柄执行一条命令（合法性由 Core 判定，不合法抛 <see cref="SiegeRuleException"/>，由调用方显示原因）。</summary>
-    public static void Apply(SimulRelicCommand command, SimulPrep prep)
+    public static void Execute(SimulRelicCommand command, SimulPrep prep)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(prep);

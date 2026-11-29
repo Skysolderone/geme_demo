@@ -128,6 +128,12 @@ public sealed partial class GameRoot
         _hud.SimulWithdrawPressed += () => SimulDo(s => s.Withdraw());
         _hud.SimulClearPressed += () => SimulDo(s => s.Clear());
         _hud.SimulResignPressed += () => SimulDo(s => s.Resign());
+        // simul-b B3：信物插槽面板（E5 / E6 / E8）。命令合法性由 Core 判定，被拒原因进 Notice。
+        _hud.SimulRelicPanelToggled += () => SimulDo(s => s.ToggleRelicPanel());
+        _hud.SimulRelicSeatPressed += player => SimulDo(s => s.ViewRelicsOf(player));
+        _hud.SimulRelicListPressed += id => SimulDo(s => s.ClickRelic(id));
+        _hud.SimulRelicSlotPressed += slot => SimulDo(s => s.ClickSlot(slot));
+        _hud.SimulRelicCommandPressed += command => SimulDo(s => s.RelicCommand(command));
     }
 
     private void SimulDo(System.Action<SimulSession> action)
@@ -147,6 +153,7 @@ public sealed partial class GameRoot
         _simul = SimulSession.Start(CurrentMap, _matchSeed, zone);
         _simulStartRound = _simul.Round;
         _board.SetFlagPreview(null, false);
+        _board.SimulMode = true;   // simul-b B3 E3：预告标签按"回合"写
         _board.Build(_simul.World.Board(), _simul.ZoneOwners);
         FocusHome(opening: true);
         _dirty = true;
@@ -304,7 +311,7 @@ public sealed partial class GameRoot
     }
 
     /// <summary>
-    /// 新玩法的按键（D13）：Enter 提交、P 本回合不部署、Backspace 撤回提交、C 清空暂放、右键撤回一枚、E 换改造目标。
+    /// 新玩法的按键（D13）：Enter 提交、P 本回合不部署、Backspace 撤回提交、C 清空暂放、右键撤回一枚、E 换改造目标；R 开关信物插槽面板（simul-b B3 E14）。
     /// 返回是否已处理；其余按键（信息层、镜头、手牌面板等）照常走现有处理。
     /// </summary>
     private bool HandleSimulInput(InputEvent @event)
@@ -337,6 +344,10 @@ public sealed partial class GameRoot
         else if (@event is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.C })
         {
             _simul.Clear();
+        }
+        else if (@event.IsActionPressed(InputBindings.RelicPanelAction))
+        {
+            _simul.ToggleRelicPanel();
         }
         else
         {

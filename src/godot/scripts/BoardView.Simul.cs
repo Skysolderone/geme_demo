@@ -13,6 +13,12 @@ public sealed partial class BoardView
     private MeshInstance3D? _deployable;
     private int _deployableKey;
 
+    /// <summary>
+    /// 新玩法标记（simul-b B3 E3）：为真时地图上的信物预告标签按"回合"写（<see cref="Siege.Presentation.Text.SimulTexts.RelicForecastTag"/>）。
+    /// 只由新玩法开局时打开；经典模式从不设置，标签与画面不变。
+    /// </summary>
+    public bool SimulMode { get; set; }
+
     /// <summary>可部署格铺色的格数（截图与自检日志用）。</summary>
     public int DeployableShown { get; private set; }
 
