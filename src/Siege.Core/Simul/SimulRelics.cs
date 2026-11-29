@@ -22,7 +22,7 @@ public static class SimulRelicRules
     /// <summary>固定插槽数（下标 0–4）。</summary>
     public const int FixedSlots = 5;
 
-    /// <summary>安全槽数：固定槽的前 2 个（下标 0、1）。段 B 只记录状态，掉落与保留放到段 C。</summary>
+    /// <summary>安全槽数：固定槽的前 2 个（下标 0、1）。带入的保险件开局放这里（simul-c J2）；终局时败者不调整即保留这里的件、认输者保留认输那一刻这里的件（J3）。</summary>
     public const int SafeSlots = 2;
 
     /// <summary>战鼓：每件给本人每个投入冲突的单位加的战力，<b>未校准的初值 1</b>。</summary>
@@ -81,6 +81,7 @@ public static class SimulRelicRules
 /// <summary>
 /// 新玩法一局的信物账（simul-b J2 / J4）：地图信物表（来源格 → 信物）、每名玩家的信物配置（持有列表 + 5 个固定槽 + 临时槽）、刷新预告。
 /// 由 <see cref="SimulFlow"/> 独占持有；换装操作不消费任何随机，刷新只消费 <c>relic-spawn:&lt;落位回合&gt;</c>（经 <see cref="RelicSpawner"/>）。
+/// 带入件（simul-c J2）也记在这里：没有来源格、不在地图上、不参与刷新与失地，编号在开局时先于一切地图信物分配；不带入时编号分配与段 B 逐位相同。
 /// </summary>
 internal sealed class SimulRelicLedger
 {
@@ -99,8 +100,56 @@ internal sealed class SimulRelicLedger
     /// <summary>尚未落位的刷新预告；没有为 <c>null</c>。</summary>
     internal RelicForecast? Pending { get; private set; }
 
-    /// <summary>地图上的信物件数（中立与有主）。</summary>
-    internal int Count => _relics.Count;
+    /// <summary>地图上的信物件数（中立与有主；不含带入件）。</summary>
+    internal int Count => _relics.Values.Count(r => r.Cell is not null);
+
+    // ---------- 带入（simul-c J2）----------
+
+    /// <summary>
+    /// 开局带入：按清单顺序逐件分配编号，归 <paramref name="player"/>、取得回合 0（第 1 回合起在槽里即生效），按 <see cref="SimulCarry.TargetSlots"/> 入槽
+    /// （保险件依次进安全槽、其余依次进风险槽，放不下的进持有列表末尾）。不消费任何随机。
+    /// </summary>
+    internal void Carry(PlayerId player, RelicLoadout loadout)
+    {
+        Loadout l = _loadouts[player];
+        ImmutableArray<int?> targets = SimulCarry.TargetSlots(loadout);
+        for (int i = 0; i < loadout.Count; i++)
+        {
+            CarriedRelic item = loadout.Items[i];
+            int id = _nextId++;
+            _relics.Add(id, new Relic(id, item.Kind, cell: null) { Holder = player, AcquiredRound = 0, Insured = item.Insured });
+            if (targets[i] is { } slot)
+            {
+                l[slot] = id;
+            }
+            else
+            {
+                l.List.Add(id);
+            }
+        }
+    }
+
+    /// <summary>此刻安全槽（下标 0、1）里的信物编号，按槽位顺序（空槽跳过）。认输时记下（simul-c J3）。</summary>
+    internal ImmutableArray<int> SafeSlotIds(PlayerId player)
+    {
+        Loadout l = _loadouts[player];
+        return [.. Enumerable.Range(0, SimulRelicRules.SafeSlots).Select(i => l[i]).OfType<int>()];
+    }
+
+    /// <summary>终局清算的输入（simul-c J3）：<paramref name="player"/> 此刻仍持有的全部信物（列表、固定槽、临时槽都算），按编号升序。</summary>
+    internal ImmutableArray<SimulEndgameRelic> Holdings(PlayerId player)
+    {
+        Loadout l = _loadouts[player];
+        IEnumerable<(int Id, int? Slot)> all = l.List.Select(id => (id, (int?)null)).Concat(l.Equipped().Select(e => (e.Id, (int?)e.Slot)));
+        return
+        [
+            .. all.OrderBy(e => e.Id).Select(e =>
+            {
+                Relic r = _relics[e.Id];
+                return new SimulEndgameRelic(r.Id, r.Kind, player, e.Slot, r.Carried, r.Insured);
+            }),
+        ];
+    }
 
     // ---------- 刷新 ----------
 
@@ -146,9 +195,9 @@ internal sealed class SimulRelicLedger
         GameBoard copy = board.Clone();
         foreach (Relic r in _relics.Values)
         {
-            if (copy.Map.IsPlayable(r.Cell) && copy.RelicAt(r.Cell) is null)
+            if (r.Cell is { } cell && copy.Map.IsPlayable(cell) && copy.RelicAt(cell) is null)
             {
-                copy.AttachRelic(r.Cell, RelicToken.Spawned(r.Id, r.Kind));
+                copy.AttachRelic(cell, RelicToken.Spawned(r.Id, r.Kind));
             }
         }
 
@@ -161,6 +210,7 @@ internal sealed class SimulRelicLedger
     /// 结算中"围杀完成之后、算势力之前"（J2 / L4），按信物编号升序：① 失去——来源格上已没有持有者的单位，从持有者的列表或槽里移除、变成中立；
     /// ② 取得——来源格上有某名玩家的单位、信物不在他手里，归他（取得回合 = 本回合，放进持有列表末尾，不自动装槽）；
     /// ③ 有人失去信物后重算其临时槽，多出的从末槽往前退回列表（L6，只退一次）。
+    /// 带入件没有来源格，不参与失去与取得（simul-c J2：不会因失地被移除）。
     /// </summary>
     internal ImmutableArray<SimulRelicChange> Settle(GameBoard board, int round)
     {
@@ -168,14 +218,19 @@ internal sealed class SimulRelicLedger
         var losers = new SortedSet<PlayerId>();
         foreach (Relic r in _relics.Values)
         {
-            Occupant? occupant = board[r.Cell].Occupant;
+            if (r.Cell is not { } cell)
+            {
+                continue;
+            }
+
+            Occupant? occupant = board[cell].Occupant;
             if (r.Holder is { } holder && occupant?.Owner != holder)
             {
                 _loadouts[holder].Remove(r.Id);
                 r.Holder = null;
                 r.AcquiredRound = null;
                 losers.Add(holder);
-                changes.Add(new SimulRelicChange(SimulRelicChangeKind.Lost, r.Id, r.Kind, r.Cell, holder));
+                changes.Add(new SimulRelicChange(SimulRelicChangeKind.Lost, r.Id, r.Kind, cell, holder));
             }
 
             if (r.Holder is null && occupant is { } o && _loadouts.ContainsKey(o.Owner))
@@ -183,7 +238,7 @@ internal sealed class SimulRelicLedger
                 r.Holder = o.Owner;
                 r.AcquiredRound = round;
                 _loadouts[o.Owner].List.Add(r.Id);
-                changes.Add(new SimulRelicChange(SimulRelicChangeKind.Acquired, r.Id, r.Kind, r.Cell, o.Owner));
+                changes.Add(new SimulRelicChange(SimulRelicChangeKind.Acquired, r.Id, r.Kind, cell, o.Owner));
             }
         }
 
@@ -307,8 +362,8 @@ internal sealed class SimulRelicLedger
 
     // ---------- 视图 ----------
 
-    /// <summary>地图上的全部信物（按编号）。</summary>
-    internal ImmutableArray<SimulMapRelic> OnMap() => [.. _relics.Values.Select(r => r.View())];
+    /// <summary>地图上的全部信物（按编号；带入件不在地图上，不列）。</summary>
+    internal ImmutableArray<SimulMapRelic> OnMap() => [.. _relics.Values.Where(r => r.Cell is not null).Select(r => r.View())];
 
     /// <summary>某玩家在第 <paramref name="round"/> 回合的信物配置视图。</summary>
     /// <param name="player">玩家。</param>
@@ -325,7 +380,11 @@ internal sealed class SimulRelicLedger
         foreach (int id in l.List)
         {
             Relic r = _relics[id];
-            held.Add(new SimulHeldRelic(id, r.Kind, r.Cell, r.AcquiredRound!.Value, null, Effective: false, EffectiveNextRound: false));
+            held.Add(new SimulHeldRelic(id, r.Kind, r.Cell, r.AcquiredRound!.Value, null, Effective: false, EffectiveNextRound: false)
+            {
+                Carried = r.Carried,
+                Insured = r.Insured,
+            });
         }
 
         foreach ((int slot, int id) in l.Equipped())
@@ -336,6 +395,8 @@ internal sealed class SimulRelicLedger
             held.Add(new SimulHeldRelic(id, r.Kind, r.Cell, acquired, slot, effective, EffectiveNextRound: !effective)
             {
                 NotAppliedThisRound = effective && readAtStart is not null && SimulRelicRules.IsReadAtRoundStart(r.Kind) && !readAtStart.Contains(id),
+                Carried = r.Carried,
+                Insured = r.Insured,
             });
         }
 
@@ -366,20 +427,26 @@ internal sealed class SimulRelicLedger
         return id;
     }
 
-    /// <summary>一件信物的可变状态。</summary>
-    private sealed class Relic(int id, RelicKind kind, Coord cell)
+    /// <summary>一件信物的可变状态。来源格为 <c>null</c> 即带入件（simul-c J2）。</summary>
+    private sealed class Relic(int id, RelicKind kind, Coord? cell)
     {
         internal int Id { get; } = id;
 
         internal RelicKind Kind { get; } = kind;
 
-        internal Coord Cell { get; } = cell;
+        internal Coord? Cell { get; } = cell;
+
+        /// <summary>带入件：没有来源格。</summary>
+        internal bool Carried => Cell is null;
+
+        /// <summary>带入时勾了保险。</summary>
+        internal bool Insured { get; init; }
 
         internal PlayerId? Holder { get; set; }
 
         internal int? AcquiredRound { get; set; }
 
-        internal SimulMapRelic View() => new(Id, Kind, Cell, Holder, AcquiredRound);
+        internal SimulMapRelic View() => new(Id, Kind, Cell ?? throw new InvalidOperationException($"带入件 #{Id} 不在地图上。"), Holder, AcquiredRound);
     }
 
     /// <summary>一名玩家的信物配置：持有列表、5 个固定槽、临时槽。每件持有的信物只在列表或某一个槽里出现一次。</summary>

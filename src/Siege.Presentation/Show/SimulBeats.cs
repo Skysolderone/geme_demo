@@ -40,13 +40,19 @@ public static class SimulBeats
     internal static ImmutableArray<SettlementBeat> WithSimulRelics(ImmutableArray<SettlementBeat> settlement, SimulRoundReport report)
     {
         List<SettlementBeat> beats = [.. settlement.Where(b => b is not RelicRevealBeat)];
-        if (report.RelicChanges.IsEmpty)
+
+        // 带入件（simul-c）没有来源格，退回列表不在地图上演出。
+        ImmutableArray<RevealedRelic> revealed =
+        [
+            .. report.RelicChanges.Where(c => c.Cell is not null).Select(c => new RevealedRelic(c.Cell!.Value, SimulTexts.RelicChange(c))),
+        ];
+        if (revealed.IsEmpty)
         {
             return [.. beats];
         }
 
         int at = beats.FindLastIndex(b => b is PlacementBeat or CaptureBeat) + 1;
-        beats.Insert(at, new RelicRevealBeat([.. report.RelicChanges.Select(c => new RevealedRelic(c.Cell, SimulTexts.RelicChange(c)))]));
+        beats.Insert(at, new RelicRevealBeat(revealed));
         return [.. beats];
     }
 }

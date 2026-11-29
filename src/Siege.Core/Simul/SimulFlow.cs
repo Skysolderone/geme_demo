@@ -19,9 +19,9 @@ namespace Siege.Core.Simul;
 /// <para>一回合（design J2）：回合开始固定结算顺位、记下 S0、按顺位逐人开准备并一次预抽征召候选（K5）→ 全员各自准备并提交 →
 /// <see cref="ResolveRound"/>：揭晓、扣牌、同格冲突（d6 子流 <see cref="SimulRules.DiceStream"/>）、整批落下与改造、按顺位围杀、孤立自绝、活形锁定与势力、终局判定 → 下一回合。</para>
 /// <para>没有任何淘汰：全灭的玩家照常参赛；认输者单位留在场上、排名固定末位。只支持链接小图（K4），不做存档续局。</para>
-/// <para>信物（simul-b）：只有地图信物（带入带出放到段 C，L1）。信物另存在 <see cref="SimulRelicLedger"/>（来源格 → 信物、每人的列表与插槽），
+/// <para>信物（simul-b / simul-c）：地图信物与开局直接入槽的带入件（<see cref="SimulOptions.CarryIn"/>，没有来源格、不会失地）。信物另存在 <see cref="SimulRelicLedger"/>（来源格 → 信物、每人的列表与插槽），
 /// <b>不写进</b>正式盘面的信物层（J1），计分读不带信物的盘面。回合开始落位 / 预告、定顺位时应用军旗、预抽候选时读望台；准备阶段按当前配置读号令；
-/// 冲突时读锁定配置里的战鼓；围杀之后、算势力之前统一处理失去与取得。</para>
+/// 冲突时读锁定配置里的战鼓；围杀之后、算势力之前统一处理失去与取得。对局结束时建立清算阶段（<see cref="Endgame"/>，simul-c J3 / J4）。</para>
 /// <para>规格：openspec/specs/simultaneous-round。</para>
 /// </remarks>
 public sealed class SimulFlow
@@ -58,6 +58,11 @@ public sealed class SimulFlow
         }
 
         _relics = new SimulRelicLedger(players);
+        foreach ((PlayerId p, RelicLoadout loadout) in options.CarryIn)
+        {
+            _relics.Carry(p, loadout);
+        }
+
         _s0 = board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
         Debug = new SimulDebugAccess(this);
@@ -107,6 +112,19 @@ public sealed class SimulFlow
 
         RecruitWeights.RequireValidArtisanWeight(options.ArtisanWeight);
         ContentSets.RequireValid(options.ContentSet);
+        foreach ((PlayerId p, RelicLoadout loadout) in options.CarryIn)
+        {
+            if (!list.Contains(p))
+            {
+                throw new ArgumentException($"带入清单里的玩家 {p} 不在本局名单中。", nameof(options));
+            }
+
+            if (loadout.ShapeRefusal() is { } refusal)
+            {
+                throw new ArgumentException($"{p} 的带入清单不合规：{refusal}。", nameof(options));
+            }
+        }
+
         ScoringVersions.RequireValid(options.ScoringVersion);
         options = options with { RoundCap = options.RoundCap ?? MatchOptions.DefaultRoundCapFor(MapTier.Small) };
         if (options.RoundCap < 0)
@@ -171,6 +189,9 @@ public sealed class SimulFlow
     public IReadOnlyList<SimulRoundReport> Reports => _reports;
 
     public SimulResult? Result { get; private set; }
+
+    /// <summary>终局清算阶段（simul-c J3 / J4）：对局结束时建立，各方经 <see cref="SimulEndgameSession.Submit"/> 交选择；对局未结束为 <c>null</c>。</summary>
+    public SimulEndgameSession? Endgame { get; private set; }
 
     /// <summary><see cref="SimulRules.DiceStream"/> 子流已消费的次数（确定性守门用）。</summary>
     public long DiceConsumed => _dice.Consumed;
@@ -344,7 +365,9 @@ public sealed class SimulFlow
         }
 
         seat.PowerAtResign = Power?.Of(player).Total ?? BigInteger.Zero;
+        seat.RankAtResign = Power?.RankOf(player) ?? 1;
         seat.ResignedInRound = Round;
+        seat.SafeAtResign = _relics.SafeSlotIds(player);
         Hands.Resign(player);
         seat.Status = PlayerStatus.Resigned;
         seat.Staged.Clear();
@@ -506,6 +529,7 @@ public sealed class SimulFlow
         {
             ScoringVersion = Options.ScoringVersion,
             Relics = Relics(),
+            Endgame = Endgame?.View(),
         };
     }
 
@@ -658,6 +682,28 @@ public sealed class SimulFlow
         Result = new SimulResult(reason, Round, standings, placing, winners);
         Phase = SimulPhase.Ended;
         Stage = SimulStage.Prep;
+        Endgame = new SimulEndgameSession(EndgameInput(placing, winners, standings));
+    }
+
+    /// <summary>清算输入（simul-c J3）：按严格名次列出每人的身份、终局仍持有的信物、认输时的安全槽与档案写回用的结局。</summary>
+    private SimulEndgameInput EndgameInput(ImmutableArray<PlayerId> placing, ImmutableArray<PlayerId> winners, ImmutableArray<Standing> standings)
+    {
+        ImmutableArray<SimulEndgameSeat> seats =
+        [
+            .. placing.Select(p =>
+            {
+                Seat seat = _seats[p];
+                bool resigned = seat.Status == PlayerStatus.Resigned;
+                SimulEndgameRole role = resigned ? SimulEndgameRole.Resigned
+                    : winners.Contains(p) ? SimulEndgameRole.Winner
+                    : SimulEndgameRole.Loser;
+                RelicPlayerOutcome outcome = resigned
+                    ? RelicPlayerOutcome.Resigned(seat.RankAtResign, seat.ResignedInRound ?? Round)
+                    : RelicPlayerOutcome.Finished(standings.First(s => s.Player == p).Rank);
+                return new SimulEndgameSeat(p, role, _relics.Holdings(p), resigned ? seat.SafeAtResign : [], outcome);
+            }),
+        ];
+        return new SimulEndgameInput(seats, winners);
     }
 
     private ImmutableArray<PlayerId> Shuffle(ImmutableArray<PlayerId> players)
@@ -746,6 +792,12 @@ public sealed class SimulFlow
         internal BigInteger PowerAtResign { get; set; }
 
         internal int? ResignedInRound { get; set; }
+
+        /// <summary>认输时的势力名次（档案写回的结局用）。</summary>
+        internal int RankAtResign { get; set; }
+
+        /// <summary>认输那一刻安全槽里的信物编号（simul-c J3：认输者按它保留）。</summary>
+        internal ImmutableArray<int> SafeAtResign { get; set; } = [];
 
         /// <summary>本回合开始时读到的生效望台件数（simul-b：展示数 / 选取数只在回合开始读一次，L5）。</summary>
         internal int RoundStartWatchtowers { get; set; }

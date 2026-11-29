@@ -60,7 +60,7 @@ public static class SimulRules
     /// <summary>
     /// 部署校验（J2-3）：只按回合开始盘面 <paramref name="s0"/>（及其活形分析 <paramref name="life"/>）与本人批次判定，<b>不判自杀、不判同形</b>。
     /// 逐枚：在盘内 → 非活形内部格（双方禁入）→ 在合法范围内（<see cref="PublicRules.LegalRange"/>，前 3 回合只限出生座位）→ S0 上是空格 → 批内不重格；
-    /// 不挂带入信物（K1 / simul-b L1：新玩法没有带入）；整批：枚数 ≤ 部署上限（缺省 <see cref="DeployLimit"/>）、每类 ≤ 库存；八邻禁落（同区两落点切比雪夫距离 ≥ 2）；改造只有匠人能带、按 S0 地形与改造范围合法、批内目标不重。
+    /// 不挂带入信物（K1；simul-c J2：带入件开局直接入槽，不挂在单位上）；整批：枚数 ≤ 部署上限（缺省 <see cref="DeployLimit"/>）、每类 ≤ 库存；八邻禁落（同区两落点切比雪夫距离 ≥ 2）；改造只有匠人能带、按 S0 地形与改造范围合法、批内目标不重。
     /// </summary>
     public static SimulBatchCheck Validate(
         GameBoard s0,
@@ -120,7 +120,7 @@ public static class SimulRules
 
             if (p.AttachCarried is not null)
             {
-                issues.Add(new SimulBatchIssue(SimulRejectKind.RelicNotAllowed, c, $"{at} 挂了带入信物：新玩法没有带入信物，只有地图信物。"));
+                issues.Add(new SimulBatchIssue(SimulRejectKind.RelicNotAllowed, c, $"{at} 挂了带入信物：新玩法的带入信物开局直接入槽，不挂在单位上。"));
             }
         }
 

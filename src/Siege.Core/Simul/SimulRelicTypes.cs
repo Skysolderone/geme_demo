@@ -20,13 +20,20 @@ public sealed record SimulSlotView(int Index, bool IsSafe, bool IsTemporary, int
 /// <summary>
 /// 一名玩家持有的一件信物：所在位置（<see cref="Slot"/> 为 <c>null</c> 即在持有列表里）、
 /// 本回合是否生效（<see cref="Effective"/>：装在槽里且取得回合早于本回合）、是否"下回合生效"（装在槽里、本回合才取得）。
+/// 来源格 <see cref="Cell"/>：地图信物为它的来源格；带入件（simul-c J2，<see cref="Carried"/>）没有来源格，为 <c>null</c>，取得回合记 0。
 /// </summary>
 /// <remarks>
 /// <see cref="Effective"/> 只是生效判定（J2）。望台、军旗只在回合开始读一次（L5）：回合中途才装上的望台 / 军旗此处为真，但本回合的候选与顺位不变，下回合开始才起作用；
 /// 本回合实际读到的望台见结构参数、军旗见顺位形成过程。号令、战鼓、百变按当前 / 锁定的配置读，与本字段一致。
 /// </remarks>
-public sealed record SimulHeldRelic(int Id, RelicKind Kind, Coord Cell, int AcquiredRound, int? Slot, bool Effective, bool EffectiveNextRound)
+public sealed record SimulHeldRelic(int Id, RelicKind Kind, Coord? Cell, int AcquiredRound, int? Slot, bool Effective, bool EffectiveNextRound)
 {
+    /// <summary>带入件（simul-c J2）：开局从局外带入、直接入槽，没有来源格、不会失地；界面显示"带入"标记用。</summary>
+    public bool Carried { get; init; }
+
+    /// <summary>带入时勾了保险（只对带入件可能为真；中途退出只归还这些件，M6）。</summary>
+    public bool Insured { get; init; }
+
     /// <summary>
     /// 本回合不起作用（L5 / B3 E7）：生效的望台或军旗，但回合开始时没有被读到（回合中途才装上）——本回合的候选与顺位不变，下回合开始才起作用。
     /// 只对望台、军旗可能为真。
@@ -86,8 +93,8 @@ public enum SimulRelicChangeKind
     ReturnedToList,
 }
 
-/// <summary>一条信物归属变化记录。</summary>
-public sealed record SimulRelicChange(SimulRelicChangeKind Change, int RelicId, RelicKind Kind, Coord Cell, PlayerId Player)
+/// <summary>一条信物归属变化记录。<see cref="Cell"/> 是来源格；带入件（simul-c，没有来源格，只会出现"退回列表"）为 <c>null</c>。</summary>
+public sealed record SimulRelicChange(SimulRelicChangeKind Change, int RelicId, RelicKind Kind, Coord? Cell, PlayerId Player)
 {
     public override string ToString()
     {
@@ -97,7 +104,7 @@ public sealed record SimulRelicChange(SimulRelicChangeKind Change, int RelicId, 
             SimulRelicChangeKind.Lost => "失去",
             _ => "退回列表",
         };
-        return $"{Player} {verb} #{RelicId} {Kind.DisplayName()}@{Cell.ToNotation()}";
+        return $"{Player} {verb} #{RelicId} {Kind.DisplayName()}@{(Cell is { } cell ? cell.ToNotation() : "带入")}";
     }
 }
 
