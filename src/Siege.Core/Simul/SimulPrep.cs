@@ -124,6 +124,38 @@ public sealed class SimulPrep
         _flow.SeatOf(Player).Staged.Clear();
     }
 
+    // ---------- 信物配置（simul-b J4）----------
+
+    /// <summary>本人此刻的信物配置（与公开视图同一份）。</summary>
+    public SimulLoadoutView Loadout => _flow.LoadoutOf(Player);
+
+    /// <summary>本人此刻的部署上限（基础 3 + 生效号令，按当前配置）。</summary>
+    public int DeployLimit => _flow.DeployLimitOf(Player);
+
+    /// <summary>
+    /// 把持有列表里的信物 <paramref name="relicId"/> 装进插槽 <paramref name="slot"/>（0–4 固定槽，其中 0、1 是安全槽；5 起临时槽）。
+    /// 槽里原有的信物回到列表末尾（Q12）。返回因临时槽缩减退回列表的记录。不消费任何随机。
+    /// </summary>
+    public ImmutableArray<SimulRelicChange> Equip(int relicId, int slot)
+    {
+        RequireEditable();
+        return _flow.EquipRelic(Player, relicId, slot);
+    }
+
+    /// <summary>把插槽 <paramref name="slot"/> 里的信物卸回持有列表末尾。</summary>
+    public ImmutableArray<SimulRelicChange> Unequip(int slot)
+    {
+        RequireEditable();
+        return _flow.UnequipRelic(Player, slot);
+    }
+
+    /// <summary>交换两个插槽的内容（调整槽位顺序）。</summary>
+    public ImmutableArray<SimulRelicChange> SwapSlots(int a, int b)
+    {
+        RequireEditable();
+        return _flow.SwapRelicSlots(Player, a, b);
+    }
+
     // ---------- 预检、提交、撤回 ----------
 
     /// <summary>本人此刻可部署的格（单枚口径：合法范围内、回合开始时为空、不是活形内部格），坐标序。批次级约束仍以 <see cref="Check"/> 为准。</summary>
@@ -166,7 +198,7 @@ public sealed class SimulPrep
         _flow.RequirePrep(Player);
         if (IsSubmitted)
         {
-            throw new SiegeRuleException($"玩家 {Player} 已提交，本回合的手牌与暂放已锁定；先撤回提交再修改。");
+            throw new SiegeRuleException($"玩家 {Player} 已提交，本回合的手牌、暂放与信物配置已锁定；先撤回提交再修改。");
         }
     }
 
