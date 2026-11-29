@@ -71,6 +71,7 @@ public sealed partial class Hud
             : aiThinking ? $"{SimulTexts.WaitingOthers} · {Labels.SimulAiThinking}" : SimulTexts.WaitingOthers;
 
         RefreshOrderBar(world);
+        RefreshSimulFormation(session);
         RefreshRank(world, shown);
         RefreshPowerCard(world, shown);
         RefreshSimulHand(session, world);
@@ -78,6 +79,7 @@ public sealed partial class Hud
         RefreshSimulActions(session);
         RefreshPreview(world);
         RefreshLayerPanel(world, layers);
+        RefreshSimulRelicLayer(session, layers);
         RefreshSimulCenter(session, world, handPanel, deferResult);
         RefreshShowOverlay(shown);
         _notice.Text = session.Notice;
@@ -152,6 +154,7 @@ public sealed partial class Hud
     /// <summary>动作区：座位提交状态（阵营徽记 + 名字 + 状态）、失败原因文字（D4）、提交 / 不部署 / 征召 / 清空 / 撤回 / 认输。</summary>
     private void RefreshSimulActions(SimulSession session)
     {
+        SimulActionPanelGrowsUp();
         Ui.Clear(_actionBody);
         _actionBody.AddChild(Ui.Text(SimulTexts.SeatsTitle, Ui.MutedText, UiTheme.Caption));
         foreach ((PlayerId player, PlayerStatus status, bool submitted) in session.Seats)
@@ -167,6 +170,7 @@ public sealed partial class Hud
             line.AddChild(name);
             bool active = status == PlayerStatus.Active;
             line.AddChild(Ui.Text(SimulTexts.SeatState(status, submitted), !active ? Ui.MutedText : submitted ? Ui.Accent : Ui.InfoText, UiTheme.Small));
+            line.AddChild(SimulRelicSeatButton(session, player));   // simul-b B3 E8：信物摘要，点它查看该玩家的配置
             _actionBody.AddChild(line);
         }
 
@@ -217,15 +221,20 @@ public sealed partial class Hud
             _actionBody.AddChild(withdraw);
         }
 
+        var last = new HBoxContainer();
+        last.AddThemeConstantOverride("separation", 4);
+        last.AddChild(SimulRelicToggleButton(session));   // simul-b B3 E5：信物插槽面板
         if (session.IsActive)
         {
             Button resign = Ui.Action(SimulTexts.Resign, ButtonKind.Danger, 92);
             resign.Pressed += () => SimulResignPressed?.Invoke();
-            _actionBody.AddChild(resign);
+            last.AddChild(resign);
         }
+
+        _actionBody.AddChild(last);
     }
 
-    /// <summary>中央面板：终局（D10）&gt; 手牌信息面板 &gt; 征召面板；都不需要时收起。</summary>
+    /// <summary>中央面板：终局（D10）&gt; 征召面板 &gt; 信物插槽面板（simul-b B3 E5）&gt; 手牌信息面板；都不需要时收起。</summary>
     private void RefreshSimulCenter(SimulSession session, ViewerWorld world, HandPanelState handPanel, bool deferResult)
     {
         Ui.Clear(_centerBody);
@@ -238,19 +247,26 @@ public sealed partial class Hud
             return;
         }
 
+        if (session.RecruitOpen && session.RecruitPanel is { } panel)
+        {
+            CenterBox(0.5f, SimulRecruitWidthPx, RecruitPanelHeightOf(panel));
+            BuildSimulRecruit(panel, world.OwnHand);
+            _centerPanel.Visible = true;
+            return;
+        }
+
+        if (session.RelicPanelOpen)
+        {
+            BuildSimulRelicPanel(session);
+            _centerPanel.Visible = true;
+            return;
+        }
+
         if (handPanel.IsOpen)
         {
             HandInfoPanelView handInfo = world.HandPanel();
             CenterBox(0.5f, HandInfoWidthPx, HandInfoHeightOf(handInfo));
             BuildHandInfo(handInfo);
-            _centerPanel.Visible = true;
-            return;
-        }
-
-        if (session.RecruitOpen && session.RecruitPanel is { } panel)
-        {
-            CenterBox(0.5f, SimulRecruitWidthPx, RecruitPanelHeightOf(panel));
-            BuildSimulRecruit(panel, world.OwnHand);
             _centerPanel.Visible = true;
             return;
         }

@@ -243,7 +243,8 @@ public static class Labels
     /// <summary>新局面板选新玩法时的开头说明。</summary>
     public static string SimulIntro =>
         $"新玩法：全员同时准备、同时揭晓；同一格有多人部署时比战力（基础战力 + 回合开始时相接的己方单位数），并列掷骰。"
-        + $"每回合最多部署 {Core.Simul.SimulRules.DeployLimit} 个单位，同一座岛上自己的落点之间至少隔一格；活形内部格双方都不能部署。"
+        + $"每回合部署上限基础 {Core.Simul.SimulRules.DeployLimit} 个单位，插槽里生效的号令信物每件 +1；同一座岛上自己的落点之间至少隔一格；活形内部格双方都不能部署。"
+        + "地图上会刷出信物：单位占住信物所在格即取得；取得后的下一回合起，装在插槽里的信物才生效；失去那一格就失去信物。"
         + "全灭不判负；可部署格占满、全员一回合不部署或到回合上限即终局。只开小图（浮空岛）。";
 
     /// <summary>新玩法下点了大图尺寸时的提示（K4）。</summary>
@@ -270,12 +271,13 @@ public static class Labels
 
     /// <summary>
     /// 冲突的横幅文字：<c>E5 冲突：金方(P0) 3 : 银方(P1) 2，金方(P0) 胜</c>；有掷骰时在胜者前加 <c>掷骰 3 : 3 → 5 : 2，</c>。
+    /// 战力含信物加成的投入者在战力后加 <c>（信物 +n）</c>（simul-b B3 E10），如 <c>金方(P0) 3（信物 +1） : 银方(P1) 2</c>；没有加成时文字与段 A 相同。
     /// 战力与骰点原样取自 Core 的冲突记录，本层不重算。
     /// </summary>
     public static string SimulConflictBanner(Core.Simul.SimulConflict conflict)
     {
         ArgumentNullException.ThrowIfNull(conflict);
-        string powers = string.Join(" : ", conflict.Entrants.Select(e => $"{Player(e.Player)} {e.Power}"));
+        string powers = string.Join(" : ", conflict.Entrants.Select(e => $"{Player(e.Player)} {e.Power}{(e.RelicBonus != 0 ? $"（信物 +{e.RelicBonus}）" : string.Empty)}"));
         string dice = conflict.Rolls.IsEmpty ? string.Empty : "掷骰 " + string.Join(" → ", conflict.Rolls.Select(r => string.Join(" : ", r.Select(d => d.Value)))) + "，";
         return $"{conflict.Cell.ToNotation()} 冲突：{powers}，{dice}{Player(conflict.Winner)} 胜";
     }

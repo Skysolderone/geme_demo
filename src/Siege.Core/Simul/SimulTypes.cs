@@ -3,6 +3,7 @@ using System.Numerics;
 using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Match;
+using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 
@@ -90,7 +91,7 @@ public enum SimulRejectKind
     /// <summary>本人批次里两份改造指向同一目标。</summary>
     EditDuplicate,
 
-    /// <summary>挂带入信物：段 A 的新玩法关闭信物（K1）。</summary>
+    /// <summary>挂带入信物：新玩法没有带入信物（段 A K1；段 B 只开地图信物，L1）。</summary>
     RelicNotAllowed,
 }
 
@@ -114,10 +115,13 @@ public sealed record SimulBatchCheck(ImmutableArray<SimulBatchIssue> Issues)
 /// <summary>揭晓时公开的一名玩家的批次（0 枚即本回合不部署）。</summary>
 public sealed record SimulRevealedBatch(PlayerId Player, ImmutableArray<Placement> Placements);
 
-/// <summary>冲突中一名投入者的战力构成：基础战力 + 回合开始时与该格四邻相接（气边）的本人单位数。</summary>
+/// <summary>冲突中一名投入者的战力构成：基础战力 + 回合开始时与该格四邻相接（气边）的本人单位数 + 信物加成（simul-b 战鼓）。</summary>
 public sealed record SimulConflictEntrant(PlayerId Player, PieceType Type, int BasePower, int Support)
 {
-    public int Power => BasePower + Support;
+    /// <summary>信物加成（simul-b J3：生效战鼓件数 × <see cref="SimulRelicRules.UncalibratedWarDrumPower"/>，读锁定的配置）；没有为 0。</summary>
+    public int RelicBonus { get; init; }
+
+    public int Power => BasePower + Support + RelicBonus;
 }
 
 /// <summary>一次掷骰：玩家与点数（1–6）。</summary>
@@ -241,6 +245,24 @@ public sealed record SimulRoundReport(
 
     /// <summary>本回合被移除的单位（按步骤先后）。</summary>
     public IEnumerable<CapturedStone> Removed => Captures.SelectMany(s => s.Removed);
+
+    /// <summary>本回合的顺位形成过程（simul-b J5：基础顺位 → 每件军旗的调整 → 最终顺位 = <see cref="Order"/>）。</summary>
+    public SimulOrderFormation? OrderFormation { get; init; }
+
+    /// <summary>本回合开始时落位的地图信物（simul-b J2）。</summary>
+    public ImmutableArray<SimulMapRelic> RelicsLanded { get; init; } = [];
+
+    /// <summary>本回合开始时给出的刷新预告（下一回合落位）；本回合不是预告轮为 <c>null</c>。</summary>
+    public RelicForecast? RelicForecast { get; init; }
+
+    /// <summary>本回合开始时重算临时槽退回列表的记录（百变件数在上一次调整之后才下降的情形，见 <see cref="SimulRelicRules"/> 与 L6）。</summary>
+    public ImmutableArray<SimulRelicChange> RoundStartRelicChanges { get; init; } = [];
+
+    /// <summary>揭晓时锁定的全员信物配置（Q01；按玩家编号）。</summary>
+    public ImmutableArray<SimulLoadoutView> Loadouts { get; init; } = [];
+
+    /// <summary>本回合的信物取得 / 失去 / 临时槽退回记录（围杀之后、算势力之前，按信物编号；退回紧跟在失去之后）。</summary>
+    public ImmutableArray<SimulRelicChange> RelicChanges { get; init; } = [];
 }
 
 /// <summary>公开视图里的一名玩家：参赛状态、是否已提交（不含暂放内容）、手牌类型集合。</summary>
@@ -263,4 +285,7 @@ public sealed record SimulPublicView(
 {
     /// <summary>对局的计分规则版本（AI 推演势力时传它，与结算同一口径）。</summary>
     public ScoringVersion ScoringVersion { get; init; } = ScoringVersions.Default;
+
+    /// <summary>信物（simul-b J5）：地图上的信物、全员信物配置（全公开）、刷新预告、本回合顺位形成过程。<see cref="Board"/> 不带信物层。</summary>
+    public SimulRelicsView Relics { get; init; } = SimulRelicsView.Empty;
 }

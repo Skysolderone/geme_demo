@@ -4,6 +4,7 @@ using Godot;
 using Siege.Core.Board;
 using Siege.Core.Simul;
 using Siege.Presentation.Camera;
+using Siege.Presentation.Hud;
 using Siege.Presentation.Layers;
 using Siege.Presentation.Show;
 using Siege.Presentation.Text;
@@ -24,7 +25,10 @@ namespace Siege.Godot;
 /// <item><c>--simul-hold=N</c>（须与 <c>--simul --auto-demo --screenshot=</c> 同用）：第 N 回合本机暂放一批后停住、不提交，定帧截图取"准备阶段"。</item>
 /// <item><c>--shot-show=conflict</c>（须与 <c>--simul --auto-demo --screenshot=</c> 同用）：等到含冲突的揭晓，按正常时长播演出，冲突节拍进行中取图。</item>
 /// <item><c>--simul-check</c> + <c>--map=</c>：有人值守路径的自检——不开无人值守（AI 之间照常停顿、演出照常时长），用点格入口与真实按键事件（<c>Input.ParseInputEvent</c>）
-/// 走"选座 → 点格暂放 → C 清空 → 再暂放 → Enter 提交 → Backspace 撤回 → Enter 再提交 → AI 依次提交 → 揭晓演出 → 下一回合"，打 <c>[simul-check]</c> 行后退出。</item>
+/// 走"选座 → 点格暂放 → C 清空 → 再暂放 → Enter 提交 → Backspace 撤回 → Enter 再提交 → AI 依次提交 → 揭晓演出 → 下一回合"；
+/// 随后（simul-b B3 E12）零演出时长快速代打，直到本机持有一件信物（最晚第 <see cref="SimulCheckRelicDeadline"/> 回合，否则判失败），再用 R 键与面板的点击入口走
+/// "开面板 → 先选后点装入 → 上下移 → 两槽交换 → 卸下 → 装入第一个空槽 → Enter 提交后只读、命令被拒 → Backspace 撤回后可编辑 → R 关面板"，打 <c>[simul-check]</c> 行后退出。</item>
+/// <item><c>--simul-panel</c>（须与 <c>--simul-hold=</c> 同用，simul-b B3 E13）：停在准备阶段时把信物插槽面板打开，供截图。</item>
 /// </list>
 /// </remarks>
 public sealed partial class GameRoot
@@ -58,6 +62,18 @@ public sealed partial class GameRoot
     private bool _simulCheckSawAiWait;
     private int _simulLastShowMs;
 
+    /// <summary>--simul-check 第 2 回合之后的快速代打阶段（零演出、AI 不停顿、本机由 AI 代打），直到本机持有信物。</summary>
+    private bool _simulCheckFast;
+
+    /// <summary>--simul-check 信物步骤操作的那件信物。</summary>
+    private int _simulCheckRelic = -1;
+
+    /// <summary>--simul-check 等本机拿到信物的最晚回合（E12）。</summary>
+    private const int SimulCheckRelicDeadline = 12;
+
+    /// <summary><c>--simul-panel</c>：<c>--simul-hold</c> 停住时打开信物插槽面板（截图用）。</summary>
+    private bool _simulPanelShot;
+
     /// <summary>当前观察者世界：新玩法开局后取新玩法会话的，否则取现有会话的。</summary>
     private ViewerWorld CurrentWorld => _simul?.World ?? _session.World;
 
@@ -79,6 +95,7 @@ public sealed partial class GameRoot
         _simulMode = args.Flag("simul");
         _simulHold = args.Value<int>("simul-hold", "正整数（新玩法：第几回合停在准备阶段截图）", t => int.TryParse(t, out int v) && v > 0 ? v : null) ?? 0;
         _simulCheck = args.Flag("simul-check");
+        _simulPanelShot = args.Flag("simul-panel");
     }
 
     /// <summary>新玩法选项的组合校验（结算之后、建局之前）：不合法即抛 <see cref="System.FormatException"/>，由 <c>_Ready</c> 以退出码 1 结束。</summary>
@@ -110,6 +127,11 @@ public sealed partial class GameRoot
             throw new System.FormatException("--simul-hold= 须与 --simul --auto-demo --screenshot= 同用，且不与 --shot-show= 同用。");
         }
 
+        if (_simulPanelShot && _simulHold == 0)
+        {
+            throw new System.FormatException("--simul-panel 须与 --simul --auto-demo --simul-hold= --screenshot= 同用。");
+        }
+
         if (_shotShow == "conflict" && !(_simulMode && _autoDemo))
         {
             throw new System.FormatException("--shot-show=conflict 只在 --simul --auto-demo 下有（新玩法的冲突节拍）。");
@@ -128,6 +150,12 @@ public sealed partial class GameRoot
         _hud.SimulWithdrawPressed += () => SimulDo(s => s.Withdraw());
         _hud.SimulClearPressed += () => SimulDo(s => s.Clear());
         _hud.SimulResignPressed += () => SimulDo(s => s.Resign());
+        // simul-b B3：信物插槽面板（E5 / E6 / E8）。命令合法性由 Core 判定，被拒原因进 Notice。
+        _hud.SimulRelicPanelToggled += () => SimulDo(s => s.ToggleRelicPanel());
+        _hud.SimulRelicSeatPressed += player => SimulDo(s => s.ViewRelicsOf(player));
+        _hud.SimulRelicListPressed += id => SimulDo(s => s.ClickRelic(id));
+        _hud.SimulRelicSlotPressed += slot => SimulDo(s => s.ClickSlot(slot));
+        _hud.SimulRelicCommandPressed += command => SimulDo(s => s.RelicCommand(command));
     }
 
     private void SimulDo(System.Action<SimulSession> action)
@@ -147,6 +175,7 @@ public sealed partial class GameRoot
         _simul = SimulSession.Start(CurrentMap, _matchSeed, zone);
         _simulStartRound = _simul.Round;
         _board.SetFlagPreview(null, false);
+        _board.SimulMode = true;   // simul-b B3 E3：预告标签按"回合"写
         _board.Build(_simul.World.Board(), _simul.ZoneOwners);
         FocusHome(opening: true);
         _dirty = true;
@@ -202,6 +231,11 @@ public sealed partial class GameRoot
                     if (!_simulHeld)
                     {
                         _simul.AutoStageMe();
+                        if (_simulPanelShot && !_simul.RelicPanelOpen)
+                        {
+                            _simul.ToggleRelicPanel();   // --simul-panel：截图那一帧把信物插槽面板打开
+                        }
+
                         _simulHeld = true;
                         _dirty = true;
                         GD.Print($"[simul] 第 {_simul.Round} 回合停在准备阶段：暂放 {_simul.Staged.Length} 个，可部署格 {_simul.DeployableCells.Length} 格（--simul-hold 截图）");
@@ -211,6 +245,11 @@ public sealed partial class GameRoot
                 }
 
                 _simul.AutoPlayMe();
+                _dirty = true;
+            }
+            else if (_simulCheckFast)
+            {
+                _simul.AutoPlayMe();   // --simul-check 快速代打阶段：本机也由贪心 AI 代打
                 _dirty = true;
             }
 
@@ -246,8 +285,9 @@ public sealed partial class GameRoot
             GD.Print($"[simul] {Labels.SimulConflictBanner(conflict)}");
         }
 
+        PrintSimulRelics(report);
         TurnFlash flash = TurnFlash.Of(beats);
-        if (Unattended && !ShotShowWants(beats))
+        if ((Unattended || _simulCheckFast) && !ShotShowWants(beats))
         {
             // 无人值守：演出零时长（与经典的无人值守口径相同）；--shot-show=conflict 等到含冲突的那次揭晓才按正常时长播。
             BeginShow(beats, ShowDuration.Zero, "新玩法");
@@ -304,7 +344,7 @@ public sealed partial class GameRoot
     }
 
     /// <summary>
-    /// 新玩法的按键（D13）：Enter 提交、P 本回合不部署、Backspace 撤回提交、C 清空暂放、右键撤回一枚、E 换改造目标。
+    /// 新玩法的按键（D13）：Enter 提交、P 本回合不部署、Backspace 撤回提交、C 清空暂放、右键撤回一枚、E 换改造目标；R 开关信物插槽面板（simul-b B3 E14）。
     /// 返回是否已处理；其余按键（信息层、镜头、手牌面板等）照常走现有处理。
     /// </summary>
     private bool HandleSimulInput(InputEvent @event)
@@ -338,6 +378,10 @@ public sealed partial class GameRoot
         {
             _simul.Clear();
         }
+        else if (@event.IsActionPressed(InputBindings.RelicPanelAction))
+        {
+            _simul.ToggleRelicPanel();
+        }
         else
         {
             return false;
@@ -363,6 +407,17 @@ public sealed partial class GameRoot
         int expectedRound = _simulStartRound + done - (_simul.IsOver ? 1 : 0);
         bool roundsOk = _rounds == 0 ? _simul.IsOver : done == _rounds;
         bool ok = _simul.Round == expectedRound && roundsOk && done > 0;
+
+        // simul-b B3 E12：跑过第 4 回合时，第 4 回合开始有信物落位，且默认盘面视图里画出了信物标记（地图信物 / 有主信物 / 预告）。
+        if (done >= 4)
+        {
+            int landed = _simul.Reports[3].RelicsLanded.Length;
+            int marks = _simul.World.Board().Cells.Count(c => c.Relic != RelicMarker.None);
+            bool relicsOk = landed > 0 && _simul.Relics.OnMap.Length > 0 && marks > 0;
+            GD.Print($"[simul] 探针：第 4 回合落位 {landed} 件，地图上 {_simul.Relics.OnMap.Length} 件，盘面信物标记 {marks} 格；{(relicsOk ? "通过" : "失败")}");
+            ok &= relicsOk;
+        }
+
         GD.Print($"[simul] 探针：开局第 {_simulStartRound} 回合，已结算 {done} 回合（--rounds={_rounds}），现为第 {_simul.Round} 回合"
             + (_simul.Result is { } result ? $"，终局：{Labels.SimulEndReason(result.Reason)}，胜者 {string.Join("、", result.Winners.Select(Labels.Player))}" : "，未终局")
             + (_shotShow == "conflict" ? "（--shot-show=conflict：跑满仍没有含冲突的揭晓，未取图）" : string.Empty)
@@ -445,13 +500,127 @@ public sealed partial class GameRoot
                 SimulCheckLine(_simulCheckSawAiWait, "AI 之间有停顿（有人值守口径）");
                 SimulCheckLine(_simulLastShowMs > 0, $"揭晓演出按正常时长播放（{_simulLastShowMs} ms）并播完");
                 SimulCheckLine(s.Round == _simulStartRound + 1 && s.CanEdit && _board.DeployableShown > 0, $"进入第 {s.Round} 回合准备，可部署格重新铺色 {_board.DeployableShown} 格");
-                FinishSimulCheck();
+                _simulCheckStep = SimulCheckRelicStep;
+                _simulCheckFast = true;
+                _pause = 0d;
+                GD.Print($"[simul-check] 第 {_frame} 帧 进入快速代打：零演出，直到本机持有信物（最晚第 {SimulCheckRelicDeadline} 回合）");
                 return true;
+            case SimulCheckRelicStep:
+                return StepSimulCheckWaitRelic(s);
+            case > SimulCheckRelicStep:
+                return StepSimulCheckRelics(s);
         }
 
         _simulCheckStep++;
         _simulCheckWait = 2;   // 留两帧给按键事件派发与整页刷新，再核对
         return true;
+    }
+
+    /// <summary>--simul-check 信物部分的起始步号（与第 2 回合之前的步号 0–7 不重）。</summary>
+    private const int SimulCheckRelicStep = 100;
+
+    /// <summary>快速代打阶段：本机准备中且持有信物即转入信物步骤；过了最晚回合仍没有即判失败；否则交给正常推进（本机由 AI 代打、AI 不停顿、零演出）。</summary>
+    private bool StepSimulCheckWaitRelic(SimulSession s)
+    {
+        if (s.IsOver || s.Round > SimulCheckRelicDeadline)
+        {
+            SimulCheckLine(false, $"第 {SimulCheckRelicDeadline} 回合之前本机拿到信物（现为第 {s.Round} 回合{(s.IsOver ? "，已终局" : string.Empty)}）");
+            FinishSimulCheck();
+            return true;
+        }
+
+        if (!s.CanEdit || s.Relics.LoadoutOf(s.Me).List.IsEmpty)
+        {
+            return false;
+        }
+
+        _simulCheckFast = false;
+        _pause = AiPauseSeconds;
+        _simulCheckRelic = s.Relics.LoadoutOf(s.Me).List[0];
+        SimulCheckLine(true, $"第 {s.Round} 回合本机持有信物 {SimulTexts.RelicName(_simulCheckRelic, s.Relics.LoadoutOf(s.Me).Relic(_simulCheckRelic).Kind)}（在列表里）");
+        _simulCheckStep++;
+        _simulCheckWait = 2;
+        return true;
+    }
+
+    /// <summary>信物步骤（E12）：R 键开面板 → 先选后点装入 → 下移 / 上移 → 两槽交换 → 卸下 → 装入第一个空槽 → Enter 提交后只读、命令被拒 → Backspace 撤回后可编辑 → R 关面板。</summary>
+    private bool StepSimulCheckRelics(SimulSession s)
+    {
+        int id = _simulCheckRelic;
+        int? SlotOfRelic() => s.Relics.LoadoutOf(s.Me).Relic(id).Slot;
+        switch (_simulCheckStep - SimulCheckRelicStep)
+        {
+            case 1:
+                Press(new InputEventKey { PhysicalKeycode = Key.R, Keycode = Key.R, Pressed = true });
+                break;
+            case 2:
+                SimulCheckLine(s.RelicPanelOpen && s.RelicPanel.IsOwn && s.RelicPanel.Editable, "R 键打开信物插槽面板（本机、可编辑）");
+                SimulDo(x => x.ClickRelic(id));   // 与面板列表行按钮同一入口
+                break;
+            case 3:
+                SimulCheckLine(s.RelicSelection.Relic == id && s.RelicPanel.Slots.All(r => r.IsTarget), "点列表里的信物：选中，插槽都成为可装入目标");
+                SimulDo(x => x.ClickSlot(2));   // 与插槽按钮同一入口
+                break;
+            case 4:
+                SimulCheckLine(SlotOfRelic() == 2 && s.RelicSelection.Relic is null, "再点槽 3：装入");
+                SimulDo(x => x.RelicCommand(SimulRelicPanel.Move(2, up: false)));   // "↓"
+                break;
+            case 5:
+                SimulCheckLine(SlotOfRelic() == 3, "↓ 下移到槽 4");
+                SimulDo(x => x.RelicCommand(SimulRelicPanel.Move(3, up: true)));   // "↑"
+                break;
+            case 6:
+                SimulCheckLine(SlotOfRelic() == 2, "↑ 上移回槽 3");
+                SimulDo(x => x.ClickSlot(2));
+                SimulDo(x => x.ClickSlot(0));
+                break;
+            case 7:
+                SimulCheckLine(SlotOfRelic() == 0 && s.RelicPanel.Slots[0].IsSafe, "点槽 3 再点安全槽 1：交换");
+                SimulDo(x => x.RelicCommand(new UnequipRelicCommand(0)));   // "卸下"
+                break;
+            case 8:
+                SimulCheckLine(SlotOfRelic() is null && s.Relics.LoadoutOf(s.Me).List.Contains(id), "卸下：回到持有列表");
+                SimulDo(x => x.RelicCommand(SimulRelicPanel.EquipToFirstEmpty(s.Relics.LoadoutOf(s.Me), id)));   // "装入"
+                break;
+            case 9:
+                SimulCheckLine(SlotOfRelic() == 0, "装入：进第一个空槽（安全槽 1）");
+                Press(new InputEventKey { PhysicalKeycode = Key.Enter, Keycode = Key.Enter, Pressed = true });
+                break;
+            case 10:
+                SimulRelicPanelView locked = s.RelicPanel;
+                bool allOff = !locked.Editable && locked.LockText is not null
+                    && locked.Slots.All(r => !r.CanMoveUp && !r.CanMoveDown && !r.CanUnequip) && locked.List.All(r => !r.CanEquip);
+                SimulCheckLine(s.MyPrepDone && allOff, "Enter 提交：面板只读、显示锁定、按钮全禁用");
+                SimulDo(x => x.RelicCommand(new UnequipRelicCommand(0)));
+                SimulDo(x => x.ClickSlot(0));
+                SimulDo(x => x.ClickSlot(1));
+                break;
+            case 11:
+                SimulCheckLine(SlotOfRelic() == 0 && s.RelicSelection.Slot is null, "提交后的卸下 / 交换命令被拒：配置不变");
+                Press(new InputEventKey { PhysicalKeycode = Key.Backspace, Keycode = Key.Backspace, Pressed = true });
+                break;
+            case 12:
+                SimulCheckLine(s.CanEdit && s.RelicPanel.Editable && s.RelicPanel.LockText is null, "Backspace 撤回提交：面板恢复可编辑");
+                Press(new InputEventKey { PhysicalKeycode = Key.R, Keycode = Key.R, Pressed = true });
+                break;
+            default:
+                SimulCheckLine(!s.RelicPanelOpen, "R 键收起信物插槽面板");
+                FinishSimulCheck();
+                return true;
+        }
+
+        _simulCheckStep++;
+        _simulCheckWait = 2;
+        return true;
+    }
+
+    /// <summary>每回合揭晓后的信物摘要行（探针与截图选点用）：落位、取得 / 失去 / 退回、军旗调序、冲突里的信物加成。</summary>
+    private static void PrintSimulRelics(SimulRoundReport report)
+    {
+        int boosts = report.Conflicts.Sum(c => c.Entrants.Count(e => e.RelicBonus != 0));
+        string formation = SimulTexts.FormationLine(report.OrderFormation) ?? "无调序";
+        GD.Print($"[simul] 第 {report.Round} 回合信物：落位 {report.RelicsLanded.Length}，"
+            + $"变化 [{string.Join("；", report.RelicChanges.Select(SimulTexts.RelicChange))}]，{formation}，冲突信物加成 {boosts} 次");
     }
 
     /// <summary>经引擎的输入派发送一个按键事件（走 <c>_Input</c> / <c>_UnhandledInput</c> 的真实路径）。</summary>

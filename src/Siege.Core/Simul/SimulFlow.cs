@@ -5,6 +5,7 @@ using Siege.Core.Board;
 using Siege.Core.Board.Maps;
 using Siege.Core.Determinism;
 using Siege.Core.Match;
+using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 
@@ -17,7 +18,10 @@ namespace Siege.Core.Simul;
 /// <remarks>
 /// <para>一回合（design J2）：回合开始固定结算顺位、记下 S0、按顺位逐人开准备并一次预抽征召候选（K5）→ 全员各自准备并提交 →
 /// <see cref="ResolveRound"/>：揭晓、扣牌、同格冲突（d6 子流 <see cref="SimulRules.DiceStream"/>）、整批落下与改造、按顺位围杀、孤立自绝、活形锁定与势力、终局判定 → 下一回合。</para>
-/// <para>没有任何淘汰：全灭的玩家照常参赛；认输者单位留在场上、排名固定末位。只支持链接小图（K4），不做存档续局；地图信物关闭（K1）。</para>
+/// <para>没有任何淘汰：全灭的玩家照常参赛；认输者单位留在场上、排名固定末位。只支持链接小图（K4），不做存档续局。</para>
+/// <para>信物（simul-b）：只有地图信物（带入带出放到段 C，L1）。信物另存在 <see cref="SimulRelicLedger"/>（来源格 → 信物、每人的列表与插槽），
+/// <b>不写进</b>正式盘面的信物层（J1），计分读不带信物的盘面。回合开始落位 / 预告、定顺位时应用军旗、预抽候选时读望台；准备阶段按当前配置读号令；
+/// 冲突时读锁定配置里的战鼓；围杀之后、算势力之前统一处理失去与取得。</para>
 /// <para>规格：openspec/specs/simultaneous-round。</para>
 /// </remarks>
 public sealed class SimulFlow
@@ -28,8 +32,14 @@ public sealed class SimulFlow
     private readonly Dictionary<PlayerId, Seat> _seats = [];
     private readonly List<SimulRoundReport> _reports = [];
     private ImmutableArray<PlayerId> _order = [];
+    private readonly SimulRelicLedger _relics;
     private GameBoard _s0;
     private LifeShapeReport _s0Life;
+    private SimulOrderFormation? _formation;
+    private ImmutableArray<SimulMapRelic> _landedThisRound = [];
+    private RelicForecast? _forecastThisRound;
+    private ImmutableArray<SimulRelicChange> _startChanges = [];
+    private ImmutableHashSet<int> _readAtStart = [];
 
     private SimulFlow(MapData map, GameBoard board, GameSeed seed, ImmutableArray<PlayerId> players, SimulOptions options)
     {
@@ -47,6 +57,7 @@ public sealed class SimulFlow
             _seats.Add(p, new Seat());
         }
 
+        _relics = new SimulRelicLedger(players);
         _s0 = board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
         Debug = new SimulDebugAccess(this);
@@ -248,8 +259,53 @@ public sealed class SimulFlow
         Seat seat = _seats[player];
         HandPrivateView hand = Hands.PrivateViewOf(player);
         Dictionary<PieceType, int> stock = hand.Entries.ToDictionary(kv => kv.Key, kv => kv.Value.Total);
-        return SimulRules.Validate(_s0, _s0Life, player, seat.BirthZone!.Value, Round, stock, seat.Staged);
+        return SimulRules.Validate(_s0, _s0Life, player, seat.BirthZone!.Value, Round, stock, seat.Staged, DeployLimitOf(player));
     }
+
+    /// <summary>
+    /// 本人此刻的部署上限：<see cref="SimulRules.DeployLimit"/> + 生效号令件数 × <see cref="SimulRelicRules.UncalibratedCommandDeploy"/>（J3：准备阶段按当前配置校验，提交时锁定）。
+    /// </summary>
+    public int DeployLimitOf(PlayerId player)
+    {
+        Require(player);
+        return SimulRules.DeployLimit + (_relics.EffectiveCount(player, RelicKind.Command, Round) * SimulRelicRules.UncalibratedCommandDeploy);
+    }
+
+    // ---------- 信物配置（J4；本人提交后不能改，见 SimulPrep）----------
+
+    internal ImmutableArray<SimulRelicChange> EquipRelic(PlayerId player, int relicId, int slot)
+    {
+        RequirePrep(player);
+        return _relics.Equip(player, relicId, slot, Round);
+    }
+
+    internal ImmutableArray<SimulRelicChange> UnequipRelic(PlayerId player, int slot)
+    {
+        RequirePrep(player);
+        return _relics.Unequip(player, slot, Round);
+    }
+
+    internal ImmutableArray<SimulRelicChange> SwapRelicSlots(PlayerId player, int a, int b)
+    {
+        RequirePrep(player);
+        return _relics.Swap(player, a, b, Round);
+    }
+
+    /// <summary>某玩家此刻的信物配置（公开，v0.1 §6.2）。</summary>
+    public SimulLoadoutView LoadoutOf(PlayerId player)
+    {
+        Require(player);
+        return _relics.LoadoutView(player, Round, _readAtStart);
+    }
+
+    /// <summary>信物的公开视图：地图上的信物、全员配置、待落位的预告、本回合的顺位形成过程。</summary>
+    public SimulRelicsView Relics() => new(_relics.OnMap(), _relics.Loadouts(Round, _readAtStart), _relics.Pending, _formation);
+
+    /// <summary>本回合开始时实际读到的望台与军旗编号（B3 E7：区分"生效但本回合不起作用"）。</summary>
+    public ImmutableHashSet<int> RelicsReadAtRoundStart => _readAtStart;
+
+    /// <summary>本回合开始时为该玩家读到的生效望台件数（展示数 / 选取数的加成只按它算，L5；回合中途换入的不计）。</summary>
+    public int RoundStartWatchtowersOf(PlayerId player) => Require(player).RoundStartWatchtowers;
 
     /// <summary>本人此刻可部署的格（单枚口径，见 <see cref="SimulRules.DeployableCells"/>）。</summary>
     internal ImmutableArray<Coord> DeployableCells(PlayerId player)
@@ -329,6 +385,9 @@ public sealed class SimulFlow
         Stage = SimulStage.Resolving;
         ImmutableArray<PlayerId> order = _order;
 
+        // 全员提交（统一揭晓）起信物配置锁定到本回合结算完成（Q01）：结算期间没有任何换装入口；记下锁定时的配置供报告与日志。
+        ImmutableArray<SimulLoadoutView> locked = _relics.Loadouts(Round, _readAtStart);
+
         // 4. 揭晓：按顺位公开全部批次；提交的单位一律从手牌扣除（冲突落败的也扣）。
         // 顺位外的参赛玩家只可能来自测试接缝改写的顺位，排在最后揭晓、不执行围杀步骤。
         ImmutableArray<PlayerId> reveal = [.. order, .. ActivePlayers.Where(p => !order.Contains(p))];
@@ -339,7 +398,9 @@ public sealed class SimulFlow
         }
 
         // 5. 冲突：只读 S0。
-        ImmutableArray<SimulConflict> conflicts = SimulRules.ResolveConflicts(_s0, batches, _dice);
+        // 战鼓读锁定的配置（J3）：本人每个投入冲突的单位战力 + 生效件数。
+        ImmutableArray<SimulConflict> conflicts = SimulRules.ResolveConflicts(_s0, batches, _dice,
+            p => _relics.EffectiveCount(p, RelicKind.WarDrum, Round) * SimulRelicRules.UncalibratedWarDrumPower);
         Dictionary<Coord, PlayerId> winnerAt = conflicts.ToDictionary(c => c.Cell, c => c.Winner);
 
         // 6. 落下：存活的部署同时放上正式盘面，再应用存活的改造（结算顺位靠前者优先，同目标的后者作废）。
@@ -391,6 +452,9 @@ public sealed class SimulFlow
         Board.RemoveStones(isolated.Select(s => s.Coord));
         captures.Add(new SimulCaptureStep(null, isolated));
 
+        // 信物的失去与取得（J2 / L4）：围杀完成之后、算势力之前。
+        ImmutableArray<SimulRelicChange> relicChanges = _relics.Settle(Board, Round);
+
         // 8. 活形锁定与势力。
         Recalculate();
         LifeShapeReport life = LifeShapeReport.Analyze(Board);
@@ -403,7 +467,15 @@ public sealed class SimulFlow
             : null;
 
         var report = new SimulRoundReport(Round, order, batches, conflicts, landed.ToImmutable(), editOutcomes.ToImmutable(),
-            captures.ToImmutable(), Power!, end);
+            captures.ToImmutable(), Power!, end)
+        {
+            OrderFormation = _formation,
+            RelicsLanded = _landedThisRound,
+            RelicForecast = _forecastThisRound,
+            RoundStartRelicChanges = _startChanges,
+            Loadouts = locked,
+            RelicChanges = relicChanges,
+        };
         _reports.Add(report);
 
         if (end is { } reason)
@@ -433,6 +505,7 @@ public sealed class SimulFlow
             _reports.Count > 0 ? _reports[^1] : null, Result)
         {
             ScoringVersion = Options.ScoringVersion,
+            Relics = Relics(),
         };
     }
 
@@ -441,12 +514,33 @@ public sealed class SimulFlow
 
     // ---------- 内部 ----------
 
-    /// <summary>回合开始（J2-1）：定顺位、记 S0、按顺位逐人开准备（部署上限 <see cref="SimulRules.DeployLimit"/>）并预抽征召候选（K5）。</summary>
+    /// <summary>
+    /// 回合开始（J2-1）：信物落位与预告（simul-b J2）→ 重算临时槽（L6-b：先于一切读取，即将被清掉的临时槽里的信物本回合不生效）→
+    /// 在基础顺位上应用生效的军旗（J3）→ 记 S0 → 按最终顺位逐人开准备（部署上限 <see cref="SimulRules.DeployLimit"/>，展示数 / 选取数加生效望台）并预抽征召候选（K5）。
+    /// 望台与军旗只在这里读一次，本回合之后再换入不回溯（L5）。
+    /// </summary>
     private void StartRound(ImmutableArray<PlayerId> order)
     {
         Round++;
         Stage = SimulStage.Prep;
-        _order = order;
+        (_landedThisRound, _forecastThisRound) = _relics.StartRound(Board, Seed, Round, _players.Length);
+        var returned = ImmutableArray.CreateBuilder<SimulRelicChange>();
+        foreach (PlayerId p in _players)
+        {
+            returned.AddRange(_relics.RefreshTemporarySlots(p, Round));
+        }
+
+        _startChanges = returned.ToImmutable();
+        _formation = SimulRelicRules.ApplyBanners(order, p => _relics.EffectiveBanners(p, Round));
+        _order = _formation.Final;
+        var read = ImmutableHashSet.CreateBuilder<int>();
+        read.UnionWith(_formation.Steps.Select(s => s.RelicId));
+        foreach (PlayerId p in _order)
+        {
+            read.UnionWith(_relics.EffectiveIds(p, RelicKind.Watchtower, Round));
+        }
+
+        _readAtStart = read.ToImmutable();
         _s0 = Board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
         foreach (PlayerId p in _order)
@@ -455,7 +549,10 @@ public sealed class SimulFlow
             seat.Staged.Clear();
             seat.Submitted = false;
             EffectSnapshot defaults = EffectSnapshot.Defaults(p, Round, Hands.HeldTypeCount(p));
-            var snapshot = new EffectSnapshot(p, Round, defaults.RevealCount, defaults.FreePickCount, defaults.TypeSlots,
+            int watch = _relics.EffectiveCount(p, RelicKind.Watchtower, Round);
+            seat.RoundStartWatchtowers = watch;
+            var snapshot = new EffectSnapshot(p, Round, defaults.RevealCount + (watch * SimulRelicRules.UncalibratedWatchtowerReveal),
+                defaults.FreePickCount + (watch * SimulRelicRules.UncalibratedWatchtowerPick), defaults.TypeSlots,
                 SimulRules.DeployLimit, defaults.HeldTypeCount);
             Hands.BeginTurn(p, snapshot);
             Hands.PredrawCandidates(p);
@@ -539,7 +636,7 @@ public sealed class SimulFlow
                 p,
                 seat.Status,
                 seat.Status == PlayerStatus.Resigned ? seat.PowerAtResign : detail.Total,
-                Board.HeldRelicCount(p),
+                _relics.HeldCount(p),
                 detail.Territory.Length,
                 Board.GroupsOf(p).Sum(g => g.Size),
                 EliminationOrder: null));
@@ -623,6 +720,16 @@ public sealed class SimulFlow
         }
     }
 
+    /// <summary>测试专用：在 <paramref name="cell"/> 直接放一件中立信物，返回编号。</summary>
+    internal int DebugLandRelic(Coord cell, RelicKind kind) => _relics.DebugLand(cell, kind);
+
+    /// <summary>测试专用：把来源格 <paramref name="cell"/> 上的一件新信物直接交给 <paramref name="player"/>（持有列表末尾），取得回合为 <paramref name="acquiredRound"/>，返回编号。</summary>
+    internal int DebugGrantRelic(PlayerId player, Coord cell, RelicKind kind, int acquiredRound)
+    {
+        Require(player);
+        return _relics.DebugGrant(player, cell, kind, acquiredRound);
+    }
+
     /// <summary>一名玩家的流程层状态。</summary>
     internal sealed class Seat
     {
@@ -639,5 +746,8 @@ public sealed class SimulFlow
         internal BigInteger PowerAtResign { get; set; }
 
         internal int? ResignedInRound { get; set; }
+
+        /// <summary>本回合开始时读到的生效望台件数（simul-b：展示数 / 选取数只在回合开始读一次，L5）。</summary>
+        internal int RoundStartWatchtowers { get; set; }
     }
 }

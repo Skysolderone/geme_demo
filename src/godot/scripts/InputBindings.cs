@@ -56,6 +56,9 @@ public sealed class InputBindings
     /// </summary>
     public const string RecruitCollapseAction = "siege_recruit_collapse";
 
+    /// <summary>新玩法信物插槽面板的开 / 关（simul-b B3 E14）：键鼠 R，此前未占用；不加手柄绑定。经典模式不读这个动作。</summary>
+    public const string RelicPanelAction = "siege_relic_panel";
+
     /// <summary>相机平移（viewport-camera 裁决 5）：方向键与 W A S D，与贴边推屏等速，可同时按两个方向。</summary>
     public const string CameraLeftAction = "siege_camera_left";
 
@@ -114,8 +117,9 @@ public sealed class InputBindings
         Register(ToggleModeAction, new InputEventKey { PhysicalKeycode = Key.T });
         Register(CycleEditAction, new InputEventKey { PhysicalKeycode = Key.E }, new InputEventJoypadButton { ButtonIndex = JoyButton.LeftShoulder });
         Register(RecruitCollapseAction, new InputEventKey { PhysicalKeycode = Key.V }, new InputEventJoypadButton { ButtonIndex = JoyButton.Back });
+        Register(RelicPanelAction, new InputEventKey { PhysicalKeycode = Key.R });
 
-        // 相机：与上面的键都不重（已用 1–4 / Tab / H / Enter / P / Esc / T / E / V / F12 / 鼠标右键）。
+        // 相机：与上面的键都不重（已用 1–4 / Tab / H / Enter / P / Esc / T / E / V / R / F12 / 鼠标右键）。
         Register(CameraOverviewAction, new InputEventKey { PhysicalKeycode = Key.M });
         Register(CameraFollowAction, new InputEventKey { PhysicalKeycode = Key.F });
         Register(CameraLeftAction, new InputEventKey { PhysicalKeycode = Key.A }, new InputEventKey { PhysicalKeycode = Key.Left });

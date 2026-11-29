@@ -204,7 +204,7 @@ public sealed partial class GameRoot : Node3D
             // 配 --screenshot 截选图界面；配 --auto-demo 则先把选图操作自动走一遍（SelfCheckMapSelect）再照常演示。
             bool mapSelect = args.Flag("map-select");
             seed = args.Value<ulong>("seed", "无符号整数种子", t => ulong.TryParse(t, out ulong v) ? v : null)
-                ?? (_autoDemo ? 20260915UL : (ulong)Stopwatch.GetTimestamp());
+                ?? (_autoDemo || args.Flag("simul-check") ? 20260915UL : (ulong)Stopwatch.GetTimestamp());   // --simul-check 也取固定种子（simul-b B3：信物步骤要可复现）
 
             // --rounds=N：自动演示跑满 N 个大回合后停止（缺省 4；0 = 跑到终局）。这只是无人值守演示的停止点，<b>不是规则</b>——
             // 规则层已无大回合上限（restore-go-core-rules 裁决 #4），手动对局不受它约束。

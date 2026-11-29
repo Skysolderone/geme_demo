@@ -3,6 +3,7 @@ using System.Numerics;
 using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Match;
+using Siege.Core.PieceRelics;
 using Siege.Core.Preview;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
@@ -27,7 +28,11 @@ public sealed record SimulViewerPayload(
     HandPrivateView OwnHand,
     BatchPreview? OwnPreview,
     SimulBatchCheck? OwnCheck,
-    ImmutableSortedDictionary<int, PlayerId> ZoneOwners);
+    ImmutableSortedDictionary<int, PlayerId> ZoneOwners)
+{
+    /// <summary>新玩法信物的公开视图（simul-b J5）。投影盘面副本不带信物层（写不写给渲染用的副本留给 B3）。</summary>
+    public SimulRelicsView Relics { get; init; } = SimulRelicsView.Empty;
+}
 
 /// <summary>
 /// 新玩法的观察者投影（simul-a A3-S1）。只读对局状态、只调用既有唯一实现，盘面一律取副本；零副作用。
@@ -48,6 +53,8 @@ public static class SimulProjection
         SimulFlow.Seat seat = flow.SeatOf(viewer);
 
         GameBoard board = flow.Board.Clone();
+        SimulRelicsView relics = flow.Relics();
+        AttachRelics(board, relics);
         string serialized = board.Serialize();
         bool preparing = flow.Phase == SimulPhase.InProgress && flow.Stage == SimulStage.Prep
             && seat.Status == PlayerStatus.Active && !seat.Submitted;
@@ -75,7 +82,7 @@ public static class SimulProjection
             board,
             serialized,
             power,
-            RelicForecast: null,
+            relics.Forecast,
             flow.Hands.PublicViews(),
             PassStreak: 0,
             Result: null,
@@ -98,7 +105,25 @@ public static class SimulProjection
             .GroupBy(id => flow.SeatOf(id).BirthZone!.Value)
             .ToImmutableSortedDictionary(g => g.Key, g => g.Min());
 
-        return new SimulViewerPayload(viewer, view, supplement, flow.Hands.PrivateViewOf(viewer), preview, check, zones);
+        return new SimulViewerPayload(viewer, view, supplement, flow.Hands.PrivateViewOf(viewer), preview, check, zones)
+        {
+            Relics = relics,
+        };
+    }
+
+    /// <summary>
+    /// B3 E1：把新玩法的信物挂进<b>投影盘面副本</b>的信物层（编号与种类原样，地图刷出件），供现有默认盘面视图画地图信物 / 有主信物；来源格不可落子或已有信物时跳过。
+    /// 只用于显示：投影的势力取 <see cref="SimulFlow.Power"/>（结算口径，读不带信物的正式盘面），不按这份副本重算；正式盘面与 <see cref="SimulFlow.PublicView"/> 的盘面都不挂信物。
+    /// </summary>
+    internal static void AttachRelics(GameBoard board, SimulRelicsView relics)
+    {
+        foreach (SimulMapRelic relic in relics.OnMap)
+        {
+            if (board.Map.IsPlayable(relic.Cell) && board.RelicAt(relic.Cell) is null)
+            {
+                board.AttachRelic(relic.Cell, RelicToken.Spawned(relic.Id, relic.Kind));
+            }
+        }
     }
 
     /// <summary>把新玩法势力装回既有的势力快照：独占 / 计分格与总势力换成修正后的值，棋串军势原样，名次按修正后的总势力重排（与现有名次同一实现）。</summary>
@@ -128,16 +153,21 @@ public static class SimulProjection
             seat.Status == PlayerStatus.Resigned ? seat.PowerAtResign : null);
     }
 
-    /// <summary>结构参数：展示数 / 选取数 / 类型槽取默认基础值，部署上限恒为 <see cref="SimulRules.DeployLimit"/>；认输者为 <c>null</c>。</summary>
+    /// <summary>
+    /// 结构参数：类型槽取默认基础值；展示数 / 选取数的当前值含本回合开始时读到的生效望台（simul-b，L5：回合中途换入不改）；
+    /// 部署上限的基础值为 <see cref="SimulRules.DeployLimit"/>、当前值含此刻生效的号令（simul-b）；认输者为 <c>null</c>。
+    /// </summary>
     private static ImmutableArray<PlayerStructure> Structures(SimulFlow flow) =>
     [
         .. flow.Players.Select(p => flow.SeatOf(p).Status != PlayerStatus.Active
             ? new PlayerStructure(p, flow.SeatOf(p).Status, null)
             : new PlayerStructure(p, PlayerStatus.Active, new StructureParameters(
-                new StructureParameter(EffectSnapshot.BaseRevealCount, EffectSnapshot.BaseRevealCount),
-                new StructureParameter(EffectSnapshot.BaseFreePickCount, EffectSnapshot.BaseFreePickCount),
+                new StructureParameter(EffectSnapshot.BaseRevealCount,
+                    EffectSnapshot.BaseRevealCount + (flow.SeatOf(p).RoundStartWatchtowers * SimulRelicRules.UncalibratedWatchtowerReveal)),
+                new StructureParameter(EffectSnapshot.BaseFreePickCount,
+                    EffectSnapshot.BaseFreePickCount + (flow.SeatOf(p).RoundStartWatchtowers * SimulRelicRules.UncalibratedWatchtowerPick)),
                 new StructureParameter(EffectSnapshot.BaseTypeSlots, EffectSnapshot.BaseTypeSlots),
-                new StructureParameter(SimulRules.DeployLimit, SimulRules.DeployLimit)))),
+                new StructureParameter(SimulRules.DeployLimit, flow.DeployLimitOf(p))))),
     ];
 
     /// <summary>
@@ -162,7 +192,7 @@ public static class SimulProjection
             edits.Add(new EditOutlook(p.Coord, p.Edit, TerrainEditRules.LegalTargets(s0.Map, p.Coord, scope)));
         }
 
-        return new BatchPreview(viewer, check.IsValid, IsPass: false, Failure: null, placements, costs, SimulRules.DeployLimit,
+        return new BatchPreview(viewer, check.IsValid, IsPass: false, Failure: null, placements, costs, flow.DeployLimitOf(viewer),
             [], [], [], [], edits.ToImmutable());
     }
 }

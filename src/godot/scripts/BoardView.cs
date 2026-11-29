@@ -2926,7 +2926,7 @@ public sealed partial class BoardView : Node3D
                     break;
                 case RelicMarker.Forecast:
                     AddInkedRing(_overlay, cell.Coord, Visuals.RelicForecast, true, 0.032f);
-                    AddRelicLabel(board.RelicForecastRound is { } round ? $"{name}·第{round}大回合" : name, center + new Vector3(0f, 0.12f, 0.34f), Visuals.RelicForecast);
+                    AddRelicLabel(ForecastLabel(name, kind, board.RelicForecastRound), center + new Vector3(0f, 0.12f, 0.34f), Visuals.RelicForecast);
                     break;
                 case RelicMarker.Held:
                     Color owner = cell.Occupant is { } occupant ? Visuals.FactionColorOf(occupant.Owner) : Visuals.RelicMark;
@@ -3440,6 +3440,12 @@ public sealed partial class BoardView : Node3D
             }
         }
     }
+
+    /// <summary>预告标签：经典"种类·第N大回合"（原样）；新玩法（<see cref="SimulMode"/>）"种类·第N回合"（simul-b B3 E3）。没有落位回合只写种类。</summary>
+    private string ForecastLabel(string name, RelicKind kind, int? round) =>
+        round is not { } r ? name
+        : SimulMode ? SimulTexts.RelicForecastTag(kind, r)
+        : $"{name}·第{r}大回合";
 
     private void DrawRelics(RelicLayerContent relics)
     {

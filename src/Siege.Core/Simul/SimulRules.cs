@@ -60,7 +60,7 @@ public static class SimulRules
     /// <summary>
     /// 部署校验（J2-3）：只按回合开始盘面 <paramref name="s0"/>（及其活形分析 <paramref name="life"/>）与本人批次判定，<b>不判自杀、不判同形</b>。
     /// 逐枚：在盘内 → 非活形内部格（双方禁入）→ 在合法范围内（<see cref="PublicRules.LegalRange"/>，前 3 回合只限出生座位）→ S0 上是空格 → 批内不重格；
-    /// 不挂带入信物（K1）；整批：枚数 ≤ <see cref="DeployLimit"/>、每类 ≤ 库存；八邻禁落（同区两落点切比雪夫距离 ≥ 2）；改造只有匠人能带、按 S0 地形与改造范围合法、批内目标不重。
+    /// 不挂带入信物（K1 / simul-b L1：新玩法没有带入）；整批：枚数 ≤ 部署上限（缺省 <see cref="DeployLimit"/>）、每类 ≤ 库存；八邻禁落（同区两落点切比雪夫距离 ≥ 2）；改造只有匠人能带、按 S0 地形与改造范围合法、批内目标不重。
     /// </summary>
     public static SimulBatchCheck Validate(
         GameBoard s0,
@@ -69,7 +69,19 @@ public static class SimulRules
         int birthZone,
         int round,
         IReadOnlyDictionary<PieceType, int> stock,
-        IReadOnlyList<Placement> placements)
+        IReadOnlyList<Placement> placements) =>
+        Validate(s0, life, player, birthZone, round, stock, placements, DeployLimit);
+
+    /// <summary>同上，部署上限取 <paramref name="deployLimit"/>（simul-b：基础 <see cref="DeployLimit"/> 加本人此刻生效的号令，见 <see cref="SimulFlow.DeployLimitOf"/>）。</summary>
+    public static SimulBatchCheck Validate(
+        GameBoard s0,
+        LifeShapeReport life,
+        PlayerId player,
+        int birthZone,
+        int round,
+        IReadOnlyDictionary<PieceType, int> stock,
+        IReadOnlyList<Placement> placements,
+        int deployLimit)
     {
         ArgumentNullException.ThrowIfNull(s0);
         ArgumentNullException.ThrowIfNull(life);
@@ -108,13 +120,13 @@ public static class SimulRules
 
             if (p.AttachCarried is not null)
             {
-                issues.Add(new SimulBatchIssue(SimulRejectKind.RelicNotAllowed, c, $"{at} 挂了带入信物：新玩法本段不使用信物。"));
+                issues.Add(new SimulBatchIssue(SimulRejectKind.RelicNotAllowed, c, $"{at} 挂了带入信物：新玩法没有带入信物，只有地图信物。"));
             }
         }
 
-        if (placements.Count > DeployLimit)
+        if (placements.Count > deployLimit)
         {
-            issues.Add(new SimulBatchIssue(SimulRejectKind.OverLimit, null, $"本回合最多部署 {DeployLimit} 个单位，暂放了 {placements.Count} 个。"));
+            issues.Add(new SimulBatchIssue(SimulRejectKind.OverLimit, null, $"本回合最多部署 {deployLimit} 个单位，暂放了 {placements.Count} 个。"));
         }
 
         foreach (IGrouping<PieceType, Placement> byType in placements.GroupBy(p => p.Type).OrderBy(g => g.Key))
@@ -198,7 +210,8 @@ public static class SimulRules
     /// <param name="s0">回合开始盘面（支援数只读它）。</param>
     /// <param name="batches">揭晓的全部批次。</param>
     /// <param name="dice">冲突掷骰子流（整局持有同一实例）。</param>
-    public static ImmutableArray<SimulConflict> ResolveConflicts(GameBoard s0, IEnumerable<SimulRevealedBatch> batches, RandomStream dice)
+    /// <param name="relicBonus">simul-b 战鼓：某玩家每个投入冲突的单位额外加的战力（读锁定的信物配置）；<c>null</c> 即全员 0。</param>
+    public static ImmutableArray<SimulConflict> ResolveConflicts(GameBoard s0, IEnumerable<SimulRevealedBatch> batches, RandomStream dice, Func<PlayerId, int>? relicBonus = null)
     {
         ArgumentNullException.ThrowIfNull(s0);
         ArgumentNullException.ThrowIfNull(batches);
@@ -229,7 +242,10 @@ public static class SimulRules
 
             ImmutableArray<SimulConflictEntrant> entrants =
             [
-                .. entries.OrderBy(e => e.Player).Select(e => new SimulConflictEntrant(e.Player, e.Type, BasePower(e.Type), SupportOf(s0, e.Player, cell))),
+                .. entries.OrderBy(e => e.Player).Select(e => new SimulConflictEntrant(e.Player, e.Type, BasePower(e.Type), SupportOf(s0, e.Player, cell))
+                {
+                    RelicBonus = relicBonus?.Invoke(e.Player) ?? 0,
+                }),
             ];
             int top = entrants.Max(e => e.Power);
             List<PlayerId> contenders = [.. entrants.Where(e => e.Power == top).Select(e => e.Player)];
