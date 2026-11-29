@@ -490,3 +490,46 @@ terrain-bonus 段 B 裁决 Q1 后续，方案 A：紧贴岛缘的虚空格放浮
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: 新玩法段 B（simul-b）局内信物实现完成，待试玩
+
+**Date**: 2026-11-29
+**Task**: 新玩法段 B（simul-b）局内信物实现完成，待试玩
+**Branch**: `simul-b`
+
+### Summary
+
+地图信物、持有列表与插槽、生效时机、锁定换装、五种新玩法信物效果；AI / Sim / Godot 全部落在 simul-b 分支
+
+### Main Changes
+
+**任务**：11-29-simul-b（新玩法段 B：局内信物），分支 simul-b，worktree `E:\wws\geme_demo-simul-b`；规划在 `.trellis/tasks/11-29-simul-b/`。
+**裁决**：L1–L8 按默认（只做地图信物、带入放段 C；五种信物新玩法效果：战鼓冲突 +1 / 号令部署 +1 / 望台征召 +1/+1 / 百变临时槽 +1 / 军旗顺位前移）；L6-a 只退一次、L6-b 回合开始先重算临时槽再读军旗与望台；Q01 锁定从统一揭晓起算；B3 的 E1–E15 按默认。
+**提交（simul-b，未合回 main、未推送）**：4b74f621 B1 规则内核；2a0fe9bf B2 AI 装槽 + Sim 信物日志 + L6-b；588a76eb B3-S1 投影挂信物层 / 面板视图模型 / 节拍；12395785 B3-S2 Godot 插槽面板；c8724b3a B3-S3 自检与截图。
+**验证**：快测 2272 通过 / 0 失败 / 1 跳过；经典自检与小图截图逐字节相等；`--simul` 探针（link:5:4 种子 5 跑 6 回合）与 `--simul-check`（link:5:4 缺省种子，第 5 回合拿到号令后 12 步换装 / 锁定）通过。
+**已知问题**：AI 抢信物弱（格加分 2，多数种子 12 回合内本机拿不到信物，`--simul-check` 只能固定 link:5:4）；AI 普通件先占风险槽；禁用的 ↑↓ 区分不明显；插槽面板在屏幕中央（E5 原写左侧）。
+**环境**：11-29 E 盘写满，删了 build\ 下 12 个已解压包目录（zip 保留），E 盘剩约 2.4 GB。
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4b74f621` | (see git log) |
+| `2a0fe9bf` | (see git log) |
+| `588a76eb` | (see git log) |
+| `12395785` | (see git log) |
+| `c8724b3a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
