@@ -31,6 +31,31 @@ public sealed class 新玩法带入与关窗提示Tests
     }
 
     [Fact]
+    public void 带入面板信物说明换成新玩法版()
+    {
+        // 新玩法的信物效果是插槽式的（SimulRelicRules 的未校准初值）；经典说明（CarryTexts.Effect）逐字不变，两者每种都不同。
+        Assert.Equal("装在插槽里生效：冲突时本人每个投入的单位战力 +1", SimulTexts.RelicEffect(RelicKind.WarDrum));
+        Assert.Equal("装在插槽里生效：每回合部署上限 +1", SimulTexts.RelicEffect(RelicKind.Command));
+        Assert.Equal("装在插槽里生效：征召展示 +1、可选 +1（回合开始时读）", SimulTexts.RelicEffect(RelicKind.Watchtower));
+        Assert.Equal("装在插槽里生效：临时槽 +1", SimulTexts.RelicEffect(RelicKind.Chameleon));
+        Assert.Equal("装在插槽里生效：本人结算顺位前移 1 位（回合开始时读），稀有", SimulTexts.RelicEffect(RelicKind.Banner));
+        foreach (RelicKind kind in RelicKinds.Order)
+        {
+            string text = SimulTexts.RelicEffect(kind);
+            Assert.NotEqual(CarryTexts.Effect(kind), text);
+            foreach (string word in new[] { "棋盘", "棋子", "大回合", "棋串", "军势" })
+            {
+                Assert.DoesNotContain(word, text, StringComparison.Ordinal);
+            }
+        }
+
+        Assert.Equal(
+            ["持物棋子基础军势 +3", "所在棋串位置加值 + 棋串棋子数 / 2", "持物棋子按岩台覆盖（四方向直线距离 2）", "协同计数多算 1 种类型，所在棋串位置加值 +2", "所在棋串倍率指数 +1（×1.5），稀有"],
+            new[] { RelicKind.WarDrum, RelicKind.Command, RelicKind.Watchtower, RelicKind.Chameleon, RelicKind.Banner }.Select(CarryTexts.Effect));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SimulTexts.RelicEffect((RelicKind)99));
+    }
+
+    [Fact]
     public void 带入件名字加带入标记()
     {
         // G1 的入槽：保险件在安全槽 1，非保险件在槽 3；面板里分别标"带入·保"与"带入"。地图信物不加标记。

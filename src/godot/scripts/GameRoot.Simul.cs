@@ -102,7 +102,10 @@ public sealed partial class GameRoot
     /// <summary>新玩法选项的组合校验（结算之后、建局之前）：不合法即抛 <see cref="System.FormatException"/>，由 <c>_Ready</c> 以退出码 1 结束。</summary>
     private void CheckSimulArgs(bool mapSelect, string? mapId, int rounds)
     {
-        CheckSimulCarryArgs(rounds);   // simul-c C3：--simul-carry / --simul-finish 的组合，--simul-check 的档案隔离
+        if (CheckSimulCarryArgs(rounds, mapSelect, mapId))   // simul-c C3：--simul-carry / --simul-finish 的组合，--simul-check 的档案隔离，--simul-endgame-preview
+        {
+            return;
+        }
         if (_simulCheck)
         {
             if (_simulMode || _autoDemo || _pickCheck || mapSelect || _screenshotFrame >= 0 || mapId is null)
@@ -151,7 +154,13 @@ public sealed partial class GameRoot
         _hud.SimulSkipPressed += () => SimulDo(s => s.SubmitEmpty());
         _hud.SimulWithdrawPressed += () => SimulDo(s => s.Withdraw());
         _hud.SimulClearPressed += () => SimulDo(s => s.Clear());
-        _hud.SimulResignPressed += () => SimulDo(s => s.Resign());
+        _hud.SimulResignPressed += ConfirmSimulResign;   // N5：二次确认
+        // simul-c C3-S2：清算面板与总结、认输后快进（N2）。
+        _hud.SimulEndgameRowPressed += id => SimulDo(s => s.ToggleEndgame(id));
+        _hud.SimulEndgameConfirmPressed += () => SimulDo(s => s.ConfirmEndgame());
+        _hud.SimulEndgameKeepSafePressed += () => SimulDo(s => s.KeepSafeEndgame());
+        _hud.SimulEndgameSummaryToggled += () => SimulDo(s => s.ToggleEndgameSummary());
+        _hud.SimulFastForwardPressed += () => SimulDo(s => s.StartFastForward());
         // simul-b B3：信物插槽面板（E5 / E6 / E8）。命令合法性由 Core 判定，被拒原因进 Notice。
         _hud.SimulRelicPanelToggled += () => SimulDo(s => s.ToggleRelicPanel());
         _hud.SimulRelicSeatPressed += player => SimulDo(s => s.ViewRelicsOf(player));
@@ -209,7 +218,17 @@ public sealed partial class GameRoot
             {
                 StartSimul(AutoZone - 1);
             }
+            else if (_simulEndgamePreviewKind is { } preview)
+            {
+                StartSimul(AutoZone - 1);
+                ShowSimulEndgamePreview(preview);   // simul-c C3-S2：--simul-endgame-preview 只摆清算面板供截图，不推进对局
+            }
 
+            return;
+        }
+
+        if (_simulEndgamePreviewKind is not null)
+        {
             return;
         }
 
@@ -253,7 +272,15 @@ public sealed partial class GameRoot
             }
             else if (_simulCheckFast)
             {
-                _simul.AutoPlayMe();   // --simul-check 快速代打阶段：本机也由贪心 AI 代打
+                if (_simulCheckLose)
+                {
+                    _simul.SubmitEmpty();   // --simul-check-lose（S2）：本机每回合不部署，终局判负走"信物丢弃"面板
+                }
+                else
+                {
+                    _simul.AutoPlayMe();   // --simul-check 快速代打阶段：本机也由贪心 AI 代打
+                }
+
                 _dirty = true;
             }
 
@@ -270,7 +297,7 @@ public sealed partial class GameRoot
         if (_simul.NextAi() is { } ai)
         {
             _simul.PlayAi(ai);
-            _aiTimer = _pause;
+            _aiTimer = _simul.FastForward ? 0d : _pause;   // N2：快进时 AI 不停顿
             _dirty = true;
             return;
         }
@@ -291,7 +318,7 @@ public sealed partial class GameRoot
 
         PrintSimulRelics(report);
         TurnFlash flash = TurnFlash.Of(beats);
-        if ((Unattended || _simulCheckFast) && !ShotShowWants(beats))
+        if ((Unattended || _simulCheckFast || _simul.FastForward) && !ShotShowWants(beats))
         {
             // 无人值守：演出零时长（与经典的无人值守口径相同）；--shot-show=conflict 等到含冲突的那次揭晓才按正常时长播。
             BeginShow(beats, ShowDuration.Zero, "新玩法");
@@ -629,7 +656,11 @@ public sealed partial class GameRoot
                 break;
             default:
                 SimulCheckLine(!s.RelicPanelOpen, "R 键收起信物插槽面板");
-                FinishSimulCheck();
+                // simul-c C3-S2：信物步骤之后快速代打到回合上限终局，走清算面板（--simul-check-resign 改走认输 → 快进）。
+                _simulCheckStep = SimulCheckEndStep;
+                _simulCheckFast = !_simulCheckResign;
+                _pause = _simulCheckResign ? AiPauseSeconds : 0d;
+                GD.Print($"[simul-check] 第 {_frame} 帧 进入快速代打：零演出，直到终局（回合上限 {SimulCheckCarryRoundCap}）与清算面板");
                 return true;
         }
 

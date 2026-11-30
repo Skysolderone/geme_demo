@@ -41,6 +41,9 @@ public sealed partial class GameRoot
     /// <summary>带入面板的规则说明（新玩法给 <see cref="SimulTexts.SupplyRules"/>；经典为 <c>null</c>，用原说明）。</summary>
     private string? _supplyRules;
 
+    /// <summary>带入面板每种信物的效果说明（新玩法给 <see cref="SimulTexts.RelicEffect"/>；经典为 <c>null</c>，用原说明）。</summary>
+    private System.Func<RelicKind, string>? _supplyEffect;
+
     /// <summary>是否处于带入面板阶段（建局之前）。</summary>
     private bool Supplying => _supplyMap is not null;
 
@@ -89,6 +92,7 @@ public sealed partial class GameRoot
     {
         _picker.Clear();
         _supplyRules = simul ? SimulTexts.SupplyRules : null;
+        _supplyEffect = simul ? SimulTexts.RelicEffect : null;
         if (_carryPreview == "supply")
         {
             _supplyNotices.Clear();
@@ -102,7 +106,7 @@ public sealed partial class GameRoot
             _picker.ToggleInsured(0);
             _picker.Add(RelicKind.Watchtower);
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect);
             _dirty = true;
             return true;
         }
@@ -121,7 +125,7 @@ public sealed partial class GameRoot
         {
             // 版本不符：档案只读不写，本局关闭带入带出；提示仍在带入面板上显示，面板只剩"开始（不带入）"。
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect);
             _dirty = true;
             return true;
         }
@@ -148,7 +152,7 @@ public sealed partial class GameRoot
 
     private void RefreshSupplyData(string feedback)
     {
-        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules);
+        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect);
         _dirty = true;
     }
 

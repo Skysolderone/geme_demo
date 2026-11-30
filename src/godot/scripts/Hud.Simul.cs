@@ -176,6 +176,14 @@ public sealed partial class Hud
 
         if (session.IsOver)
         {
+            if (session.EndgameDone)
+            {
+                // simul-c C3-S2：清算总结收起后可再打开。
+                Button summary = Ui.Toggle(SimulTexts.EndgameSummaryToggle, !session.EndgameDismissed, 120);
+                summary.Pressed += () => SimulEndgameSummaryToggled?.Invoke();
+                _actionBody.AddChild(summary);
+            }
+
             return;
         }
 
@@ -230,6 +238,14 @@ public sealed partial class Hud
             resign.Pressed += () => SimulResignPressed?.Invoke();
             last.AddChild(resign);
         }
+        else
+        {
+            // N2：认输后可快进到终局（零演出、AI 不停顿）。
+            Button fast = Ui.Toggle(SimulTexts.FastForward, session.FastForward, 120);
+            fast.Disabled = session.FastForward;
+            fast.Pressed += () => SimulFastForwardPressed?.Invoke();
+            last.AddChild(fast);
+        }
 
         _actionBody.AddChild(last);
     }
@@ -239,10 +255,32 @@ public sealed partial class Hud
     {
         Ui.Clear(_centerBody);
         _recruitBar.Visible = false;
-        if (session.Result is { } result && !deferResult)
+        SimulEndgameStepShown = false;
+        SimulEndgameSummaryShown = false;
+        if (SimulEndgamePreview is { } preview)
         {
-            CenterBox(0.5f, 620f, 170f + (34f * result.Placing.Length));
+            BuildSimulEndgamePreview(preview.Step, preview.Summary);   // simul-c C3-S2：--simul-endgame-preview 截图
+            _centerPanel.Visible = true;
+            return;
+        }
+
+        if (session.Result is { } result && !deferResult && !session.EndgameDismissed)
+        {
+            // 终局段 + 清算段（simul-c C3-S2）：本机待做的选择或清算总结接在终局面板下方。
+            SimulEndgameStepView? step = session.EndgameStep;
+            SimulEndgameSummaryView? summary = step is null ? session.EndgameSummary : null;
+            bool endgame = step is not null || summary is not null;
+            CenterBox(0.5f, endgame ? SimulEndgameWidthPx : 620f, 170f + (34f * result.Placing.Length) + SimulEndgameHeight(step, summary));
             BuildSimulResult(result, session.Me);
+            if (step is not null)
+            {
+                BuildSimulEndgameStep(step);
+            }
+            else if (summary is not null)
+            {
+                BuildSimulEndgameSummary(summary, dismissible: true);
+            }
+
             _centerPanel.Visible = true;
             return;
         }

@@ -20,7 +20,7 @@ namespace Siege.Godot;
 /// <list type="bullet">
 /// <item>带入面板复用经典的（<see cref="BeginSupply"/>，规则说明换成新玩法版），放在新局面板「开始」之后、选座之前（N1）；面板「开始」只记下清单，点座位开局时才建局并
 /// <see cref="RelicProfileStore.Begin"/>（清单为空也登记），选座期间关窗不扣库存。</item>
-/// <item>终局后：除本机外的选择按 AI 规则交（<see cref="SimulEndgameAi.Advance"/>）；本机的选择在 S2 由清算面板做，<b>S1 过渡</b>按面板的预选（N3）直接交上。
+/// <item>终局后：除本机外的选择按 AI 规则交（<see cref="SimulEndgameAi.Advance"/>）；本机的选择在清算面板上做（初始为预选 N3，见 <see cref="Hud"/> 的清算段），没有可选的件即代交。
 /// 清算完成即写回（<see cref="SimulCarry.WriteBack"/>），之后关窗不再提示。</item>
 /// <item>关窗：从 Begin 到写回之前一律提示（中途退出只归还带入时勾了保险的件，M6），确认后直接退出，在途记录留到下次带入面板按中途退出结算。</item>
 /// <item>无人值守探针：<c>--simul-carry=K</c> 全员按 AI 抽取带入（不读写档案）；<c>--simul-finish</c> 回合上限取 <c>--rounds</c>，终局后全员按 AI 规则走完清算并核对件数守恒。</item>
@@ -49,6 +49,20 @@ public sealed partial class GameRoot
     private int _simulCheckCarryStep;
     private RelicKind[] _simulCheckPicks = [];
 
+    /// <summary>
+    /// <c>--simul-check-lose</c>（须与 <c>--simul-check --profile=</c> 同用，S2）：带入 3 件（第 1 件勾保险），快速代打阶段本机每回合不部署，
+    /// 终局多半判负，走"信物丢弃"面板（持有 3 件 &gt; 至多保留 2 件，覆盖确认禁用与拒绝原因）。不复制中途退出副本。
+    /// </summary>
+    private bool _simulCheckLose;
+
+    /// <summary>
+    /// <c>--simul-check-resign</c>（须与 <c>--simul-check</c> 同用，不与 <c>--simul-check-lose</c> 同用，S2）：信物步骤之后走"认输 → 二次确认（N5）→ 快进到终局（N2）"，
+    /// 核对确认文案、快进零演出，终局后本机没有清算面板、总结写"认输"。
+    /// </summary>
+    private bool _simulCheckResign;
+
+    private int _simulCheckResignPhase;
+
     /// <summary>带档案自检的带入面板步骤数。</summary>
     private const int SimulCheckSupplyDone = 3;
 
@@ -58,22 +72,44 @@ public sealed partial class GameRoot
     /// <summary>带档案自检的终局步骤号（与信物步骤 100 起不重）。</summary>
     private const int SimulCheckEndStep = 200;
 
-    /// <summary>带档案自检的回合上限：信物步骤的最晚回合 + 4（新玩法标题栏不显示上限，AI 不读它）。</summary>
+    /// <summary><c>--simul-check</c> 的回合上限：信物步骤的最晚回合 + 4（新玩法标题栏不显示上限，AI 不读它）。</summary>
     private const int SimulCheckCarryRoundCap = SimulCheckRelicDeadline + 4;
 
     /// <summary>自检档案的中途退出副本文件名（第 2 次自检开局后复制，供第 3 次核对）。</summary>
     private const string SimulCheckInflightCopy = "profile-inflight.json";
 
+    /// <summary><c>--simul-endgame-preview=retain|carryout|pick|summary</c>：清算面板截图预览（S2）。</summary>
+    private SimulEndgamePreviewKind? _simulEndgamePreviewKind;
+
     private void ReadSimulCarryArgs(LaunchArgs args)
     {
+        string? preview = args.Text("simul-endgame-preview", "retain / carryout / pick / summary");
+        _simulEndgamePreviewKind = preview is null ? null
+            : SimulEndgameSamples.Parse(preview) ?? throw new System.FormatException($"--simul-endgame-preview={preview} 无效：应为 retain、carryout、pick 或 summary。");
         _simulCarryAll = args.Value<int>("simul-carry", $"0–{RelicKinds.MaxCarried} 的整数（探针：全员按 AI 抽取带入的件数）",
             t => int.TryParse(t, out int v) && v >= 0 && v <= RelicKinds.MaxCarried ? v : null) ?? 0;
         _simulFinish = args.Flag("simul-finish");
+        _simulCheckLose = args.Flag("simul-check-lose");
+        _simulCheckResign = args.Flag("simul-check-resign");
     }
 
-    /// <summary>新玩法带入相关选项的组合校验，以及 <c>--simul-check</c> 的档案隔离（不读写缺省档案）。</summary>
-    private void CheckSimulCarryArgs(int rounds)
+    /// <summary>
+    /// 新玩法带入相关选项的组合校验、<c>--simul-check</c> 的档案隔离（不读写缺省档案），以及 <c>--simul-endgame-preview</c>（须单独与 <c>--map=</c> 和 <c>--screenshot=</c> 同用）。
+    /// 返回 <c>true</c> 表示已按清算预览定好新玩法模式，调用方不再做其余组合校验。
+    /// </summary>
+    private bool CheckSimulCarryArgs(int rounds, bool mapSelect, string? mapId)
     {
+        if (_simulEndgamePreviewKind is not null)
+        {
+            if (_simulMode || _autoDemo || _simulCheck || _pickCheck || mapSelect || mapId is null || _screenshotFrame < 0 || _carryPreview is not null)
+            {
+                throw new System.FormatException("--simul-endgame-preview= 须单独与 --map=<小图标识> 和 --screenshot= 同用（不与 --simul / --auto-demo / --simul-check / --pick-check / --map-select / --carry-preview= 同用）。");
+            }
+
+            _simulMode = true;
+            return true;
+        }
+
         if ((_simulCarryAll > 0 || _simulFinish) && !(_simulMode && _autoDemo))
         {
             throw new System.FormatException("--simul-carry= / --simul-finish 须与 --simul --auto-demo 同用（探针不读写档案）。");
@@ -84,15 +120,25 @@ public sealed partial class GameRoot
             throw new System.FormatException("--simul-finish 须同时给出 --rounds=N（跑完这些回合即按回合上限终局）。");
         }
 
+        if (_simulCheckLose && !(_simulCheck && _carryProfileGiven))
+        {
+            throw new System.FormatException("--simul-check-lose 须与 --simul-check --profile=<临时路径> 同用。");
+        }
+
+        if (_simulCheckResign && (!_simulCheck || _simulCheckLose))
+        {
+            throw new System.FormatException("--simul-check-resign 须与 --simul-check 同用，且不与 --simul-check-lose 同用。");
+        }
+
         if (!_simulCheck)
         {
-            return;
+            return false;
         }
 
         if (!_carryProfileGiven)
         {
             _carryStore = null;   // 没有显式给 --profile=：关闭带入带出，绝不碰缺省档案
-            return;
+            return false;
         }
 
         if (_carryStore is { } store && SamePath(store.FilePath, RelicProfileStore.DefaultPath()))
@@ -101,6 +147,7 @@ public sealed partial class GameRoot
         }
 
         _simulCheckProfile = _carryStore is not null;
+        return false;
     }
 
     private static bool SamePath(string a, string b) =>
@@ -137,7 +184,7 @@ public sealed partial class GameRoot
     private SimulSession StartSimulSession(int zone)
     {
         bool carryOn = _carryStore is not null && _simulCarry is not null;
-        int? cap = _simulFinish ? _rounds : _simulCheckProfile ? SimulCheckCarryRoundCap : null;
+        int? cap = _simulFinish ? _rounds : _simulCheck ? SimulCheckCarryRoundCap : null;   // --simul-check 两种跑法都在回合上限终局后走清算面板
         SimulSession session = SimulSession.Start(CurrentMap, _matchSeed, zone, carryOn ? _simulCarry : null, _simulCarryAll, cap);
         if (carryOn)
         {
@@ -197,7 +244,7 @@ public sealed partial class GameRoot
     }
 
     /// <summary>
-    /// 终局后的每帧（有人值守）：清算未完成时推进一次；轮到本机就交上（S1 过渡：按清算面板的预选 N3，没有可选的件即代交）；完成后写回一次并打印总结。
+    /// 终局后的每帧（有人值守）：清算未完成且本机没有待做的选择时推进一次；轮到本机就按预选（N3）初始化清算面板、等本机确认（没有可选的件即代交）；完成后写回一次并显示总结。
     /// </summary>
     private void DriveSimulEndgame()
     {
@@ -207,22 +254,30 @@ public sealed partial class GameRoot
             return;
         }
 
-        if (s.EndgameReport is null && s.AdvanceEndgame() is { } mine)
+        if (s.EndgameReport is null)
         {
-            ImmutableArray<int>? choice;
-            if (!SimulEndgamePanel.AutoSkip(mine))
+            if (s.EndgamePending is not null)
             {
-                choice = SimulEndgamePanel.Preselect(mine);
-            }
-            else
-            {
-                choice = mine.Step == SimulEndgameStep.Retain ? null : ImmutableArray<int>.Empty;   // 没有可选的件：保留沿用安全槽，带出与挑选交空
+                return;   // 等本机在清算面板上确认（S2）；确认之后 EndgamePending 清空，下一帧再推进
             }
 
-            s.SubmitEndgame(choice is { } picked ? picked : null);
-            GD.Print($"[simul] 清算：本机{EndgameStepName(mine.Step)}按预选交上 [{(choice is { } ids ? string.Join(", ", ids.Select(id => $"#{id}")) : "沿用安全槽")}]{(s.Notice.Length > 0 ? $"；{s.Notice}" : string.Empty)}");
-            _dirty = true;
-            return;
+            if (s.AdvanceEndgame() is { } mine)
+            {
+                if (SimulEndgamePanel.AutoSkip(mine))
+                {
+                    // 没有可选的件：不弹面板，直接代交（保留沿用安全槽，带出与挑选交空）。
+                    s.SubmitEndgame(mine.Step == SimulEndgameStep.Retain ? null : ImmutableArray<int>.Empty);
+                    GD.Print($"[simul] 清算：本机{EndgameStepName(mine.Step)}没有可选的信物，直接代交");
+                }
+                else
+                {
+                    s.PrepareEndgamePicker(mine);   // 清算面板以预选（N3）为初始状态
+                    GD.Print($"[simul] 清算：轮到本机{EndgameStepName(mine.Step)}（候选 {mine.Candidates.Length} 件、至多 {mine.Limit} 件），预选 [{string.Join(", ", s.EndgamePicker.Selected.Select(id => $"#{id}"))}]");
+                }
+
+                _dirty = true;
+                return;
+            }
         }
 
         if (s.EndgameReport is not null)
@@ -231,7 +286,7 @@ public sealed partial class GameRoot
         }
     }
 
-    /// <summary>清算完成：写回一次（有档案存取时），关窗不再提示，打印每人一行、奖池与档案行；本机一行进提示条（S2 换成总结面板）。</summary>
+    /// <summary>清算完成（报告一出来就处理）：先写回一次（有档案存取时），关窗不再提示，打印每人一行、奖池与档案行；总结面板随后显示（S2）。</summary>
     private void FinishSimulEndgame(SimulSession s)
     {
         SimulProfileWrite write = s.CompleteEndgame(readOnly: _supplyCarryOff);
@@ -248,7 +303,7 @@ public sealed partial class GameRoot
 
         GD.Print($"[simul] 清算 {SimulTexts.EndgamePoolLine(report)}");
         GD.Print($"[simul] 清算 {SimulTexts.EndgameProfileLine(write, report.Of(s.Me).Gains, s.CarryStore?.Current)}");
-        s.Notice = $"{SimulTexts.EndgameDoneTitle}：{SimulTexts.EndgameRow(report.Of(s.Me), s.Me)}";
+        s.Notice = SimulTexts.EndgameDoneTitle;
         _dirty = true;
     }
 
@@ -337,7 +392,7 @@ public sealed partial class GameRoot
         }
 
         RelicProfile current = _carryStore!.Current;
-        _simulCheckPicks = [.. RelicKinds.Order.Where(k => RelicProfile.New.StockOf(k) > 0).Take(2)];
+        _simulCheckPicks = [.. RelicKinds.Order.Where(k => RelicProfile.New.StockOf(k) > 0).Take(_simulCheckLose ? 3 : 2)];
         switch (_simulCheckSupplyStep)
         {
             case 0:
@@ -356,11 +411,14 @@ public sealed partial class GameRoot
                     && current.InFlight is null && RelicKinds.Order.All(k => current.StockOf(k) == RelicProfile.New.StockOf(k));
                 SimulCheckLine(fresh && data.Rules == SimulTexts.SupplyRules && _hud.SupplyOpen,
                     $"带入面板（新玩法说明）：新建自检档案 {_carryStore.FilePath}；{CarryTexts.Stock(current)}");
-                OnSupplyAdd(_simulCheckPicks[0]);
-                OnSupplyAdd(_simulCheckPicks[1]);
+                foreach (RelicKind kind in _simulCheckPicks)
+                {
+                    OnSupplyAdd(kind);
+                }
+
                 break;
             case 1:
-                SimulCheckLine(_picker.Count == 2, $"带入 1 件 ×2：{CarryTexts.Loadout(_picker.Loadout)}");
+                SimulCheckLine(_picker.Count == _simulCheckPicks.Length, $"带入 1 件 ×{_simulCheckPicks.Length}：{CarryTexts.Loadout(_picker.Loadout)}");
                 OnSupplyInsure(0);
                 break;
             default:
@@ -382,13 +440,13 @@ public sealed partial class GameRoot
                 RelicProfile disk = ReadCheckProfile();
                 bool stockOk = RelicKinds.Order.All(k => disk.StockOf(k) == RelicProfile.New.StockOf(k) - _simulCheckPicks.Count(p => p == k));
                 bool flightOk = disk.InFlight is { } flight && flight.MatchId == s.MatchId && flight.Carried.SequenceEqual(s.MyCarry.Items);
-                SimulCheckLine(stockOk && flightOk, $"点座位开局：档案扣 2 件、写在途记录（{s.MatchId}）；{CarryTexts.Stock(disk)}");
+                SimulCheckLine(stockOk && flightOk, $"点座位开局：档案扣 {_simulCheckPicks.Length} 件、写在途记录（{s.MatchId}）；{CarryTexts.Stock(disk)}");
                 SimulRelicPanelView panel = SimulRelicPanel.Build(s.Relics, s.Me, s.Me, editable: true);
                 bool slotsOk = CarrySlotsMatch(s)
                     && panel.Slots[0].Relic is { } safe && safe.Kind == _simulCheckPicks[0] && safe.NameText.EndsWith("（带入·保）", System.StringComparison.Ordinal)
                     && panel.Slots[2].Relic is { } risk && risk.Kind == _simulCheckPicks[1] && risk.NameText.EndsWith("（带入）", System.StringComparison.Ordinal);
                 SimulCheckLine(slotsOk, $"入槽（G1）：安全槽 1 = {panel.Slots[0].Relic?.NameText}，槽 3 = {panel.Slots[2].Relic?.NameText}；AI 各带 {s.MyCarry.Count} 件");
-                if (!Path.GetFileName(_carryStore!.FilePath).Equals(SimulCheckInflightCopy, System.StringComparison.OrdinalIgnoreCase))
+                if (!_simulCheckLose && !Path.GetFileName(_carryStore!.FilePath).Equals(SimulCheckInflightCopy, System.StringComparison.OrdinalIgnoreCase))
                 {
                     string copy = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_carryStore.FilePath))!, SimulCheckInflightCopy);
                     File.Copy(_carryStore.FilePath, copy, overwrite: true);
@@ -413,34 +471,257 @@ public sealed partial class GameRoot
         return true;
     }
 
-    /// <summary>快速代打到回合上限终局、清算完成并写回后核对：件数守恒、写回结果、档案库存 = 开局后 + 入库件、在途记录已清、同一局再写回被忽略、关窗不再提示。</summary>
+    // ---------- --simul-check 的清算面板与总结（S2，两种跑法都走） ----------
+
+    private (PlayerId Player, SimulEndgameStep Step)? _simulCheckPanelKey;
+    private int _simulCheckPanelPhase;
+    private int _simulCheckSummaryPhase;
+    private readonly Dictionary<SimulEndgameStep, ImmutableArray<int>> _simulCheckChosen = [];
+
+    /// <summary>
+    /// 快速代打到回合上限终局之后：本机有待做的选择就走清算面板（按身份分支：败者保留 / 胜者带出、挑选），清算完成后核对总结、收起与再打开；
+    /// 带档案时再核对写回。等 AI 与推进的帧返回 <c>false</c>，交给正常推进。
+    /// </summary>
     private bool StepSimulCheckEnd(SimulSession s)
     {
-        if (!s.EndgameDone)
+        if (_simulCheckResign && _simulCheckResignPhase < 3)
+        {
+            StepSimulCheckResign(s);
+            _simulCheckWait = 2;
+            return true;
+        }
+
+        if (!s.IsOver || (!s.EndgameDone && s.EndgamePending is null))
         {
             if (s.Round > SimulCheckCarryRoundCap + 1)
             {
-                SimulCheckLine(false, $"第 {SimulCheckCarryRoundCap} 回合按回合上限终局并完成清算（现为第 {s.Round} 回合）");
+                SimulCheckLine(false, $"第 {SimulCheckCarryRoundCap} 回合按回合上限终局并进入清算（现为第 {s.Round} 回合）");
                 FinishSimulCheck();
                 return true;
             }
 
-            return false;   // 交给正常推进：零演出快速代打、终局后 DriveSimulEndgame 推进清算并写回
+            return false;   // 交给正常推进：零演出快速代打；终局后 DriveSimulEndgame 推进清算（本机交完之后的那一帧同样在这里放行）
         }
 
+        if (_simulCheckWait > 0)
+        {
+            _simulCheckWait--;
+            return true;
+        }
+
+        if (s.EndgamePending is { } pending)
+        {
+            StepSimulCheckPanel(s, pending);
+        }
+        else
+        {
+            StepSimulCheckSummary(s);
+        }
+
+        _simulCheckWait = 2;
+        return true;
+    }
+
+    /// <summary>
+    /// 清算面板的一项（与面板按钮同一入口）：① 面板显示、初始为预选、确认可用与 Core 判定一致；② 候选比上限多时全选 → 确认禁用、写出拒绝原因、硬交被拒且状态不变，
+    /// 再从末尾取消到上限；③ 改一下选择（取消最后一件，或选上第一件）→ 确认。记下所交，清算完成后与报告核对。
+    /// </summary>
+    private void StepSimulCheckPanel(SimulSession s, SimulEndgamePending pending)
+    {
+        if (_simulCheckPanelKey != (pending.Player, pending.Step))
+        {
+            _simulCheckPanelKey = (pending.Player, pending.Step);
+            _simulCheckPanelPhase = 0;
+            return;   // 新的一项：先留两帧让面板刷出来
+        }
+
+        string step = EndgameStepName(pending.Step);
+        int coreMax = pending.Step switch
+        {
+            SimulEndgameStep.Retain => SimulEndgame.MaxRetained,
+            SimulEndgameStep.CarryOut => SimulEndgame.MaxCarriedOut,
+            _ => pending.Limit,
+        };
+        SimulEndgameStepView? view = s.EndgameStep;
+        switch (_simulCheckPanelPhase)
+        {
+            case 0:
+                string role = s.WinnerRank is { } rank ? $"胜者第 {rank} 名" : "败者";
+                GD.Print($"[simul-check] 第 {_frame} 帧 本机清算身份：{role}；轮到{step}（候选 {pending.Candidates.Length} 件、至多 {pending.Limit} 件）");
+                SimulCheckLine(view is not null && _hud.SimulEndgameStepShown && view.Rows.Length == pending.Candidates.Length
+                    && s.EndgamePicker.Selected.SequenceEqual(SimulEndgamePanel.Preselect(pending)) && view.CanConfirm == (s.EndgameRefusal is null),
+                    $"{step}面板接在终局面板下方，初始为预选 [{Ids(s.EndgamePicker.Selected)}]（{view?.CountText}），确认{(view?.CanConfirm == true ? "可用" : "禁用")}");
+                if (pending.Candidates.Length > coreMax)
+                {
+                    foreach (SimulEndgameRelic c in pending.Candidates.Where(c => !s.EndgamePicker.Selected.Contains(c.Id)))
+                    {
+                        SimulDo(x => x.ToggleEndgame(c.Id));   // 与候选行按钮同一入口
+                    }
+
+                    _simulCheckPanelPhase = 1;
+                }
+                else
+                {
+                    GD.Print($"[simul-check] 第 {_frame} 帧 候选 {pending.Candidates.Length} 件不超过上限 {coreMax}，跳过超额步骤");
+                    _simulCheckPanelPhase = 2;
+                }
+
+                return;
+            case 1:
+                SimulCheckLine(view is { CanConfirm: false, RefusalText: not null } && _hud.SimulEndgameStepShown,
+                    $"全选 {s.EndgamePicker.Selected.Length} 件：确认禁用，{view?.RefusalText}");
+                SimulDo(x => x.ConfirmEndgame());   // 硬交（按钮已禁用，这里直接走同一入口）
+                SimulCheckLine(s.EndgamePending == pending && s.Notice.Length > 0, $"硬交被 Core 拒绝、状态不变：{s.Notice}");
+                while (s.EndgamePicker.Selected.Length > coreMax)
+                {
+                    int last = s.EndgamePicker.Selected[^1];
+                    SimulDo(x => x.ToggleEndgame(last));
+                }
+
+                _simulCheckPanelPhase = 2;
+                return;
+            default:
+                ImmutableArray<int> selected = s.EndgamePicker.Selected;
+                if (!selected.IsEmpty)
+                {
+                    SimulDo(x => x.ToggleEndgame(selected[^1]));   // 取消最后一件
+                }
+                else
+                {
+                    SimulDo(x => x.ToggleEndgame(pending.Candidates[0].Id));   // 选上第一件
+                }
+
+                ImmutableArray<int> chosen = s.EndgamePicker.Selected;
+                SimulCheckLine(s.EndgameRefusal is null && s.EndgameStep is { CanConfirm: true }, $"点选后 [{Ids(chosen)}]：确认可用");
+                _simulCheckChosen[pending.Step] = chosen;
+                SimulDo(x => x.ConfirmEndgame());   // 与「确认」按钮同一入口
+                SimulCheckLine(s.EndgamePending is null, $"确认{step}");
+                return;
+        }
+    }
+
+    /// <summary>
+    /// 清算完成之后：报告里本机的保留 / 带出 / 挑选就是面板上交的；件数守恒；总结显示（每人一行、奖池、档案）；收起与再打开；带档案时核对写回。
+    /// </summary>
+    private void StepSimulCheckSummary(SimulSession s)
+    {
         SimulEndgameReport report = s.EndgameReport!;
         SimulEndgamePlayer me = report.Of(s.Me);
-        ImmutableArray<string> problems = SimulEndgamePanel.Audit(report);
-        SimulCheckLine(problems.IsEmpty, $"终局（{Labels.SimulEndReason(s.Result!.Reason)}，第 {s.Result.Round} 回合）清算完成：{SimulTexts.EndgameRow(me, s.Me)}；件数守恒{(problems.IsEmpty ? string.Empty : $"：{string.Join("；", problems)}")}");
-        RelicProfile disk = ReadCheckProfile();
-        bool stockOk = RelicKinds.Order.All(k =>
-            disk.StockOf(k) == RelicProfile.New.StockOf(k) - _simulCheckPicks.Count(p => p == k) + me.Gains.Count(g => g.Kind == k));
-        SimulCheckLine(s.ProfileWrite == SimulProfileWrite.Written && disk.InFlight is null && stockOk,
-            $"写回档案：{SimulTexts.EndgameProfileLine(s.ProfileWrite!.Value, me.Gains, disk)}");
-        SimulCheckLine(!SimulCarry.WriteBack(s.CarryStore!, s.MatchId, report, s.Me), "同一局再写回一次：被忽略");
-        SimulCheckLine(GetTree().AutoAcceptQuit, "写回之后关窗不再提示");
-        FinishSimulCheck();
-        return true;
+        switch (_simulCheckSummaryPhase++)
+        {
+            case 0:
+                bool chosenOk = _simulCheckChosen.All(c => c.Key switch
+                {
+                    SimulEndgameStep.Retain => me.Retained.Select(r => r.Id).Order().SequenceEqual(c.Value.Order()),
+                    SimulEndgameStep.CarryOut => me.CarriedOut.Select(r => r.Id).Order().SequenceEqual(c.Value.Order()),
+                    _ => me.Picked.Select(r => r.Id).Order().SequenceEqual(c.Value.Order()),
+                });
+                SimulCheckLine(chosenOk && (!_simulCheckResign || (me.Role == SimulEndgameRole.Resigned && _simulCheckChosen.Count == 0)), _simulCheckChosen.Count == 0
+                    ? (me.Role == SimulEndgameRole.Resigned ? "本机已认输：没有清算面板，按认输时的安全槽保留" : "本机没有要在面板上做的选择（没有可选的信物，已代交）")
+                    : $"报告里本机的{string.Join("、", _simulCheckChosen.Keys.Select(EndgameStepName))}就是面板上交的");
+                if (_simulCheckResign)
+                {
+                    SimulCheckLine(s.FastForward && _simulLastShowMs == 0 && s.EndgameSummary?.Rows[0].StartsWith("你：认输", System.StringComparison.Ordinal) == true,
+                        $"快进到终局：最后一次揭晓演出 {_simulLastShowMs} ms（零演出），总结本机一行为认输");
+                }
+
+                ImmutableArray<string> problems = SimulEndgamePanel.Audit(report);
+                SimulCheckLine(problems.IsEmpty, $"终局（{Labels.SimulEndReason(s.Result!.Reason)}，第 {s.Result.Round} 回合）清算完成：{SimulTexts.EndgameRow(me, s.Me)}；件数守恒{(problems.IsEmpty ? string.Empty : $"：{string.Join("；", problems)}")}");
+                SimulEndgameSummaryView? summary = s.EndgameSummary;
+                SimulCheckLine(_hud.SimulEndgameSummaryShown && summary is not null && summary.Rows.Length == report.Players.Length,
+                    $"清算总结：{summary?.Rows.Length} 行；{summary?.PoolLine}；{summary?.ProfileLine}");
+                SimulDo(x => x.ToggleEndgameSummary());   // 「收起」
+                return;
+            case 1:
+                SimulCheckLine(!_hud.SimulEndgameSummaryShown && s.EndgameDismissed, "收起清算总结");
+                SimulDo(x => x.ToggleEndgameSummary());   // 行动面板「清算总结」
+                return;
+            default:
+                SimulCheckLine(_hud.SimulEndgameSummaryShown && !s.EndgameDismissed, "再打开清算总结");
+                if (_simulCheckProfile)
+                {
+                    RelicProfile disk = ReadCheckProfile();
+                    bool stockOk = RelicKinds.Order.All(k =>
+                        disk.StockOf(k) == RelicProfile.New.StockOf(k) - _simulCheckPicks.Count(p => p == k) + me.Gains.Count(g => g.Kind == k));
+                    SimulCheckLine(s.ProfileWrite == SimulProfileWrite.Written && disk.InFlight is null && stockOk,
+                        $"写回档案：{SimulTexts.EndgameProfileLine(s.ProfileWrite!.Value, me.Gains, disk)}");
+                    SimulCheckLine(!SimulCarry.WriteBack(s.CarryStore!, s.MatchId, report, s.Me), "同一局再写回一次：被忽略");
+                    SimulCheckLine(GetTree().AutoAcceptQuit, "写回之后关窗不再提示");
+                }
+                else
+                {
+                    SimulCheckLine(s.ProfileWrite == SimulProfileWrite.CarryOff, "带入带出关闭：清算照走、不写档案");
+                }
+
+                FinishSimulCheck();
+                return;
+        }
+    }
+
+    /// <summary>认输与快进（N5 / N2）：认输按钮 → 确认框文案 → 确认 → 行动面板「快进到终局」→ 快进开启。之后交给终局步骤（本机不再部署、AI 不停顿、零演出）。</summary>
+    private void StepSimulCheckResign(SimulSession s)
+    {
+        switch (_simulCheckResignPhase++)
+        {
+            case 0:
+                ConfirmSimulResign();   // 与「认输」按钮同一入口
+                return;
+            case 1:
+                SimulCheckLine(_hud.ConfirmOpen && _hud.ConfirmText == SimulTexts.ResignConfirm && s.IsActive, $"认输先二次确认：{_hud.ConfirmText}");
+                _hud.HideConfirm();
+                SimulDo(x => x.Resign());   // 确认框「确认认输」执行的同一动作
+                return;
+            default:
+                SimulCheckLine(!s.IsActive && !s.IsOver, "确认认输：本机不再部署，对局由 AI 继续");
+                SimulDo(x => x.StartFastForward());   // 与行动面板「快进到终局」同一入口
+                SimulCheckLine(s.FastForward && s.Notice == SimulTexts.FastForwarding, $"快进到终局：{s.Notice}");
+                return;
+        }
+    }
+
+    private static string Ids(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => $"#{id}"));
+
+    // ---------- 认输确认（N5）与清算预览（S2） ----------
+
+    /// <summary>认输先二次确认（N5），确认后经 <see cref="SimulSession.Resign"/>。</summary>
+    private void ConfirmSimulResign()
+    {
+        if (_simul is null || ShowPlaying || !_simul.IsActive || _simul.IsOver)
+        {
+            return;
+        }
+
+        _hud.ShowConfirm(SimulTexts.ResignConfirm, SimulTexts.ResignConfirmYes, () => SimulDo(s => s.Resign()));
+    }
+
+    /// <summary><c>--simul-endgame-preview</c>：把示例清算的一种画面挂到中央面板（只做展示、不推进对局、不碰档案）。</summary>
+    private void ShowSimulEndgamePreview(SimulEndgamePreviewKind kind)
+    {
+        static SimulEndgameStepView Step(SimulEndgamePending pending, int? rank, ImmutableArray<SimulEndgameRelic>? pool)
+        {
+            var picker = new SimulEndgamePicker();
+            picker.Reset(pending);
+            return SimulEndgamePanel.Step(pending, picker, refusal: null, rank, pool);
+        }
+
+        _hud.SimulEndgamePreview = kind switch
+        {
+            SimulEndgamePreviewKind.Retain => (Step(SimulEndgameSamples.RetainPending(), null, null), null),
+            SimulEndgamePreviewKind.CarryOut => (Step(SimulEndgameSamples.CarryOutPending(), 2, null), null),
+            SimulEndgamePreviewKind.Pick => (Step(SimulEndgameSamples.PickPending(), 2, SimulEndgameSamples.Pool()), null),
+            _ => (null, SimulEndgamePanel.Summary(SimulEndgameSamples.Report(), SimulEndgameSamples.Me, SimulProfileWrite.Written, SimulEndgameSamples.ProfileAfter())),
+        };
+        _dirty = true;
+        GD.Print($"[simul-c] 清算预览：{kind}（示例清算，不读写任何档案）");
+    }
+
+    /// <summary>新玩法截图的取景自证一行（S2）：中央面板开关与矩形、清算段画了什么、本机信物面板开关。</summary>
+    private string SimulShotLine()
+    {
+        Rect2 center = _hud.CenterRect;
+        string preview = _simulEndgamePreviewKind is { } kind ? $"清算预览 {kind}" : "清算预览 无";
+        return $"[simul-c] {preview}；中央面板 {(_hud.CenterOpen ? $"开 ({center.Position.X:0}, {center.Position.Y:0}) {center.Size.X:0}×{center.Size.Y:0}" : "关")}，"
+            + $"清算段 {(_hud.SimulEndgameStepShown ? "本机这一步" : _hud.SimulEndgameSummaryShown ? "总结" : "无")}，信物面板 {(_simul?.RelicPanelOpen == true ? "开" : "关")}";
     }
 
     /// <summary>

@@ -423,8 +423,86 @@ public sealed class SimulSession
         SimulEndgameSession endgame = _flow.Endgame ?? throw new InvalidOperationException("对局还没结束，没有清算阶段。");
         endgame.Submit(Me, ids);
         EndgamePending = null;
+        EndgamePicker.Clear();
         Notice = string.Empty;
     });
+
+    // ---------- 清算面板（simul-c C3-S2） ----------
+
+    /// <summary>本机这一步的选件状态（初始为预选，N3）。</summary>
+    public SimulEndgamePicker EndgamePicker { get; } = new();
+
+    /// <summary>轮到本机时按这一项初始化选件（同一项只初始化一次）。</summary>
+    public void PrepareEndgamePicker(SimulEndgamePending pending)
+    {
+        if (!EndgamePicker.IsFor(pending))
+        {
+            EndgamePicker.Reset(pending);
+        }
+    }
+
+    /// <summary>Core 对本机当前已选的判定（能交为 <c>null</c>）；没有待做的选择为 <c>null</c>。</summary>
+    public string? EndgameRefusal => EndgamePending is null || _flow.Endgame is not { } endgame ? null : endgame.Refusal(Me, EndgamePicker.Selected);
+
+    /// <summary>本机的胜者名次（1 起）；不是胜者为 <c>null</c>。</summary>
+    public int? WinnerRank => _flow.Endgame is { } endgame && endgame.Input.Winners.IndexOf(Me) is int i && i >= 0 ? i + 1 : null;
+
+    /// <summary>清算面板（本机有待做的选择时）；否则 <c>null</c>。</summary>
+    public SimulEndgameStepView? EndgameStep => EndgamePending is { } pending && EndgamePicker.IsFor(pending)
+        ? SimulEndgamePanel.Step(pending, EndgamePicker, EndgameRefusal, WinnerRank, _flow.Endgame?.Pool)
+        : null;
+
+    /// <summary>清算总结（清算完成并处理写回之后）；否则 <c>null</c>。</summary>
+    public SimulEndgameSummaryView? EndgameSummary => EndgameDone && EndgameReport is { } report
+        ? SimulEndgamePanel.Summary(report, Me, ProfileWrite!.Value, CarryStore?.Current)
+        : null;
+
+    /// <summary>清算总结被收起（行动面板的"清算总结"开关可再打开）。</summary>
+    public bool EndgameDismissed { get; private set; }
+
+    /// <summary>点一件候选：选上 / 取消。</summary>
+    public void ToggleEndgame(int relicId)
+    {
+        if (EndgamePending is not null)
+        {
+            EndgamePicker.Toggle(relicId);
+            Notice = string.Empty;
+        }
+    }
+
+    /// <summary>确认本机这一步（交当前已选）。被 Core 拒绝时原因进 <see cref="Notice"/>、状态不变。</summary>
+    public void ConfirmEndgame()
+    {
+        if (EndgamePending is not null)
+        {
+            SubmitEndgame(EndgamePicker.Selected);
+        }
+    }
+
+    /// <summary>保留这一步"沿用安全槽"（交"不调整"）。</summary>
+    public void KeepSafeEndgame()
+    {
+        if (EndgamePending is { Step: SimulEndgameStep.Retain })
+        {
+            SubmitEndgame(null);
+        }
+    }
+
+    /// <summary>收起 / 再打开清算总结。</summary>
+    public void ToggleEndgameSummary() => EndgameDismissed = !EndgameDismissed;
+
+    /// <summary>认输后「快进到终局」（N2）：零演出、AI 不停顿，跑完进入清算。只在本机已认输、对局未结束时有效。</summary>
+    public bool FastForward { get; private set; }
+
+    /// <summary>开始快进（N2）。</summary>
+    public void StartFastForward()
+    {
+        if (!IsActive && !IsOver)
+        {
+            FastForward = true;
+            Notice = SimulTexts.FastForwarding;
+        }
+    }
 
     /// <summary>
     /// 清算完成后处理一次写回（J3 第 6 步）：有档案存取时经 <see cref="SimulCarry.WriteBack"/> 写本机的入库件（同一局只结算一次）；返回写回结果。

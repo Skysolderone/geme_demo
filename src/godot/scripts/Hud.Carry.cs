@@ -21,7 +21,9 @@ namespace Siege.Godot;
 /// <param name="CarryAllowed">本局能否带入与兑换：档案来自更新的版本时为 <c>false</c>（只剩"开始"，本局关闭带入带出）。</param>
 /// <param name="Preview">只做展示（截图预览）：按钮不接任何档案操作。</param>
 /// <param name="Rules">规则说明段（simul-c C3：新玩法给 <see cref="SimulTexts.SupplyRules"/>）；<c>null</c> 即经典模式的原说明，逐字不变。</param>
-public sealed record SupplyPanelData(ImmutableArray<string> Notices, RelicProfile Current, CarryPicker Picker, string Feedback, bool CarryAllowed, bool Preview, string? Rules = null);
+/// <param name="Effect">每种信物的效果说明（simul-c C3：新玩法给 <see cref="SimulTexts.RelicEffect"/>）；<c>null</c> 即经典的 <see cref="CarryTexts.Effect"/>，逐字不变。</param>
+public sealed record SupplyPanelData(
+    ImmutableArray<string> Notices, RelicProfile Current, CarryPicker Picker, string Feedback, bool CarryAllowed, bool Preview, string? Rules = null, Func<RelicKind, string>? Effect = null);
 
 /// <summary>带入栏里一枚暂放棋子可挂的一件带入件：清单下标（0 起）与文案。</summary>
 public sealed record CarryAttachOption(int Index, string Text);
@@ -170,7 +172,7 @@ public sealed partial class Hud
         {
             body.AddChild(Ui.Separator());
             body.AddChild(Ui.Text($"{CarryTexts.Relic(kind)}　库存 {data.Current.StockOf(kind)}　已选 {data.Picker.CountOf(kind)}", Ui.PanelBorder));
-            body.AddChild(Ui.Text(CarryTexts.Effect(kind), Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
+            body.AddChild(Ui.Text((data.Effect ?? CarryTexts.Effect)(kind), Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 6);
             Button add = Ui.Action("带入 1 件", 110);

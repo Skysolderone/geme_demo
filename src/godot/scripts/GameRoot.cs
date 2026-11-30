@@ -563,6 +563,11 @@ public sealed partial class GameRoot : Node3D
         }
 
         GD.Print(CarryShotLine());
+        if (_simulMode)
+        {
+            GD.Print(SimulShotLine());   // simul-c C3-S2：新玩法截图的取景自证（经典截图不多打这一行）
+        }
+
         GD.Print($"[siege] 落成反馈：{(_flash.Edits.IsEmpty ? "无" : string.Join("、", _flash.Edits.Select(Labels.TerrainEdit)))}");
 
         // 结算演出的取景自证（settlement-show 3.3 / 3.4）：截图那一帧时间线停在哪个节拍、进度多少，遮罩里隐藏 / 出现中 / 仍显示的被提棋子与滚动中的势力显示值。
