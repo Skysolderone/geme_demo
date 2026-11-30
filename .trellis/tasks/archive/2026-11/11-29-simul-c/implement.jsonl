@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/core/index.md", "reason": "核心开发规范入口与质量检查"}
+{"file": ".trellis/spec/core/boundaries.md", "reason": "零 Godot 依赖、单一实现、视图分离"}
+{"file": ".trellis/spec/core/determinism.md", "reason": "随机子流（carry-ai 复用）"}
+{"file": ".trellis/spec/core/testing.md", "reason": "Requirement→测试类、变异验证"}
+{"file": ".trellis/tasks/11-29-simul-c/design.md", "reason": "J 实现决策、算例 G1–G10、M 缺口裁决"}
+{"file": ".trellis/tasks/11-29-simul-c/implement.md", "reason": "分阶段步骤与通用约束"}
+{"file": ".trellis/tasks/archive/2026-11/11-29-simul-b/design.md", "reason": "段 B 设计（信物模型、插槽、生效时机）"}
