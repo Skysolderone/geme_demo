@@ -2,6 +2,7 @@ using Siege.Core.Board;
 using Siege.Core.PieceRelics;
 using Siege.Core.Scoring;
 using Siege.Core.Simul;
+using Siege.Presentation.Hud;
 
 namespace Siege.Presentation.Text;
 
@@ -217,4 +218,108 @@ public static class SimulTexts
     }
 
     private static string Order(IEnumerable<PlayerId> order) => string.Join(" › ", order.Select(Labels.Player));
+
+    // ---------- 局外带入、清算总结与关窗提示（simul-c C3） ----------
+
+    /// <summary>新玩法带入面板的规则说明（替换经典面板里"挂到单位上才生效""按名次带出补给点"的说明；兑换照旧，M3）。</summary>
+    public const string SupplyRules =
+        "每局至多带入 5 件，其中至多 2 件勾为保险。开局时保险件放进安全槽 1、2，其余依次放进槽 3–5，第 1 回合起生效，不会因失地被移除。"
+        + "终局时，胜者从持有的信物里带出至多 5 件，并按名次挑选公共奖池（第一名 3 件、第二名 2 件）；败者保留至多 2 件，其余进入公共奖池；"
+        + "认输者按认输时的安全槽保留；中途退出只归还带入时勾了保险的件。新玩法不发补给点，普通信物可用经典模式攒下的补给点兑换。";
+
+    /// <summary>清算总结的标题。</summary>
+    public const string EndgameDoneTitle = "信物清算完成";
+
+    /// <summary>持有信物的名字，带入件加标记：<c>#3 战鼓（带入·保）</c> / <c>#4 望台（带入）</c> / <c>#9 号令</c>。</summary>
+    public static string HeldRelicName(SimulHeldRelic relic)
+    {
+        ArgumentNullException.ThrowIfNull(relic);
+        return RelicName(relic.Id, relic.Kind) + CarriedTag(relic.Carried, relic.Insured);
+    }
+
+    /// <summary>清算里一件信物的名字（同 <see cref="HeldRelicName"/> 的写法）。</summary>
+    public static string EndgameRelicName(SimulEndgameRelic relic)
+    {
+        ArgumentNullException.ThrowIfNull(relic);
+        return RelicName(relic.Id, relic.Kind) + CarriedTag(relic.Carried, relic.Insured);
+    }
+
+    /// <summary>
+    /// 清算总结里一名玩家的一行（本机写"你"）：胜者 <c>你：胜者第 2 名 · 带出 … · 挑选 … · 没带出而消失 —</c>；
+    /// 败者 <c>赤方(P2)：败者 · 保留 … · 入池 …</c>；认输者 <c>…：认输 · 按认输时的安全槽保留 … · 入池 …</c>。
+    /// </summary>
+    public static string EndgameRow(SimulEndgamePlayer player, PlayerId me)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        string name = player.Player == me ? "你" : Labels.Player(player.Player);
+        return player.Role switch
+        {
+            SimulEndgameRole.Winner =>
+                $"{name}：胜者第 {player.WinnerRank} 名 · 带出 {Relics(player.CarriedOut)} · 挑选 {Relics(player.Picked)} · 没带出而消失 {Relics(player.Dropped)}",
+            SimulEndgameRole.Loser => $"{name}：败者 · 保留 {Relics(player.Retained)} · 入池 {Relics(player.Pooled)}",
+            _ => $"{name}：认输 · 按认输时的安全槽保留 {Relics(player.Retained)} · 入池 {Relics(player.Pooled)}",
+        };
+    }
+
+    /// <summary>公共奖池一行：<c>公共奖池 6 件：…；被挑走 5 件，剩下消失：#12 号令</c>。</summary>
+    public static string EndgamePoolLine(SimulEndgameReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        int picked = report.Players.Sum(p => p.Picked.Length);
+        return report.Pool.IsEmpty
+            ? "公共奖池 0 件"
+            : $"公共奖池 {report.Pool.Length} 件：{Relics(report.Pool)}；被挑走 {picked} 件，剩下消失：{Relics(report.Vanished)}";
+    }
+
+    /// <summary>
+    /// 清算总结里"档案"一行：已写入时写入库的件数与种类、结算后的库存（<paramref name="after"/>）；其余三种写明为什么没写。
+    /// </summary>
+    public static string EndgameProfileLine(SimulProfileWrite write, IEnumerable<SimulEndgameRelic> gains, RelicProfile? after)
+    {
+        ArgumentNullException.ThrowIfNull(gains);
+        switch (write)
+        {
+            case SimulProfileWrite.Written:
+                ArgumentNullException.ThrowIfNull(after);
+                SimulEndgameRelic[] items = [.. gains];
+                string what = items.Length == 0
+                    ? "没有入库的信物"
+                    : $"库存 +{items.Length}（{string.Join("、", items.GroupBy(r => r.Kind).OrderBy(g => g.Key).Select(g => g.Count() > 1 ? $"{Labels.Relic(g.Key)} ×{g.Count()}" : Labels.Relic(g.Key)))}）";
+                return $"写入档案：{what} → 结算后：{CarryTexts.Stock(after)}";
+            case SimulProfileWrite.CarryOff:
+                return "本局未开启带入带出，不写档案";
+            case SimulProfileWrite.ReadOnly:
+                return "档案来自更新的版本，本局不写回";
+            case SimulProfileWrite.NoInFlight:
+                return "档案没有本局的在途记录（可能已按中途退出结算），未写入";
+            default:
+                throw new ArgumentOutOfRangeException(nameof(write), write, "未知的写回结果。");
+        }
+    }
+
+    /// <summary>
+    /// 关窗提示（中途退出按 M6：只归还带入时勾了保险的件）。<paramref name="insured"/> 是本机带入时勾了保险的件。
+    /// </summary>
+    public static string QuitWarning(SimulQuitStage stage, IReadOnlyCollection<RelicKind> insured)
+    {
+        ArgumentNullException.ThrowIfNull(insured);
+        string prefix = stage switch
+        {
+            SimulQuitStage.InMatch => "现在退出按中途退出处理：",
+            SimulQuitStage.Resigned => "你已认输，要等对局结束才按认输时的安全槽结算；现在退出按中途退出处理，",
+            _ => "信物清算还没完成；现在退出按中途退出处理，",
+        };
+        string tail = insured.Count == 0
+            ? "带入件和局内取得的信物都不计（本局没有勾保险的带入件）。确认退出？"
+            : $"只归还带入时勾了保险的 {insured.Count} 件（{string.Join("、", insured.Select(Labels.Relic))}），其余带入件和局内取得的信物都不计。确认退出？";
+        return prefix + tail;
+    }
+
+    private static string CarriedTag(bool carried, bool insured) => !carried ? string.Empty : insured ? "（带入·保）" : "（带入）";
+
+    private static string Relics(IEnumerable<SimulEndgameRelic> relics)
+    {
+        string text = string.Join("、", relics.Select(EndgameRelicName));
+        return text.Length == 0 ? "—" : text;
+    }
 }

@@ -96,11 +96,13 @@ public sealed partial class GameRoot
         _simulHold = args.Value<int>("simul-hold", "正整数（新玩法：第几回合停在准备阶段截图）", t => int.TryParse(t, out int v) && v > 0 ? v : null) ?? 0;
         _simulCheck = args.Flag("simul-check");
         _simulPanelShot = args.Flag("simul-panel");
+        ReadSimulCarryArgs(args);   // simul-c C3：--simul-carry= / --simul-finish（见 GameRoot.SimulCarry）
     }
 
     /// <summary>新玩法选项的组合校验（结算之后、建局之前）：不合法即抛 <see cref="System.FormatException"/>，由 <c>_Ready</c> 以退出码 1 结束。</summary>
-    private void CheckSimulArgs(bool mapSelect, string? mapId)
+    private void CheckSimulArgs(bool mapSelect, string? mapId, int rounds)
     {
+        CheckSimulCarryArgs(rounds);   // simul-c C3：--simul-carry / --simul-finish 的组合，--simul-check 的档案隔离
         if (_simulCheck)
         {
             if (_simulMode || _autoDemo || _pickCheck || mapSelect || _screenshotFrame >= 0 || mapId is null)
@@ -112,7 +114,7 @@ public sealed partial class GameRoot
             return;
         }
 
-        if (_simulMode && !_autoDemo && !mapSelect)
+        if (_simulMode && !_autoDemo && !mapSelect && _carryPreview != "supply")
         {
             throw new System.FormatException("--simul 须与 --auto-demo（无人值守探针）或 --map-select（新局面板预选新玩法）同用。");
         }
@@ -172,7 +174,7 @@ public sealed partial class GameRoot
     /// <summary>选座之后开局（D6）：本机选的座位 + 其余玩家盲选，重搭场景、开局对准自己的出生岛。</summary>
     private void StartSimul(int zone)
     {
-        _simul = SimulSession.Start(CurrentMap, _matchSeed, zone);
+        _simul = StartSimulSession(zone);   // simul-c C3：带入、Begin 与回合上限（见 GameRoot.SimulCarry）
         _simulStartRound = _simul.Round;
         _board.SetFlagPreview(null, false);
         _board.SimulMode = true;   // simul-b B3 E3：预告标签按"回合"写
@@ -180,6 +182,7 @@ public sealed partial class GameRoot
         FocusHome(opening: true);
         _dirty = true;
         GD.Print($"[simul] 新玩法开局：地图 {CurrentMap.Id}，对局种子 {_matchSeed}，你是 {Labels.Player(_simul.Me)}，出生座位 {BirthZoneLabel.Of(zone)}，结算顺位 {string.Join(" > ", _simul.World.Public.View.ActionOrder.Select(Labels.Player))}");
+        PrintSimulCarryStart();
     }
 
     /// <summary>新玩法的每帧推进（取代 <c>Drive</c>）：演出中不推进；本机准备中等待（无人值守由 AI 代打）；本机完成后 AI 每帧一名；全员提交即揭晓。</summary>
@@ -218,6 +221,7 @@ public sealed partial class GameRoot
 
         if (_simul.IsOver)
         {
+            DriveSimulEndgame();   // simul-c C3：终局清算与写回（见 GameRoot.SimulCarry）
             return;
         }
 
@@ -405,7 +409,7 @@ public sealed partial class GameRoot
         _simulProbeDone = true;
         int done = _simul.Reports.Count;
         int expectedRound = _simulStartRound + done - (_simul.IsOver ? 1 : 0);
-        bool roundsOk = _rounds == 0 ? _simul.IsOver : done == _rounds;
+        bool roundsOk = _simulFinish ? _simul.IsOver && done <= _rounds : _rounds == 0 ? _simul.IsOver : done == _rounds;
         bool ok = _simul.Round == expectedRound && roundsOk && done > 0;
 
         // simul-b B3 E12：跑过第 4 回合时，第 4 回合开始有信物落位，且默认盘面视图里画出了信物标记（地图信物 / 有主信物 / 预告）。
@@ -418,6 +422,7 @@ public sealed partial class GameRoot
             ok &= relicsOk;
         }
 
+        ok &= FinishSimulProbeCarry();   // simul-c C3：--simul-carry 的入槽核对、--simul-finish 的清算（不给这两个开关时什么也不做、不打印）
         GD.Print($"[simul] 探针：开局第 {_simulStartRound} 回合，已结算 {done} 回合（--rounds={_rounds}），现为第 {_simul.Round} 回合"
             + (_simul.Result is { } result ? $"，终局：{Labels.SimulEndReason(result.Reason)}，胜者 {string.Join("、", result.Winners.Select(Labels.Player))}" : "，未终局")
             + (_shotShow == "conflict" ? "（--shot-show=conflict：跑满仍没有含冲突的揭晓，未取图）" : string.Empty)
@@ -447,6 +452,16 @@ public sealed partial class GameRoot
 
         if (_simul is null)
         {
+            if (_simulCheckProfile && _simulCheckSupplyStep < SimulCheckSupplyDone)
+            {
+                return true;   // 带档案：带入面板步骤还没走完（由 StepSimulCheckSupply 在带入阶段推进）
+            }
+
+            if (_simulCheckProfile)
+            {
+                SimulCheckLine(!Supplying && !_hud.SupplyOpen, "带入面板「开始」：面板关闭、进入选座（尚未登记在途记录）");
+            }
+
             int zone = AutoZone - 1;
             Coord seat = CurrentMap.BirthBoard(zone).Cells().First(c => _session.BirthZoneAt(c) == zone);
             OnBoardClicked(seat);
@@ -456,6 +471,11 @@ public sealed partial class GameRoot
         }
 
         SimulSession s = _simul;
+        if (_simulCheckProfile && _simulCheckCarryStep < SimulCheckCarryDone)
+        {
+            return StepSimulCheckCarry(s);   // 带档案：开局后先核对在途记录、入槽与关窗提示
+        }
+
         switch (_simulCheckStep)
         {
             case 0:
@@ -500,11 +520,15 @@ public sealed partial class GameRoot
                 SimulCheckLine(_simulCheckSawAiWait, "AI 之间有停顿（有人值守口径）");
                 SimulCheckLine(_simulLastShowMs > 0, $"揭晓演出按正常时长播放（{_simulLastShowMs} ms）并播完");
                 SimulCheckLine(s.Round == _simulStartRound + 1 && s.CanEdit && _board.DeployableShown > 0, $"进入第 {s.Round} 回合准备，可部署格重新铺色 {_board.DeployableShown} 格");
-                _simulCheckStep = SimulCheckRelicStep;
+                _simulCheckStep = _simulCheckProfile ? SimulCheckEndStep : SimulCheckRelicStep;
                 _simulCheckFast = true;
                 _pause = 0d;
-                GD.Print($"[simul-check] 第 {_frame} 帧 进入快速代打：零演出，直到本机持有信物（最晚第 {SimulCheckRelicDeadline} 回合）");
+                GD.Print(_simulCheckProfile
+                    ? $"[simul-check] 第 {_frame} 帧 进入快速代打：零演出，直到终局（回合上限 {SimulCheckCarryRoundCap}）与清算写回"
+                    : $"[simul-check] 第 {_frame} 帧 进入快速代打：零演出，直到本机持有信物（最晚第 {SimulCheckRelicDeadline} 回合）");
                 return true;
+            case >= SimulCheckEndStep:
+                return StepSimulCheckEnd(s);
             case SimulCheckRelicStep:
                 return StepSimulCheckWaitRelic(s);
             case > SimulCheckRelicStep:

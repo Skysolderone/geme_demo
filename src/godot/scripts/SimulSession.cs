@@ -5,6 +5,7 @@ using System.Linq;
 using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Determinism;
+using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 using Siege.Core.Simul;
@@ -38,12 +39,33 @@ public sealed class SimulSession
     /// 开局（A3 裁决 D6）：本机是玩家 1（P0），在 3D 场景里点中的出生座位 <paramref name="zone"/> 即本机的选择，其余玩家经 flag-pick 盲选（座位互斥），锁定后进入第 1 回合。
     /// 人数 = 地图人数；只开小图（规则层建局时校验）。
     /// </summary>
-    public static SimulSession Start(MapData map, ulong seed, int zone)
+    /// <param name="carry">本机的带入清单（simul-c C3：带入带出开启时来自带入面板，可为空清单）；AI 经 <see cref="RelicCarryAi.ForHumanMatch"/> 带同等件数（M2）。<c>null</c> 即带入带出关闭。</param>
+    /// <param name="drawAll">只给无人值守探针（<c>--simul-carry=K</c>）：全员（本机也算 AI）按 <see cref="RelicCarryAi.Draw"/> 各带入 K 件，不读写档案；与 <paramref name="carry"/> 互斥。</param>
+    /// <param name="roundCap">回合上限（<c>--simul-finish</c> 与带档案的 <c>--simul-check</c> 用）；<c>null</c> 即缺省。</param>
+    /// <remarks>三个参数都不给时对局配置与引入带入之前相同（逐步相同）。</remarks>
+    public static SimulSession Start(MapData map, ulong seed, int zone, RelicLoadout? carry = null, int drawAll = 0, int? roundCap = null)
     {
         ArgumentNullException.ThrowIfNull(map);
+        if (carry is not null && drawAll > 0)
+        {
+            throw new ArgumentException("本机带入与全员按 AI 抽取带入不能同时给出。", nameof(drawAll));
+        }
+
         PlayerId[] players = [.. Enumerable.Range(0, map.MaxPlayers).Select(i => new PlayerId(i))];
         PlayerId me = players[0];
-        SimulFlow flow = SimulFlow.Create(map, new GameSeed(seed), players);
+        var gameSeed = new GameSeed(seed);
+        SimulOptions? options = null;
+        if (carry is not null || drawAll > 0 || roundCap is not null)
+        {
+            options = new SimulOptions
+            {
+                CarryIn = carry is not null ? RelicCarryAi.ForHumanMatch(gameSeed, players, me, carry)
+                    : RelicCarryAi.Draw(gameSeed, players, drawAll),
+                RoundCap = roundCap,
+            };
+        }
+
+        SimulFlow flow = SimulFlow.Create(map, gameSeed, players, options);
         flow.PlantPrototype((me, zone));
         return new SimulSession(flow, me, seed);
     }
@@ -341,6 +363,88 @@ public sealed class SimulSession
             Notice = SimulTexts.Resigned;
         }
     });
+
+    // ---------- 局外带入与终局清算（simul-c C3）：只接线，清算一律由 Core 给出，档案一律经 RelicProfileStore ----------
+
+    /// <summary>本局的档案存取；带入带出关闭（含 <c>--no-carry</c>、自动化模式、档案版本更新）时为 <c>null</c>。</summary>
+    public RelicProfileStore? CarryStore { get; private set; }
+
+    /// <summary>在途记录的对局标识（只用于"同一局只结算一次"）。</summary>
+    public string MatchId { get; private set; } = string.Empty;
+
+    /// <summary>本机的带入清单（不带入为空清单）。</summary>
+    public RelicLoadout MyCarry => _flow.Options.CarryIn.GetValueOrDefault(Me) ?? RelicLoadout.Empty;
+
+    /// <summary>全员的带入清单（开局入槽核对用）。</summary>
+    public ImmutableSortedDictionary<PlayerId, RelicLoadout> CarryIn => _flow.Options.CarryIn;
+
+    /// <summary>某玩家的信物配置（开局入槽核对用）。</summary>
+    public SimulLoadoutView LoadoutOf(PlayerId player) => _flow.LoadoutOf(player);
+
+    /// <summary>
+    /// 开局登记（N1：点座位开局时调，清单为空也调——不带入也可能在终局带出地图信物、挑选奖池）：经 <see cref="RelicProfileStore.Begin"/> 扣库存、写在途记录。
+    /// </summary>
+    public void BeginCarry(RelicProfileStore store, string matchId)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        store.Begin(matchId, MyCarry);
+        CarryStore = store;
+        MatchId = matchId;
+    }
+
+    /// <summary>此刻轮到本机的清算选择（<see cref="AdvanceEndgame"/> 停下时的那一项）；没有为 <c>null</c>。</summary>
+    public SimulEndgamePending? EndgamePending { get; private set; }
+
+    /// <summary>清算已完成且已处理写回（只处理一次）。</summary>
+    public bool EndgameDone { get; private set; }
+
+    /// <summary>本机档案的写回结果（清算完成后有值）。</summary>
+    public SimulProfileWrite? ProfileWrite { get; private set; }
+
+    /// <summary>清算报告（完成后有值）。</summary>
+    public SimulEndgameReport? EndgameReport => _flow.Endgame?.Report;
+
+    /// <summary>
+    /// 推进清算：除本机外的选择按 AI 规则一路交完（<see cref="SimulEndgameAi.Advance"/>），停在轮到本机的那一项（记入 <see cref="EndgamePending"/> 并返回）；
+    /// 清算完成时返回 <c>null</c>。<paramref name="meToo"/>：无人值守探针里本机也按 AI 规则交。进入清算时调一次，本机每次提交后再调一次。
+    /// </summary>
+    public SimulEndgamePending? AdvanceEndgame(bool meToo = false)
+    {
+        SimulEndgameSession endgame = _flow.Endgame ?? throw new InvalidOperationException("对局还没结束，没有清算阶段。");
+        HashSet<PlayerId> ais = [.. _flow.Players.Where(p => meToo || p != Me)];
+        EndgamePending = SimulEndgameAi.Advance(endgame, ais);
+        Rebuild();
+        return EndgamePending;
+    }
+
+    /// <summary>交上本机这一步的选择（<c>null</c> 只对保留有意义：沿用当前安全槽）。被拒时原因进 <see cref="Notice"/>，状态不变。</summary>
+    public void SubmitEndgame(IEnumerable<int>? ids) => Guard(() =>
+    {
+        SimulEndgameSession endgame = _flow.Endgame ?? throw new InvalidOperationException("对局还没结束，没有清算阶段。");
+        endgame.Submit(Me, ids);
+        EndgamePending = null;
+        Notice = string.Empty;
+    });
+
+    /// <summary>
+    /// 清算完成后处理一次写回（J3 第 6 步）：有档案存取时经 <see cref="SimulCarry.WriteBack"/> 写本机的入库件（同一局只结算一次）；返回写回结果。
+    /// <paramref name="readOnly"/>：档案来自更新的版本（本局没有 Begin）。
+    /// </summary>
+    public SimulProfileWrite CompleteEndgame(bool readOnly)
+    {
+        SimulEndgameReport report = EndgameReport ?? throw new InvalidOperationException("清算还没完成。");
+        if (EndgameDone)
+        {
+            return ProfileWrite!.Value;
+        }
+
+        ProfileWrite = CarryStore is null
+            ? (readOnly ? SimulProfileWrite.ReadOnly : SimulProfileWrite.CarryOff)
+            : SimulCarry.WriteBack(CarryStore, MatchId, report, Me) ? SimulProfileWrite.Written : SimulProfileWrite.NoInFlight;
+        EndgameDone = true;
+        Rebuild();
+        return ProfileWrite.Value;
+    }
 
     // ---------- 推进（GameRoot 每帧至多调一次） ----------
 

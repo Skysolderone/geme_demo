@@ -266,7 +266,7 @@ public sealed partial class GameRoot : Node3D
             // 新玩法（同时决策，simul-a A3）的命令行入口，见 GameRoot.Simul.ReadSimulArgs：--simul / --simul-hold= / --simul-check。
             ReadSimulArgs(args);
             args.EnsureRecognized();
-            CheckSimulArgs(mapSelect, mapId);
+            CheckSimulArgs(mapSelect, mapId, rounds);
 
             CheckRevealArgs(mapSelect);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
@@ -419,10 +419,7 @@ public sealed partial class GameRoot : Node3D
             {
                 MapData map = MapCatalog.Resolve(mapId);
                 _session = MatchSession.Create(map, seed, map.MaxPlayers, 1, _difficulty, cellLimit);
-                if (!_simulMode)
-                {
-                    BeginSupply(map);   // 带入带出开启时先进补给阶段（本会话留作未插旗的预览）
-                }
+                BeginSupply(map, _simulMode);   // 带入带出开启时先进补给阶段（本会话留作未插旗的预览）；新玩法同一面板（simul-c C3 / N1）
             }
 
             // --zone= 越界：按本图出生座位数校验，与其他选项的错值同样在开局之前报错、退出码 1（原写死的上限 5 / 12 不随地图变，越界要到锁定时才抛）。
@@ -762,6 +759,10 @@ public sealed partial class GameRoot : Node3D
             else
             {
                 ProcessSupply();
+                if (_simulCheck && Supplying)
+                {
+                    StepSimulCheckSupply();   // --simul-check 带档案时的带入面板步骤（simul-c C3）：这一阶段不经过 DriveSimul
+                }
             }
 
             _frame++;
