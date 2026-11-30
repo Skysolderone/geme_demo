@@ -35,6 +35,15 @@ public sealed partial class GameRoot
     private readonly List<string> _supplyNotices = [];
     private readonly CarryPicker _picker = new();
 
+    /// <summary>命令行显式给了 <c>--profile=</c>（simul-c C3：<c>--simul-check</c> 只在显式给出时才读写档案）。</summary>
+    private bool _carryProfileGiven;
+
+    /// <summary>带入面板的规则说明（新玩法给 <see cref="SimulTexts.SupplyRules"/>；经典为 <c>null</c>，用原说明）。</summary>
+    private string? _supplyRules;
+
+    /// <summary>带入面板每种信物的效果说明（新玩法给 <see cref="SimulTexts.RelicEffect"/>；经典为 <c>null</c>，用原说明）。</summary>
+    private System.Func<RelicKind, string>? _supplyEffect;
+
     /// <summary>是否处于带入面板阶段（建局之前）。</summary>
     private bool Supplying => _supplyMap is not null;
 
@@ -45,6 +54,7 @@ public sealed partial class GameRoot
     private void ReadCarryArgs(LaunchArgs args, bool unattended)
     {
         string? path = args.Text("profile", "档案路径");
+        _carryProfileGiven = path is not null;
         bool noCarry = args.Flag("no-carry");
         _carryPreview = args.Text("carry-preview", "supply 或 settlement");
         if (_carryPreview is not (null or "supply" or "settlement"))
@@ -77,9 +87,12 @@ public sealed partial class GameRoot
     /// 要开真正的对局之前：带入带出开启时进入带入面板阶段（当前会话留作未插旗的预览，返回 <c>true</c>）；否则返回 <c>false</c>，调用方照常开局。
     /// 档案来自更新的版本、或人数没有点数表时本局按关闭进行（提示打印在控制台与通知条）。
     /// </summary>
-    private bool BeginSupply(MapData map)
+    /// <remarks>新玩法（<paramref name="simul"/>，simul-c C3 / N1）：同一个面板，规则说明换成新玩法版；没有补给点（M3），不查名次点数表。</remarks>
+    private bool BeginSupply(MapData map, bool simul = false)
     {
         _picker.Clear();
+        _supplyRules = simul ? SimulTexts.SupplyRules : null;
+        _supplyEffect = simul ? SimulTexts.RelicEffect : null;
         if (_carryPreview == "supply")
         {
             _supplyNotices.Clear();
@@ -93,7 +106,7 @@ public sealed partial class GameRoot
             _picker.ToggleInsured(0);
             _picker.Add(RelicKind.Watchtower);
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect);
             _dirty = true;
             return true;
         }
@@ -112,13 +125,13 @@ public sealed partial class GameRoot
         {
             // 版本不符：档案只读不写，本局关闭带入带出；提示仍在带入面板上显示，面板只剩"开始（不带入）"。
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect);
             _dirty = true;
             return true;
         }
 
         int players = map.MaxPlayers;
-        if (!RelicPoints.Supports(players))
+        if (!simul && !RelicPoints.Supports(players))
         {
             GD.Print($"[carry] {players} 人局没有名次补给点表，本局不提供带入、局终不结算。");
             return false;
@@ -139,7 +152,7 @@ public sealed partial class GameRoot
 
     private void RefreshSupplyData(string feedback)
     {
-        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false);
+        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect);
         _dirty = true;
     }
 
@@ -148,40 +161,10 @@ public sealed partial class GameRoot
 
     private void ConnectCarry()
     {
-        _hud.SupplyExchangePressed += kind =>
-        {
-            if (!SupplyInteractive)
-            {
-                return;
-            }
-
-            bool ok = _carryStore!.TryExchange(kind, out string? refusal);
-            RefreshSupplyData(ok ? $"已兑换 1 件{CarryTexts.Relic(kind)}。" : $"兑换失败：{refusal}。");
-        };
-        _hud.SupplyAddPressed += kind =>
-        {
-            if (!SupplyInteractive)
-            {
-                return;
-            }
-
-            _picker.Add(kind);
-            RefreshSupplyData(string.Empty);
-        };
-        _hud.SupplyRemovePressed += index =>
-        {
-            if (SupplyInteractive && _picker.Remove(index))
-            {
-                RefreshSupplyData(string.Empty);
-            }
-        };
-        _hud.SupplyInsurePressed += index =>
-        {
-            if (SupplyInteractive && _picker.ToggleInsured(index))
-            {
-                RefreshSupplyData(string.Empty);
-            }
-        };
+        _hud.SupplyExchangePressed += OnSupplyExchange;
+        _hud.SupplyAddPressed += OnSupplyAdd;
+        _hud.SupplyRemovePressed += OnSupplyRemove;
+        _hud.SupplyInsurePressed += OnSupplyInsure;
         _hud.SupplyStartPressed += () => FinishSupply(_picker.Loadout);
         _hud.AttachPicked += (coord, index) =>
         {
@@ -197,12 +180,58 @@ public sealed partial class GameRoot
         };
     }
 
+    // 带入面板的按钮入口（具名，simul-c C3：有人值守自检与按钮走同一入口）。
+
+    private void OnSupplyExchange(RelicKind kind)
+    {
+        if (!SupplyInteractive)
+        {
+            return;
+        }
+
+        bool ok = _carryStore!.TryExchange(kind, out string? refusal);
+        RefreshSupplyData(ok ? $"已兑换 1 件{CarryTexts.Relic(kind)}。" : $"兑换失败：{refusal}。");
+    }
+
+    private void OnSupplyAdd(RelicKind kind)
+    {
+        if (!SupplyInteractive)
+        {
+            return;
+        }
+
+        _picker.Add(kind);
+        RefreshSupplyData(string.Empty);
+    }
+
+    private void OnSupplyRemove(int index)
+    {
+        if (SupplyInteractive && _picker.Remove(index))
+        {
+            RefreshSupplyData(string.Empty);
+        }
+    }
+
+    private void OnSupplyInsure(int index)
+    {
+        if (SupplyInteractive && _picker.ToggleInsured(index))
+        {
+            RefreshSupplyData(string.Empty);
+        }
+    }
+
     /// <summary>带入面板"开始"：按所选带入建真正的对局（AI 同等件数），开局登记在途记录（<see cref="RelicProfileStore.Begin"/>），进入插旗。</summary>
     private void FinishSupply(RelicLoadout mine)
     {
         if (_supplyMap is not { } map || _carryStore is null)
         {
             return;   // 预览模式没有档案存取：面板只供截图，不开局
+        }
+
+        if (_simulMode)
+        {
+            FinishSimulSupply(mine);   // 新玩法（simul-c C3 / N1）：只记下清单、进入选座；点座位开局时才建局并 Begin
+            return;
         }
 
         if (_supplyCarryOff)
@@ -357,6 +386,12 @@ public sealed partial class GameRoot
     {
         if (what != NotificationWMCloseRequest || GetTree().AutoAcceptQuit)
         {
+            return;
+        }
+
+        if (_simul is { CarryStore: not null })
+        {
+            OnSimulCloseRequest();   // 新玩法（simul-c C3）：从 Begin 到写回之前一律提示；经典判断不动
             return;
         }
 

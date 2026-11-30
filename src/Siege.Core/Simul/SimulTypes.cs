@@ -56,6 +56,13 @@ public sealed record SimulOptions
 
     /// <summary>计分规则版本（沿用现有缺省）。</summary>
     public ScoringVersion ScoringVersion { get; init; } = ScoringVersions.Default;
+
+    /// <summary>
+    /// 局外带入（simul-c J2）：每名玩家的带入清单，没有的即不带入。本机的清单来自档案（开局前经 <see cref="RelicProfileStore.Begin"/> 扣库存），
+    /// AI 的清单经 <see cref="RelicCarryAi.ForHumanMatch"/> 生成（件数与本机相同，M2）；对局本身不抽、不读写档案。
+    /// 开局时保险件依次放安全槽、其余依次放风险槽（<see cref="SimulCarry.TargetSlots"/>），取得回合 0、第 1 回合起即生效。
+    /// </summary>
+    public ImmutableSortedDictionary<PlayerId, RelicLoadout> CarryIn { get; init; } = ImmutableSortedDictionary<PlayerId, RelicLoadout>.Empty;
 }
 
 /// <summary>部署校验的不通过原因类别（J2-3）。</summary>
@@ -91,7 +98,7 @@ public enum SimulRejectKind
     /// <summary>本人批次里两份改造指向同一目标。</summary>
     EditDuplicate,
 
-    /// <summary>挂带入信物：新玩法没有带入信物（段 A K1；段 B 只开地图信物，L1）。</summary>
+    /// <summary>挂带入信物：新玩法的带入件开局直接入槽，不挂在单位上（段 A K1；simul-c J2）。</summary>
     RelicNotAllowed,
 }
 
@@ -288,4 +295,7 @@ public sealed record SimulPublicView(
 
     /// <summary>信物（simul-b J5）：地图上的信物、全员信物配置（全公开）、刷新预告、本回合顺位形成过程。<see cref="Board"/> 不带信物层。</summary>
     public SimulRelicsView Relics { get; init; } = SimulRelicsView.Empty;
+
+    /// <summary>终局清算（simul-c J4）：对局结束后给出当前步骤、待做的选择、奖池名单（败者保留交齐后才固定）与清算报告；对局未结束为 <c>null</c>。</summary>
+    public SimulEndgameView? Endgame { get; init; }
 }

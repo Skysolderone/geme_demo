@@ -266,7 +266,7 @@ public sealed partial class GameRoot : Node3D
             // 新玩法（同时决策，simul-a A3）的命令行入口，见 GameRoot.Simul.ReadSimulArgs：--simul / --simul-hold= / --simul-check。
             ReadSimulArgs(args);
             args.EnsureRecognized();
-            CheckSimulArgs(mapSelect, mapId);
+            CheckSimulArgs(mapSelect, mapId, rounds);
 
             CheckRevealArgs(mapSelect);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
@@ -419,10 +419,7 @@ public sealed partial class GameRoot : Node3D
             {
                 MapData map = MapCatalog.Resolve(mapId);
                 _session = MatchSession.Create(map, seed, map.MaxPlayers, 1, _difficulty, cellLimit);
-                if (!_simulMode)
-                {
-                    BeginSupply(map);   // 带入带出开启时先进补给阶段（本会话留作未插旗的预览）
-                }
+                BeginSupply(map, _simulMode);   // 带入带出开启时先进补给阶段（本会话留作未插旗的预览）；新玩法同一面板（simul-c C3 / N1）
             }
 
             // --zone= 越界：按本图出生座位数校验，与其他选项的错值同样在开局之前报错、退出码 1（原写死的上限 5 / 12 不随地图变，越界要到锁定时才抛）。
@@ -566,6 +563,11 @@ public sealed partial class GameRoot : Node3D
         }
 
         GD.Print(CarryShotLine());
+        if (_simulMode)
+        {
+            GD.Print(SimulShotLine());   // simul-c C3-S2：新玩法截图的取景自证（经典截图不多打这一行）
+        }
+
         GD.Print($"[siege] 落成反馈：{(_flash.Edits.IsEmpty ? "无" : string.Join("、", _flash.Edits.Select(Labels.TerrainEdit)))}");
 
         // 结算演出的取景自证（settlement-show 3.3 / 3.4）：截图那一帧时间线停在哪个节拍、进度多少，遮罩里隐藏 / 出现中 / 仍显示的被提棋子与滚动中的势力显示值。
@@ -762,6 +764,10 @@ public sealed partial class GameRoot : Node3D
             else
             {
                 ProcessSupply();
+                if (_simulCheck && Supplying)
+                {
+                    StepSimulCheckSupply();   // --simul-check 带档案时的带入面板步骤（simul-c C3）：这一阶段不经过 DriveSimul
+                }
             }
 
             _frame++;

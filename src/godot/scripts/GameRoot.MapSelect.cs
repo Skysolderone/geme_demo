@@ -470,10 +470,7 @@ public sealed partial class GameRoot
         _previewThumbnail = null;   // 面板连同缩略一起撤掉（HideMapSelect 帧末释放节点），主场景不再持有那张纹理
         _previewThumbnailId = string.Empty;
         _previewBoard = null;
-        if (!_simulMode)
-        {
-            BeginSupply(_previewMap);   // 带入带出开启时：新局之后、插旗之前进补给阶段（本会话留作未插旗的预览，确认后按所选带入重建）
-        }
+        BeginSupply(_previewMap, _simulMode);   // 带入带出开启时：新局之后、插旗之前进补给阶段（本会话留作未插旗的预览，确认后按所选带入重建）；新玩法在选座之前（simul-c C3 / N1）
         if (!PlantPendingFlag())
         {
             _board.Build(_session.World.Board(), _session.ZoneOwners);

@@ -210,6 +210,6 @@ public static class SimulRelicPanel
             : relic.NotAppliedThisRound ? SimulRelicStatus.NotAppliedThisRound
             : relic.Effective ? SimulRelicStatus.Effective
             : SimulRelicStatus.NextRound;
-        return new SimulRelicItemView(relic.Id, relic.Kind, SimulTexts.RelicName(relic.Id, relic.Kind), status, SimulTexts.RelicStatus(relic), selected);
+        return new SimulRelicItemView(relic.Id, relic.Kind, SimulTexts.HeldRelicName(relic), status, SimulTexts.RelicStatus(relic), selected);
     }
 }
