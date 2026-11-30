@@ -533,3 +533,47 @@ terrain-bonus 段 B 裁决 Q1 后续，方案 A：紧贴岛缘的虚空格放浮
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: v0.1 新玩法段 C：带入、清算、奖池、档案写回
+
+**Date**: 2026-11-30
+**Task**: v0.1 新玩法段 C：带入、清算、奖池、档案写回
+**Branch**: `main`
+
+### Summary
+
+段 C 四段完成并合回 main，快测 2330
+
+### Main Changes
+
+**任务**：11-29-simul-c（新玩法段 C：局外带入、终局清算、公共奖池、档案写回），分支 simul-c，worktree `E:\wws\geme_demo-simul-c`；已归档到 `.trellis/tasks/archive/2026-11/11-29-simul-c/`（Godot 调研在 research/c3-godot.md）。
+**裁决**：M1–M9 全按默认（带入沿用档案与面板、保险件进安全槽、风险槽放不下的进持有列表；不发补给点；奖池第一名选完再第二名，3 / 2 件；胜者未带出件消失；中途退出只回带入时保险件；奖池额度类信物暂不做）。C3 的 N1–N5 全按默认（带入面板在选座之前、点座位才 Begin；认输后可快进到终局；带出 / 挑选按 AI 排序预选满额；带入带出关闭时清算照走；认输二次确认）。
+**提交**：3eedce94 C1 规则 + 档案；de009e72 C2 AI 清算选择 + Sim --carry / --finish；1d9b3876 C3-S1 带入面板复用、写回、关窗提示；1835ba32 C3-S2 清算面板、总结、快进、认输确认；11-30 合回 main（merge c50f0830，--no-ff），任务归档 239ce9bf；未推送。
+**验证**：快测 2330 通过 / 0 失败 / 1 跳过；两个构建零警告；变异 C1 8 条、C2 5 条全部被抓到；`--simul` 探针、`--simul-carry=3 --simul-finish`、`--simul-check`（含带临时档案、判负、认输快进）、经典 auto-demo 与 map-select 通过。
+**截图**：art/simul-c/ 6 张。经典截图只有水面不同：水面流动着色器用 TIME，启动时序变了水纹相位就变（link:5:4 / link:9:3），界面与地形逐像素相同；以后逐字节对比要排除水面。
+**档案安全**：`--simul-check` 只在显式给 `--profile=` 时读写档案，指向缺省档案即报错；真实档案未被碰过。
+**已知问题（只记录）**：终局时 AI 几乎不持有地图信物，清算件基本都是带入件；C3-S1 agent 的变异脚本曾把游标自增写进 lambda 造成死循环（脚本问题，非代码）。
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3eedce94` | (see git log) |
+| `de009e72` | (see git log) |
+| `1d9b3876` | (see git log) |
+| `1835ba32` | (see git log) |
+| `c50f0830` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
