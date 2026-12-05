@@ -22,8 +22,10 @@ namespace Siege.Godot;
 /// <param name="Preview">只做展示（截图预览）：按钮不接任何档案操作。</param>
 /// <param name="Rules">规则说明段（simul-c C3：新玩法给 <see cref="SimulTexts.SupplyRules"/>）；<c>null</c> 即经典模式的原说明，逐字不变。</param>
 /// <param name="Effect">每种信物的效果说明（simul-c C3：新玩法给 <see cref="SimulTexts.RelicEffect"/>）；<c>null</c> 即经典的 <see cref="CarryTexts.Effect"/>，逐字不变。</param>
+/// <param name="CanReturn">有首页可回（home-settings 裁决 6：从首页点「开始」进来）：显示「返回首页」；<c>--map=</c> 直接开局时为 <c>false</c>，不显示（截图预览恒显示）。</param>
 public sealed record SupplyPanelData(
-    ImmutableArray<string> Notices, RelicProfile Current, CarryPicker Picker, string Feedback, bool CarryAllowed, bool Preview, string? Rules = null, Func<RelicKind, string>? Effect = null);
+    ImmutableArray<string> Notices, RelicProfile Current, CarryPicker Picker, string Feedback, bool CarryAllowed, bool Preview, string? Rules = null, Func<RelicKind, string>? Effect = null,
+    bool CanReturn = false);
 
 /// <summary>带入栏里一枚暂放棋子可挂的一件带入件：清单下标（0 起）与文案。</summary>
 public sealed record CarryAttachOption(int Index, string Text);
@@ -71,6 +73,9 @@ public sealed partial class Hud
 
     /// <summary>点"开始"（按当前选件开局；没选即不带入）。</summary>
     public event Action? SupplyStartPressed;
+
+    /// <summary>点"返回首页"（home-settings 裁决 6：不开局、不扣库存、不写在途记录）。</summary>
+    public event Action? SupplyBackPressed;
 
     /// <summary>在带入栏给某枚暂放选了挂出件（<c>null</c> = 不挂）。</summary>
     public event Action<Coord, int?>? AttachPicked;
@@ -159,8 +164,8 @@ public sealed partial class Hud
         }
 
         body.AddChild(Ui.Text(
-            data.Rules ?? $"每局至多带入 {RelicKinds.MaxCarried} 件，其中至多 {RelicKinds.MaxInsured} 件勾为保险；部署时挂到新落的棋子上才生效，挂上即公开。"
-            + "完赛（任何名次）带出带入的与终局挂在你棋子上的信物；出局 / 弃赛 / 中途退出只带回保险件。"
+            data.Rules ?? $"每局至多带入 {RelicKinds.MaxCarried} 件，其中至多 {RelicKinds.MaxInsured} 件勾为保险；部署时挂到新落的单位上才生效，挂上即公开。"
+            + "完赛（任何名次）带出带入的与终局挂在你单位上的信物；出局 / 弃赛 / 中途退出只带回保险件。"
             + $"局终按名次带出补给点，普通信物 {RelicKinds.UncalibratedExchangePrice} 点兑换 1 件，军旗只能局内带出。",
             Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
         body.AddChild(Ui.Separator());
@@ -232,7 +237,22 @@ public sealed partial class Hud
         Ui.Primary(start);
         start.Disabled = refusal is not null || data.Preview;
         start.Pressed += () => SupplyStartPressed?.Invoke();
-        body.AddChild(start);
+        if (data.CanReturn)
+        {
+            // 返回首页（home-settings 裁决 6）：与「开始」并排，回到新局面板、选择不变；不开局，档案不扣库存、不写在途记录。
+            var actions = new HBoxContainer();
+            actions.AddThemeConstantOverride("separation", 8);
+            Button back = Ui.Action("返回首页", 110);
+            back.Pressed += () => SupplyBackPressed?.Invoke();
+            actions.AddChild(back);
+            start.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            actions.AddChild(start);
+            body.AddChild(actions);
+        }
+        else
+        {
+            body.AddChild(start);
+        }
     }
 
     /// <summary>确认带入之后：撤掉带入面板，恢复对局面板。</summary>

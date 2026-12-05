@@ -38,6 +38,12 @@ public sealed partial class GameRoot
     /// <summary>命令行显式给了 <c>--profile=</c>（simul-c C3：<c>--simul-check</c> 只在显式给出时才读写档案）。</summary>
     private bool _carryProfileGiven;
 
+    /// <summary>命令行给了 <c>--no-carry</c>（home-settings 裁决 9：优先于设置里的带入带出开关）。</summary>
+    private bool _noCarryArg;
+
+    /// <summary>有人值守时本次运行的档案路径（<c>--profile=</c> 或缺省路径；设置页"档案位置"只读显示，只是路径字符串，不读写）；自动化 / 预览模式为 <c>null</c>。</summary>
+    private string? _carryPath;
+
     /// <summary>带入面板的规则说明（新玩法给 <see cref="SimulTexts.SupplyRules"/>；经典为 <c>null</c>，用原说明）。</summary>
     private string? _supplyRules;
 
@@ -56,10 +62,11 @@ public sealed partial class GameRoot
         string? path = args.Text("profile", "档案路径");
         _carryProfileGiven = path is not null;
         bool noCarry = args.Flag("no-carry");
-        _carryPreview = args.Text("carry-preview", "supply 或 settlement");
-        if (_carryPreview is not (null or "supply" or "settlement"))
+        _noCarryArg = noCarry;
+        _carryPreview = args.Text("carry-preview", "supply、settlement 或 home");
+        if (_carryPreview is not (null or "supply" or "settlement" or "home"))
         {
-            throw new System.FormatException($"--carry-preview={_carryPreview} 无效：应为 supply 或 settlement。");
+            throw new System.FormatException($"--carry-preview={_carryPreview} 无效：应为 supply、settlement 或 home。");
         }
 
         if (noCarry && path is not null)
@@ -77,11 +84,21 @@ public sealed partial class GameRoot
             return;
         }
 
+        _carryPath = path ?? RelicProfileStore.DefaultPath();
         if (!noCarry)
         {
-            _carryStore = new RelicProfileStore(path ?? RelicProfileStore.DefaultPath(), TimeProvider.System.GetLocalNow);
+            _carryStore = new RelicProfileStore(_carryPath, TimeProvider.System.GetLocalNow);
         }
     }
+
+    /// <summary>
+    /// 带入面板与 <c>--carry-preview=home</c> 共用的内存示例档案（只做展示，不读写任何档案文件）：17 点，战鼓 1、望台 2、军旗 1。
+    /// </summary>
+    private static RelicProfile SampleCarryProfile() => new()
+    {
+        Points = 17,
+        Inventory = ImmutableSortedDictionary<RelicKind, int>.Empty.Add(RelicKind.WarDrum, 1).Add(RelicKind.Watchtower, 2).Add(RelicKind.Banner, 1),
+    };
 
     /// <summary>
     /// 要开真正的对局之前：带入带出开启时进入带入面板阶段（当前会话留作未插旗的预览，返回 <c>true</c>）；否则返回 <c>false</c>，调用方照常开局。
@@ -97,16 +114,12 @@ public sealed partial class GameRoot
         {
             _supplyNotices.Clear();
             _supplyNotices.Add("预览：示例档案（内存中），不读写任何档案文件。");
-            var sample = new RelicProfile
-            {
-                Points = 17,
-                Inventory = ImmutableSortedDictionary<RelicKind, int>.Empty.Add(RelicKind.WarDrum, 1).Add(RelicKind.Watchtower, 2).Add(RelicKind.Banner, 1),
-            };
+            RelicProfile sample = SampleCarryProfile();
             _picker.Add(RelicKind.WarDrum);
             _picker.ToggleInsured(0);
             _picker.Add(RelicKind.Watchtower);
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect, CanReturn: true);   // 预览照首页进来的样子画出「返回首页」（没有首页时点了不动）
             _dirty = true;
             return true;
         }
@@ -125,7 +138,7 @@ public sealed partial class GameRoot
         {
             // 版本不符：档案只读不写，本局关闭带入带出；提示仍在带入面板上显示，面板只剩"开始（不带入）"。
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null);
             _dirty = true;
             return true;
         }
@@ -152,7 +165,7 @@ public sealed partial class GameRoot
 
     private void RefreshSupplyData(string feedback)
     {
-        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect);
+        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null);
         _dirty = true;
     }
 
@@ -166,6 +179,7 @@ public sealed partial class GameRoot
         _hud.SupplyRemovePressed += OnSupplyRemove;
         _hud.SupplyInsurePressed += OnSupplyInsure;
         _hud.SupplyStartPressed += () => FinishSupply(_picker.Loadout);
+        _hud.SupplyBackPressed += OnSupplyBack;
         _hud.AttachPicked += (coord, index) =>
         {
             _session.AttachCarried(coord, index);
@@ -218,6 +232,27 @@ public sealed partial class GameRoot
         {
             RefreshSupplyData(string.Empty);
         }
+    }
+
+    /// <summary>
+    /// 带入面板「返回首页」（home-settings 裁决 6 / R3）：撤掉带入面板、按点「开始」时确认的选择重开新局面板（大图选格清空），不调用 <see cref="RelicProfileStore.Begin"/>——
+    /// 不扣库存、不写在途记录（进面板时已做的读档 / 兑换照旧有效）。只在从首页点「开始」进来时可用（<c>--map=</c> 直接开局没有首页可回，按钮不显示）。
+    /// </summary>
+    private void OnSupplyBack()
+    {
+        if (!Supplying || _homeChoice is null)
+        {
+            return;
+        }
+
+        _supplyMap = null;
+        _supplyData = null;
+        _supplyCarryOff = false;
+        _supplyNotices.Clear();
+        _picker.Clear();
+        _hud.HideSupply();
+        ReenterMapSelect();
+        GD.Print($"[carry] 带入面板返回首页：{_select!.CurrentId}（未开局，不扣库存、不写在途记录）");
     }
 
     /// <summary>带入面板"开始"：按所选带入建真正的对局（AI 同等件数），开局登记在途记录（<see cref="RelicProfileStore.Begin"/>），进入插旗。</summary>

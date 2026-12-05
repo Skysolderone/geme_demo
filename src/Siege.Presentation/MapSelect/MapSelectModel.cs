@@ -267,6 +267,29 @@ public sealed class MapSelectModel
         return CurrentId;
     }
 
+    /// <summary>
+    /// 从带入面板返回首页（home-settings 裁决 6 / R3）：按一个已确认的模型重开一个可操作的新模型——种子、人数、尺寸、玩法与难度都与确认时相同，提示清空，已接受。
+    /// 已确认的模型本身不再接受操作，所以另建一个；新玩法先选玩法（锁小图）再按标识预选。
+    /// </summary>
+    public static MapSelectModel Reopen(MapSelectModel confirmed)
+    {
+        ArgumentNullException.ThrowIfNull(confirmed);
+        if (!confirmed.IsConfirmed)
+        {
+            throw new InvalidOperationException("只有已确认开局的选择才需要重开。");
+        }
+
+        var model = new MapSelectModel(confirmed.MapSeed, confirmed.Difficulty);
+        model.SelectMode(confirmed.Mode);
+        if (!model.TrySelectId(confirmed.CurrentId))
+        {
+            throw new InvalidOperationException($"重开首页时标识 {confirmed.CurrentId} 不被接受。");
+        }
+
+        model.Accept();
+        return model;
+    }
+
     private static AiDifficulty Defined(AiDifficulty difficulty) =>
         Enum.IsDefined(difficulty) ? difficulty : throw new ArgumentOutOfRangeException(nameof(difficulty), difficulty, "未知难度。");
 

@@ -77,6 +77,34 @@ public sealed class RelicProfileStore
 
     public string FilePath { get; }
 
+    /// <summary>
+    /// 只读预览一份档案（home-settings 裁决 5：首页档案条）：只做 <see cref="File.Exists(string)"/> + 读全文 + <see cref="RelicProfile.Parse(string, out bool)"/>，
+    /// <b>绝不写文件、不改名、不建目录</b>——不存在不新建、v1 不迁移（按解析结果给数据，状态标 <see cref="RelicProfilePeekStatus.NeedsMigration"/>）、损坏不备份、版本更新不读内容。
+    /// 读不了的文件（被占用、无权限）按无法解析处理。
+    /// </summary>
+    public static RelicProfilePeek Peek(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (!File.Exists(path))
+        {
+            return new RelicProfilePeek(RelicProfilePeekStatus.Missing);
+        }
+
+        try
+        {
+            RelicProfile profile = RelicProfile.Parse(File.ReadAllText(path, Encoding.UTF8), out bool migrated);
+            return RelicProfilePeek.Of(migrated ? RelicProfilePeekStatus.NeedsMigration : RelicProfilePeekStatus.Loaded, profile);
+        }
+        catch (RelicProfileVersionException)
+        {
+            return new RelicProfilePeek(RelicProfilePeekStatus.NewerVersion);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            return new RelicProfilePeek(RelicProfilePeekStatus.Corrupt);
+        }
+    }
+
     /// <summary>档案来自更新的版本：只读，任何写入都被拒绝。</summary>
     public bool IsReadOnly => _readOnly;
 
