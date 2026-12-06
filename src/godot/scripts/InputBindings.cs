@@ -139,7 +139,11 @@ public sealed class InputBindings
 
         foreach (InputEvent e in events)
         {
-            InputMap.ActionAddEvent(name, e);
+            // 回到首页 / 再来一局重载场景时会再装一次（home-settings 裁决 12）：已有的同一事件不重复加。
+            if (!InputMap.ActionHasEvent(name, e))
+            {
+                InputMap.ActionAddEvent(name, e);
+            }
         }
     }
 }

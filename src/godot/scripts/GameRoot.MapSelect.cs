@@ -54,18 +54,27 @@ public sealed partial class GameRoot
     /// <summary>
     /// 进入新局界面并搭好第一张预览。<paramref name="preselect"/> 只来自 <c>--map-select --map=link:&lt;种子&gt;:&lt;人数&gt;</c>（截图 / 自检），只作为预填种子与人数；
     /// 启动时解析失败与其他命令行错误同样处理（由 <c>_Ready</c> 报错退出）。
+    /// 初值（home-settings 裁决 10）：<paramref name="home"/>（回到首页 / 再来一局重载过来）优先；否则命令行（<c>--map=</c> / <c>--simul</c> / <c>--difficulty=</c>）&gt; 记住的上次选择 &gt; 缺省，
+    /// 优先级只问表现层的 <see cref="NewGameChoice.Initial"/>。无人值守不读设置文件，记住的恒为空，初值即缺省。
     /// </summary>
-    private MatchSession BeginMapSelect(string? preselect)
+    private MatchSession BeginMapSelect(string? preselect, HomeReturn? home)
     {
-        _select = new MapSelectModel(NewMapSeed(), _difficulty);
-        if (preselect is not null && !_select.TrySelectId(preselect))
+        if (home is not null)
         {
-            throw new System.FormatException($"--map-select 只能用完整的链接图标识预填种子与人数（{LinkMapId.Prefix}:<地图种子>:<人数>），{preselect} 不是：新局界面只有 {LinkMapId.Prefix}: 一种地图。");
+            _select = home.Open(NewMapSeed());
         }
-
-        if (_simulMode)
+        else
         {
-            _select.SelectMode(GameMode.Simul);   // --map-select --simul：预选新玩法（simul-a A3 S3，截图与直达用）
+            _select = new MapSelectModel(NewMapSeed(), NewGameChoice.Initial(_settings, _difficultyArg, explicitMap: preselect is not null || _simulMode));
+            if (preselect is not null && !_select.TrySelectId(preselect))
+            {
+                throw new System.FormatException($"--map-select 只能用完整的链接图标识预填种子与人数（{LinkMapId.Prefix}:<地图种子>:<人数>），{preselect} 不是：新局界面只有 {LinkMapId.Prefix}: 一种地图。");
+            }
+
+            if (_simulMode)
+            {
+                _select.SelectMode(GameMode.Simul);   // --map-select --simul：预选新玩法（simul-a A3 S3，截图与直达用）
+            }
         }
 
         MatchSession preview = PreviewSession();
@@ -173,6 +182,12 @@ public sealed partial class GameRoot
         {
             _dirty = true;
         }
+        if (_homeCheck && _homeArrived is not null)
+        {
+            StepHomeCheckArrived();   // --home-check 重载之后（home-settings 第二期）：只核对首页与预选，然后退出，不再走新局自检
+            return;
+        }
+
         if (_autoDemo)
         {
             SelfCheckMapSelect();
@@ -498,6 +513,7 @@ public sealed partial class GameRoot
         _pick.Bind(null);
         _session = MatchSession.Create(_previewMap, _matchSeed, _previewMap.MaxPlayers, 1, _difficulty, _cellLimit);
         _homeChoice = _select;
+        RememberChoice(_homeChoice);   // home-settings 裁决 10：有设置文件时（有人值守）记住这次选择，下次进首页作初值
         _select = null;
         _previewThumbnail = null;   // 面板连同缩略一起撤掉（HideMapSelect 帧末释放节点），主场景不再持有那张纹理
         _previewThumbnailId = string.Empty;

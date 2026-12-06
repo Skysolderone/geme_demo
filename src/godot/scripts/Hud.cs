@@ -107,6 +107,7 @@ public sealed partial class Hud : CanvasLayer
         BuildPowerCard();
         BuildOrderBar();
         BuildRankPanel();
+        BuildMenuButton();   // home-settings 裁决 11：右上角「菜单」，在排名面板左侧
         BuildHandBar();
         BuildLayerButtons();
         BuildActionPanel();
@@ -828,7 +829,7 @@ public sealed partial class Hud : CanvasLayer
         _recruitBar.Visible = false;
         if (session.IsOver && session.Match.Result is { } result && !deferResult)
         {
-            CenterBox(0.5f, 700f, 220f);
+            CenterBox(0.5f, ResultWidthPx, ResultHeightOf(result));   // home-settings 裁决 12：原 700×220，加一行按钮
             BuildResult(result, session.Me);
             _centerPanel.Visible = true;
             return;
@@ -1076,6 +1077,8 @@ public sealed partial class Hud : CanvasLayer
                 $"第 {standing.Rank} 名　{Labels.Player(standing.Player)}　势力 {standing.Input.Power}　信物 {standing.Input.HeldRelics}　独占空格 {standing.Input.ExclusiveCells}",
                 standing.Player == me ? Ui.PanelBorder : Ui.InfoText));
         }
+
+        AddResultButtons(_centerBody);   // home-settings 裁决 12：回到首页 / 再来一局
     }
 
     private static void AddSection(VBoxContainer body, string title, System.Collections.Generic.IEnumerable<string> lines, Color color)

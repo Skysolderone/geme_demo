@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text;
+using Siege.Core.Ai;
+using Siege.Core.Board;
+using Siege.Presentation.MapSelect;
 
 namespace Siege.Presentation.Settings;
 
@@ -21,7 +24,19 @@ public static class SettingsText
     /// <summary>带入带出开关的键。</summary>
     public const string CarryKey = "carry_on";
 
-    /// <summary>写出：固定键序、LF 换行、布尔写 <c>true</c> / <c>false</c>。</summary>
+    /// <summary>上次新局玩法的键（第二期，裁决 10）：<c>classic</c> / <c>simul</c>。</summary>
+    public const string LastModeKey = "last_mode";
+
+    /// <summary>上次新局人数的键：2–4。</summary>
+    public const string LastPlayersKey = "last_players";
+
+    /// <summary>上次新局尺寸的键：<c>large</c> / <c>small</c>。</summary>
+    public const string LastTierKey = "last_tier";
+
+    /// <summary>上次新局难度的键：难度名（与 <c>--difficulty=</c> 同一份解析）。</summary>
+    public const string LastDifficultyKey = "last_difficulty";
+
+    /// <summary>写出：固定键序、LF 换行、布尔写 <c>true</c> / <c>false</c>；上次新局的四项只在记住了时写（没记住就不出现这一行）。</summary>
     public static string Serialize(GameSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -31,6 +46,10 @@ public static class SettingsText
         text.Append(VolumeKey).Append('=').Append(settings.VolumePercent.ToString(CultureInfo.InvariantCulture)).Append('\n');
         text.Append(FullscreenKey).Append('=').Append(Bool(settings.Fullscreen)).Append('\n');
         text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
+        Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
+        Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
+        Line(text, LastTierKey, settings.LastTier is { } tier ? TierCode(tier) : null);
+        Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
         return text.ToString();
     }
 
@@ -65,12 +84,48 @@ public static class SettingsText
                 VolumeKey => settings with { VolumePercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : GameSettings.Default.VolumePercent },
                 FullscreenKey => settings with { Fullscreen = ParseBool(value) ?? GameSettings.Default.Fullscreen },
                 CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
+                LastModeKey => settings with { LastMode = ParseMode(value) },
+                LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
+                LastTierKey => settings with { LastTier = ParseTier(value) },
+                LastDifficultyKey => settings with { LastDifficulty = ParseDifficulty(value) },
                 _ => settings,
             };
         }
 
         return settings;
     }
+
+    private static void Line(StringBuilder text, string key, string? value)
+    {
+        if (value is not null)
+        {
+            text.Append(key).Append('=').Append(value).Append('\n');
+        }
+    }
+
+    /// <summary>
+    /// 难度名：只认四个成员名（不区分大小写），数字串不认——与 Core <c>AiDifficultyNames</c> 同口径。表现层不调用 <c>Siege.Core.Ai</c> 命名空间里的任何方法（UI 层不含规则计算的守门），
+    /// 所以这里按枚举名自己比对，不经那份解析。
+    /// </summary>
+    private static AiDifficulty? ParseDifficulty(string value)
+    {
+        string? name = Array.Find(Enum.GetNames<AiDifficulty>(), n => n.Equals(value, StringComparison.OrdinalIgnoreCase));
+        return name is null ? null : Enum.Parse<AiDifficulty>(name);
+    }
+
+    private static string ModeCode(GameMode mode) => mode == GameMode.Simul ? "simul" : "classic";
+
+    private static GameMode? ParseMode(string value) =>
+        value.Equals("classic", StringComparison.OrdinalIgnoreCase) ? GameMode.Classic
+        : value.Equals("simul", StringComparison.OrdinalIgnoreCase) ? GameMode.Simul
+        : null;
+
+    private static string TierCode(MapTier tier) => tier == MapTier.Large ? "large" : "small";
+
+    private static MapTier? ParseTier(string value) =>
+        value.Equals("large", StringComparison.OrdinalIgnoreCase) ? MapTier.Large
+        : value.Equals("small", StringComparison.OrdinalIgnoreCase) ? MapTier.Small
+        : null;
 
     private static string Bool(bool value) => value ? "true" : "false";
 

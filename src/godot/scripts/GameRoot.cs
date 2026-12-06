@@ -265,12 +265,15 @@ public sealed partial class GameRoot : Node3D
             _mute = args.Flag("mute");
             // --settings：截图时在新局面板之上打开设置页（home-settings，见 GameRoot.Settings）。
             ReadSettingsArgs(args);
+            // --home-check / --shot-menu / --shot-result：对局内菜单与回到首页的自检和截图（home-settings 第二期，见 GameRoot.Menu）。
+            ReadMenuArgs(args);
             // 新玩法（同时决策，simul-a A3）的命令行入口，见 GameRoot.Simul.ReadSimulArgs：--simul / --simul-hold= / --simul-check。
             ReadSimulArgs(args);
             args.EnsureRecognized();
             CheckSimulArgs(mapSelect, mapId, rounds);
 
             CheckRevealArgs(mapSelect);
+            CheckMenuArgs(mapSelect, rounds);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
             {
                 throw new System.FormatException("--shot-recruit-collapsed 须与 --auto-demo 和 --screenshot= 同用。");
@@ -387,6 +390,7 @@ public sealed partial class GameRoot : Node3D
             }
 
             _difficulty = difficulty ?? AiDifficulty.Standard;
+            _difficultyArg = difficulty;   // home-settings 裁决 10：命令行给了难度才压过记住的难度（给 Standard 也算给了）
 
             _pause = _autoDemo ? 0d : AiPauseSeconds;
             _matchSeed = seed;
@@ -417,9 +421,15 @@ public sealed partial class GameRoot : Node3D
             }
 
             // 新局界面（board-link-mode D8）：未给 --map= 且非无人值守才进入；无人值守未给 --map= 时取缺省图 link:1:4、跳过新局界面（既有自检命令不变）。
-            if (mapSelect || (mapId is null && !Unattended && !RevealPreviewing))
+            // 回到首页 / 再来一局（home-settings 裁决 12）：重载前记下的去处优先——无视 --map= 进首页并按它预选（玩法由预选带着，不看 --simul）。
+            if (_homeArrived is not null)
             {
-                _session = BeginMapSelect(mapId);
+                _simulMode = false;
+                _session = BeginMapSelect(null, _homeArrived);
+            }
+            else if (mapSelect || (mapId is null && !Unattended && !RevealPreviewing))
+            {
+                _session = BeginMapSelect(mapId, null);
             }
             else
             {
@@ -486,10 +496,16 @@ public sealed partial class GameRoot : Node3D
         ConnectCarry();
         ConnectSimul();
         ConnectSettings();
+        ConnectMenu();
         ShowCarryPreview();
         if (_settingsShot)
         {
             OpenSettings();   // --settings：截图前在新局面板之上打开设置页（与按钮同一入口）
+        }
+
+        if (_homeArrived is { DirectStart: true })
+        {
+            StartMatch();   // 小图再来一局（裁决 12）：同选择、新种子直接开局（与点「开始」同一入口；带入带出开启时照常先进带入面板）
         }
 
         GD.Print(Selecting
@@ -1063,6 +1079,7 @@ public sealed partial class GameRoot : Node3D
 
         _dirty = false;
         RefreshViews();
+        ShowMenuShots();   // --shot-menu / --shot-result（home-settings 第二期）：对局面板刷新之后再叠菜单 / 示例结果框
 
         // life-shape 3.4 取景自证：打印本帧视图模型里的禁入格与已活棋串数量（都取自 Presentation，不在引擎侧判活形）。
         DefaultBoardView shotBoard = CurrentWorld.Board();
@@ -1455,6 +1472,12 @@ public sealed partial class GameRoot : Node3D
         if (_session.IsMyTurn && (_follow.HasReturnPose || _follow.Suppressed))
         {
             _follow.OwnTurnStarted(_board.Rig.Pose);
+        }
+
+        // --home-check（home-settings 第二期）：跑满 2 个回合后经对局内菜单回到首页（重载场景），不走下面的停止点。
+        if (_homeCheck && _autoDemo && StepHomeCheckLeave())
+        {
+            return;
         }
 
         // 自动演示的停止点（--rounds）：表现层自己的无人值守收尾，不改对局状态、不产生名次。
@@ -2202,6 +2225,9 @@ public sealed partial class GameRoot : Node3D
         OnCarryNotification(what);
     }
 
+    /// <summary>对局内菜单或设置页此刻盖在画面上：对局键与滚轮不穿透（覆盖面板自身的按钮照常可点）。</summary>
+    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen);
+
     /// <inheritdoc/>
     public override void _Input(InputEvent @event)
     {
@@ -2232,6 +2258,12 @@ public sealed partial class GameRoot : Node3D
 
         // 选图阶段不认领相机键（map-generator D8）：相机本来就锁在预览位姿，而 W A S D / 空格 / 方向键 / 退格要能落到种子输入框。
         if (@event is not InputEventKey || _session is null || Selecting || Supplying)
+        {
+            return;
+        }
+
+        // 菜单或设置页开着（home-settings 实机点验 5）：对局键一律不穿透到下面的对局，事件只留给覆盖面板自己的控件。
+        if (OverlayOpen)
         {
             return;
         }
@@ -2284,7 +2316,7 @@ public sealed partial class GameRoot : Node3D
         }
 
         // 选图阶段不接受落子、插旗、缩放与信息层按键：点棋盘无效果（map-selection「预览阶段 MUST NOT 接受落子与插旗」）。补给阶段同样（对局尚未建立）。
-        if (Selecting || Supplying)
+        if (Selecting || Supplying || OverlayOpen)
         {
             return;
         }

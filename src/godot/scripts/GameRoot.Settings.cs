@@ -35,6 +35,9 @@ public sealed partial class GameRoot
     /// <summary>首页档案条的当前文案（进入首页、从带入面板返回、切带入带出开关时才重算，不随悬停刷新读文件）。</summary>
     private string _homeProfileLine = string.Empty;
 
+    /// <summary>命令行 <c>--difficulty=</c> 的原值（没给为 <c>null</c>）：给了才压过记住的难度（home-settings 裁决 10）。</summary>
+    private Siege.Core.Ai.AiDifficulty? _difficultyArg;
+
     private GameSettings _settingsCheckEntry = GameSettings.Default;
     private (bool Exists, long Ticks) _settingsFileEntry;
 
@@ -145,6 +148,21 @@ public sealed partial class GameRoot
         }
 
         _dirty = true;
+    }
+
+    /// <summary>
+    /// 点「开始」时记住这次新局选择（home-settings 裁决 10）：只在有设置文件时（有人值守）写入并保存；无人值守 / 截图 / 自检没有设置存取，不读不写、内存里的设置也不动。
+    /// </summary>
+    private void RememberChoice(MapSelectModel confirmed)
+    {
+        if (_settingsStore is null)
+        {
+            return;
+        }
+
+        NewGameChoice choice = NewGameChoice.Of(confirmed);
+        ChangeSettings(_settings.Remember(choice));
+        GD.Print($"[settings] 记住新局选择：{choice.Mode} · {choice.Players} 人 · {choice.Tier} · {choice.Difficulty}");
     }
 
     private void OpenSettings()

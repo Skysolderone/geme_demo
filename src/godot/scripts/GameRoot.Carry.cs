@@ -424,19 +424,39 @@ public sealed partial class GameRoot
             return;
         }
 
+        ConfirmLeave("确认退出", () => GetTree().Quit());
+    }
+
+    /// <summary>
+    /// 离开对局的守卫（home-settings 裁决 11 / 12：关窗、对局内菜单「回到首页」「退出游戏」、结果框按钮共用）：有带入且尚未结算时先弹二次确认（文案同关窗），
+    /// 点 <paramref name="yes"/> 才执行 <paramref name="then"/>；否则直接执行。确认离开即按中途退出处理——在途记录留在档案里，下次带入面板按中途退出结算。
+    /// </summary>
+    private void ConfirmLeave(string yes, System.Action then)
+    {
+        if (LeaveWarning() is { } warning)
+        {
+            // 菜单 / 设置页是整屏接住鼠标的覆盖层：先撤掉，确认框才点得到（关窗时它们可能正开着）。
+            _hud.HideMenu();
+            _hud.HideSettings();
+            _hud.ShowConfirm(warning, yes, then);
+        }
+        else
+        {
+            then();
+        }
+    }
+
+    /// <summary>离开前要不要提示：新玩法（simul-c C3）从 Begin 到写回之前一律提示；经典是本机有带入、未结算、对局未结束时提示。返回提示正文，不需要提示为 <c>null</c>。</summary>
+    private string? LeaveWarning()
+    {
         if (_simul is { CarryStore: not null })
         {
-            OnSimulCloseRequest();   // 新玩法（simul-c C3）：从 Begin 到写回之前一律提示；经典判断不动
-            return;
+            return SimulLeaveWarning();
         }
 
-        if (_session.CarryStore is null || _session.CarrySettled is not null || _session.MyCarry.Count == 0 || _session.IsOver)
-        {
-            GetTree().Quit();
-            return;
-        }
-
-        _hud.ShowConfirm("退出将丢失带入的非保险信物；弃赛可带回保险件并带出一半补给点。确认退出？", "确认退出", () => GetTree().Quit());
+        return _session.CarryStore is null || _session.CarrySettled is not null || _session.MyCarry.Count == 0 || _session.IsOver
+            ? null
+            : "退出将丢失带入的非保险信物；弃赛可带回保险件并带出一半补给点。确认退出？";
     }
 
     /// <summary>

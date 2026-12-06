@@ -79,7 +79,9 @@ public class 选图界面难度选择Tests
         Assert.Matches(new Regex(@"if \(difficulty is not null && Unattended\)\s*\{\s*throw new System\.FormatException\("), root);
         Assert.Contains("_difficulty = difficulty ?? AiDifficulty.Standard;", root, StringComparison.Ordinal);
         string stage = File.ReadAllText(Path.Combine(Scripts, "GameRoot.MapSelect.cs"));
-        Assert.Contains("new MapSelectModel(NewMapSeed(), _difficulty)", stage, StringComparison.Ordinal);
+        // home-settings 裁决 10：首页初值改由 NewGameChoice.Initial 定（命令行 --difficulty= 原值 > 记住的 > 标准）；无人值守不读设置文件（_settings 恒为缺省），初值仍为标准。
+        Assert.Contains("NewGameChoice.Initial(_settings, _difficultyArg, ", stage, StringComparison.Ordinal);
+        Assert.Contains("_difficultyArg = difficulty;", root, StringComparison.Ordinal);
         Assert.Contains("_difficulty = _select.Difficulty;", stage, StringComparison.Ordinal);
     }
 }

@@ -50,14 +50,37 @@ public sealed class MapSelectModel
     /// <summary>以调用方注入的初始地图种子建模（"已取好一个地图种子"），人数为 <see cref="DefaultPlayers"/>。</summary>
     /// <param name="difficulty">难度的预选（expert-lookahead D10：图形版 <c>--difficulty=</c>），缺省标准。</param>
     public MapSelectModel(ulong initialMapSeed, AiDifficulty difficulty = AiDifficulty.Standard)
+        : this(initialMapSeed, NewGameChoice.Default with { Difficulty = Defined(difficulty) })
     {
-        _difficulty = Defined(difficulty);
+    }
+
+    /// <summary>
+    /// 以注入的地图种子与一份初始选择建模（home-settings 裁决 10 / 12：记住的上次选择、回到首页 / 再来一局的预选）：人数、尺寸、玩法、难度都取 <paramref name="initial"/>，
+    /// 已接受（回退也退到它）。新玩法照常锁小图（K4），<see cref="NewGameChoice.Tier"/> 记作切回经典时恢复的尺寸。人数不在 2–4、枚举未定义即抛 <see cref="ArgumentOutOfRangeException"/>。
+    /// </summary>
+    public MapSelectModel(ulong initialMapSeed, NewGameChoice initial)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+        if (!PlayerOptions.Contains(initial.Players))
+        {
+            throw new ArgumentOutOfRangeException(nameof(initial), initial.Players, $"人数须为 {LinkMapId.MinPlayers}–{LinkMapId.MaxPlayers}。");
+        }
+
+        if (!Enum.IsDefined(initial.Mode) || !Enum.IsDefined(initial.Tier))
+        {
+            throw new ArgumentOutOfRangeException(nameof(initial), initial, "玩法或尺寸未定义。");
+        }
+
+        _difficulty = Defined(initial.Difficulty);
         _current = initialMapSeed;
         _accepted = initialMapSeed;
-        _players = DefaultPlayers;
-        _acceptedPlayers = DefaultPlayers;
-        _tier = DefaultTier;
-        _acceptedTier = DefaultTier;
+        _players = initial.Players;
+        _acceptedPlayers = initial.Players;
+        _tier = initial.PlayTier;
+        _acceptedTier = initial.PlayTier;
+        _mode = initial.Mode;
+        _acceptedMode = initial.Mode;
+        _tierBeforeSimul = initial.Tier;
         SeedText = Invariant(initialMapSeed);
     }
 
@@ -98,6 +121,9 @@ public sealed class MapSelectModel
 
     /// <summary>尺寸是否被玩法锁定（新玩法只开小图，K4）：锁定时尺寸选项不可切。</summary>
     public bool TierLocked => _mode == GameMode.Simul;
+
+    /// <summary>经典玩法那一侧的尺寸（home-settings 裁决 10）：经典即 <see cref="Tier"/>；新玩法下是切到新玩法之前的尺寸（切回经典时恢复它）。</summary>
+    public MapTier ClassicTier => TierLocked ? _tierBeforeSimul : _tier;
 
     /// <summary>
     /// 选择玩法（simul-a G5 / K4）：切到新玩法时记下当前尺寸并锁定为小图；切回经典时恢复切换前的尺寸。返回"标识是否变了"（尺寸变了即变）——
