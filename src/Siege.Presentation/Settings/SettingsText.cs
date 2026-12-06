@@ -1,0 +1,136 @@
+using System.Globalization;
+using System.Text;
+using Siege.Core.Ai;
+using Siege.Core.Board;
+using Siege.Presentation.MapSelect;
+
+namespace Siege.Presentation.Settings;
+
+/// <summary>
+/// 设置文件的文本格式（home-settings 裁决 9：<c>user://settings.cfg</c>，与档案分开）：每行 <c>键=值</c>，<c>#</c> / <c>;</c> 开头为注释。
+/// 读取一律容错——文件缺失或为空即缺省值；未知键忽略；值坏了（拼错、不是数字）该项回缺省；音量越界夹紧到 0–100；同一键出现多次以最后一次为准。
+/// </summary>
+public static class SettingsText
+{
+    /// <summary>音效开关的键。</summary>
+    public const string SoundKey = "sound_on";
+
+    /// <summary>音量的键。</summary>
+    public const string VolumeKey = "volume_percent";
+
+    /// <summary>全屏的键。</summary>
+    public const string FullscreenKey = "fullscreen";
+
+    /// <summary>带入带出开关的键。</summary>
+    public const string CarryKey = "carry_on";
+
+    /// <summary>上次新局玩法的键（第二期，裁决 10）：<c>classic</c> / <c>simul</c>。</summary>
+    public const string LastModeKey = "last_mode";
+
+    /// <summary>上次新局人数的键：2–4。</summary>
+    public const string LastPlayersKey = "last_players";
+
+    /// <summary>上次新局尺寸的键：<c>large</c> / <c>small</c>。</summary>
+    public const string LastTierKey = "last_tier";
+
+    /// <summary>上次新局难度的键：难度名（与 <c>--difficulty=</c> 同一份解析）。</summary>
+    public const string LastDifficultyKey = "last_difficulty";
+
+    /// <summary>写出：固定键序、LF 换行、布尔写 <c>true</c> / <c>false</c>；上次新局的四项只在记住了时写（没记住就不出现这一行）。</summary>
+    public static string Serialize(GameSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var text = new StringBuilder();
+        text.Append("# 围杀 Siege 设置（游戏内设置页写出；删掉本文件即恢复缺省）\n");
+        text.Append(SoundKey).Append('=').Append(Bool(settings.SoundOn)).Append('\n');
+        text.Append(VolumeKey).Append('=').Append(settings.VolumePercent.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        text.Append(FullscreenKey).Append('=').Append(Bool(settings.Fullscreen)).Append('\n');
+        text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
+        Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
+        Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
+        Line(text, LastTierKey, settings.LastTier is { } tier ? TierCode(tier) : null);
+        Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
+        return text.ToString();
+    }
+
+    /// <summary>容错读取：<paramref name="text"/> 为 <c>null</c>（文件不存在）或空即 <see cref="GameSettings.Default"/>。</summary>
+    public static GameSettings Parse(string? text)
+    {
+        GameSettings settings = GameSettings.Default;
+        if (string.IsNullOrEmpty(text))
+        {
+            return settings;
+        }
+
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';')
+            {
+                continue;
+            }
+
+            int eq = line.IndexOf('=', StringComparison.Ordinal);
+            if (eq <= 0)
+            {
+                continue;
+            }
+
+            string key = line[..eq].Trim();
+            string value = line[(eq + 1)..].Trim();
+            settings = key switch
+            {
+                SoundKey => settings with { SoundOn = ParseBool(value) ?? GameSettings.Default.SoundOn },
+                VolumeKey => settings with { VolumePercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : GameSettings.Default.VolumePercent },
+                FullscreenKey => settings with { Fullscreen = ParseBool(value) ?? GameSettings.Default.Fullscreen },
+                CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
+                LastModeKey => settings with { LastMode = ParseMode(value) },
+                LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
+                LastTierKey => settings with { LastTier = ParseTier(value) },
+                LastDifficultyKey => settings with { LastDifficulty = ParseDifficulty(value) },
+                _ => settings,
+            };
+        }
+
+        return settings;
+    }
+
+    private static void Line(StringBuilder text, string key, string? value)
+    {
+        if (value is not null)
+        {
+            text.Append(key).Append('=').Append(value).Append('\n');
+        }
+    }
+
+    /// <summary>
+    /// 难度名：只认四个成员名（不区分大小写），数字串不认——与 Core <c>AiDifficultyNames</c> 同口径。表现层不调用 <c>Siege.Core.Ai</c> 命名空间里的任何方法（UI 层不含规则计算的守门），
+    /// 所以这里按枚举名自己比对，不经那份解析。
+    /// </summary>
+    private static AiDifficulty? ParseDifficulty(string value)
+    {
+        string? name = Array.Find(Enum.GetNames<AiDifficulty>(), n => n.Equals(value, StringComparison.OrdinalIgnoreCase));
+        return name is null ? null : Enum.Parse<AiDifficulty>(name);
+    }
+
+    private static string ModeCode(GameMode mode) => mode == GameMode.Simul ? "simul" : "classic";
+
+    private static GameMode? ParseMode(string value) =>
+        value.Equals("classic", StringComparison.OrdinalIgnoreCase) ? GameMode.Classic
+        : value.Equals("simul", StringComparison.OrdinalIgnoreCase) ? GameMode.Simul
+        : null;
+
+    private static string TierCode(MapTier tier) => tier == MapTier.Large ? "large" : "small";
+
+    private static MapTier? ParseTier(string value) =>
+        value.Equals("large", StringComparison.OrdinalIgnoreCase) ? MapTier.Large
+        : value.Equals("small", StringComparison.OrdinalIgnoreCase) ? MapTier.Small
+        : null;
+
+    private static string Bool(bool value) => value ? "true" : "false";
+
+    private static bool? ParseBool(string value) =>
+        value.Equals("true", StringComparison.OrdinalIgnoreCase) ? true
+        : value.Equals("false", StringComparison.OrdinalIgnoreCase) ? false
+        : null;
+}

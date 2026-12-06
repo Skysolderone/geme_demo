@@ -56,7 +56,7 @@ public sealed partial class Hud
             return 150f + (SimulEndgameRowPx * rows) + (step.RefusalText is null ? 0f : 26f) + (step.PoolText is null ? 0f : 26f);
         }
 
-        return summary is null ? 0f : 110f + (30f * (summary.Rows.Length + 2));
+        return summary is null ? 0f : 110f + 52f + (30f * (summary.Rows.Length + 2));   // 52：结果框按钮行（home-settings 裁决 12）
     }
 
     /// <summary>本机这一步：标题 → 说明 / 奖池 → 候选行 → 计数与拒绝原因 → 确认（+ 沿用安全槽）。</summary>
@@ -143,6 +143,8 @@ public sealed partial class Hud
             close.Pressed += () => SimulEndgameSummaryToggled?.Invoke();
             _centerBody.AddChild(close);
         }
+
+        AddResultButtons(_centerBody);   // home-settings 裁决 12：清算总结之后「回到首页」「再来一局」
     }
 
     /// <summary>截图预览：只画清算段，顶上一行说明。</summary>

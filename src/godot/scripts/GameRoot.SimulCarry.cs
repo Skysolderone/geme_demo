@@ -314,18 +314,17 @@ public sealed partial class GameRoot
         _ => "挑选",
     };
 
-    /// <summary>关窗（已 Begin、未写回）：按阶段给三种提示，确认后直接退出；在途记录留到下次带入面板按中途退出结算。</summary>
-    private void OnSimulCloseRequest()
+    /// <summary>离开对局（已 Begin、未写回）的提示：按阶段给三种文案；已写回为 <c>null</c>（不提示）。确认后在途记录留到下次带入面板按中途退出结算（见 <c>ConfirmLeave</c>）。</summary>
+    private string? SimulLeaveWarning()
     {
         SimulSession s = _simul!;
         if (s.EndgameDone)
         {
-            GetTree().Quit();
-            return;
+            return null;
         }
 
         RelicKind[] insured = [.. s.MyCarry.Items.Where(i => i.Insured).Select(i => i.Kind)];
-        _hud.ShowConfirm(SimulTexts.QuitWarning(SimulEndgamePanel.QuitStage(s.IsOver, s.IsActive), insured), "确认退出", () => GetTree().Quit());
+        return SimulTexts.QuitWarning(SimulEndgamePanel.QuitStage(s.IsOver, s.IsActive), insured);
     }
 
     /// <summary>

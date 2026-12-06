@@ -11,12 +11,13 @@ using Siege.Presentation.Visibility;
 namespace Siege.Godot;
 
 /// <summary>
-/// HUD 的新局面板（board-link-mode D8 / 实现裁决 D7，规格 map-selection「开局选图界面」）：当前地图种子与完整标识 <c>link:&lt;种子&gt;:&lt;人数&gt;</c>、种子输入框、"换一张"、
-/// 人数（map-expand-25 D1：2 / 3 / 4，缺省 4）、AI 难度（expert-lookahead D10）、"开始"。旧地图清单、平台数 / 棋盘数调节已删除——整个游戏只剩链接模式一种地图。
+/// HUD 的新局面板 = 首页（board-link-mode D8 / 实现裁决 D7，规格 map-selection「开局选图界面」「首页布局」）：
+/// 顶栏（标题 + 设置）→ 随玩法变的一行说明 → 滚动区（玩法卡片 → 对局：人数、AI 难度 → 地图：尺寸、种子、标识、一行摘要 → 只读档案条）→ 底部固定「开始」（home-settings 裁决 1–5）。
 /// </summary>
 /// <remarks>
-/// 本类<b>不持有任何新局状态、不自带地图清单</b>：每一项文案与可用性都取自 <see cref="MapSelectModel"/>，操作只经事件转发给主场景。
+/// 本类<b>不持有任何新局状态、不自带地图清单</b>：每一项文案与可用性都取自 <see cref="MapSelectModel"/> / <see cref="HomePanelText"/>，操作只经事件转发给主场景。
 /// 控件只搭一次、刷新时改属性（整块重搭会让输入框丢焦点与光标）。新局期间对局面板整体隐藏。
+/// 面板上下都锚定（上 14、下 −14），高度随视口；内容放不下时只有中间的滚动区滚动，「开始」始终可见。
 /// </remarks>
 public sealed partial class Hud
 {
@@ -24,6 +25,7 @@ public sealed partial class Hud
     private readonly List<Button> _playerButtons = [];
     private readonly List<Button> _tierButtons = [];
     private readonly List<Button> _modeButtons = [];
+    private readonly List<(Label Name, Label Line)> _modeCardLabels = [];
     private Label _mapIntroText = null!;
     private Control? _selectRoot;
     private PanelContainer? _selectPanel;
@@ -39,6 +41,8 @@ public sealed partial class Hud
     private Label _mapIdText = null!;
     private Label _mapInfoText = null!;
     private Label _mapNotice = null!;
+    private Label _mapTierNote = null!;
+    private Label _homeProfileText = null!;
 
     /// <summary>在种子输入框里回车，或点"采用"：带上输入框原文。</summary>
     public event Action<string>? MapSeedSubmitted;
@@ -60,6 +64,9 @@ public sealed partial class Hud
     /// <summary>点"开始"。</summary>
     public event Action? MapStartPressed;
 
+    /// <summary>点首页顶栏的"设置"（home-settings 裁决 7）。</summary>
+    public event Action? SettingsPressed;
+
     /// <summary>指针悬停到大图缩略的某格（relic-sites 裁决 2）；离开缩略为 <c>null</c>。格由叠层经 <see cref="BoardGeometry.MinimapCellAt"/> 换算。</summary>
     public event Action<Coord?>? MapThumbnailHovered;
 
@@ -71,6 +78,12 @@ public sealed partial class Hud
 
     /// <summary>"开始"按钮此刻的文案（自检探针：选中格后为"插旗并开始"）。</summary>
     public string MapStartText => _selectRoot is null ? string.Empty : _mapStart.Text;
+
+    /// <summary>"开始"按钮在屏幕上的矩形（自检探针，home-settings R1：1600×900 下完整可见）。</summary>
+    public Rect2 MapStartRect => _selectRoot is null ? default : _mapStart.GetGlobalRect();
+
+    /// <summary>首页档案条此刻的文案（自检探针，home-settings 裁决 5）。</summary>
+    public string HomeProfileText => _selectRoot is null ? string.Empty : _homeProfileText.Text;
 
     /// <summary>某格格心在缩略叠层上的像素（自检用：反算已知合规格的像素，再经 <see cref="ClickThumbnail"/> 按点击路径送回）。</summary>
     public Vector2 ThumbnailPixelOf(Coord cell) => _mapThumbnailOverlay?.PixelOfCell(cell) ?? default;
@@ -87,15 +100,16 @@ public sealed partial class Hud
     /// <summary>新局面板的大图整块大陆缩略此刻是否显示（自检探针，large-default 裁决 4：只在选大图时显示；面板撤掉后为 false）。</summary>
     public bool MapThumbnailVisible => _mapThumbnailFrame is { Visible: true };
 
-    /// <summary>新局面板在屏幕上的矩形（截图自检打印用：核对面板靠左、没有盖到地图主体）。</summary>
+    /// <summary>新局面板在屏幕上的矩形（截图自检打印用：核对面板靠左、没有盖到地图主体、底边不出视口）。</summary>
     public Rect2 MapSelectRect => _selectPanel?.GetGlobalRect() ?? default;
 
     /// <summary>
-    /// 显示 / 刷新新局面板，并隐藏对局面板。<paramref name="mapInfo"/> 是当前预览地图的一行说明（尺寸、出生棋盘数等，由主场景读棋盘视图模型给出）。
-    /// <paramref name="thumbnail"/> 是大图整块大陆的像素缩略（large-default 裁决 4，由主场景经 <see cref="Minimap.BuildTerrain"/> 给出，放大居中盖在局部 3D 预览之上）；小图传 null，缩略隐藏、画面与改前相同。
-    /// <paramref name="thumbnailBoard"/> 是缩略对应的棋盘视图模型（尺寸与信物遗址清单，relic-sites 裁决 10），<paramref name="pick"/> 是面板插旗的状态（裁决 1–4：悬停 / 选中格、"开始"的可用性与文案）。
+    /// 显示 / 刷新新局面板，并隐藏对局面板。<paramref name="mapLine"/> / <paramref name="mapDetail"/> 是当前预览地图的一行摘要与悬停全文，
+    /// <paramref name="profileStrip"/> 是档案条（都由主场景经 <see cref="HomePanelText"/> 给出）。
+    /// <paramref name="thumbnail"/> 是大图整块大陆的像素缩略（large-default 裁决 4，由主场景经 <see cref="Minimap.BuildTerrain"/> 给出，放大居中盖在局部 3D 预览之上）；小图传 null，缩略隐藏。
+    /// <paramref name="thumbnailBoard"/> 是缩略对应的视图模型（尺寸与信物遗址清单，relic-sites 裁决 10），<paramref name="pick"/> 是面板插旗的状态（裁决 1–4：悬停 / 选中格、"开始"的可用性与文案）。
     /// </summary>
-    public void ShowMapSelect(MapSelectModel model, string mapInfo, Texture2D? thumbnail, DefaultBoardView? thumbnailBoard, FlagPickModel pick)
+    public void ShowMapSelect(MapSelectModel model, string mapLine, string mapDetail, string profileStrip, Texture2D? thumbnail, DefaultBoardView? thumbnailBoard, FlagPickModel pick)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(pick);
@@ -133,10 +147,12 @@ public sealed partial class Hud
             _mapSeedInput.CaretColumn = model.SeedText.Length;
         }
 
-        _mapIdText.Text = model.CurrentId;
-        _mapInfoText.Text = mapInfo;
+        _mapIdText.Text = HomePanelText.IdLine(model.CurrentId);
+        _mapInfoText.Text = mapLine;
+        _mapInfoText.TooltipText = mapDetail;
         _mapNotice.Text = model.Notice;
         _mapNotice.Visible = model.Notice.Length > 0;
+        _homeProfileText.Text = profileStrip;
 
         for (int i = 0; i < _playerButtons.Count; i++)
         {
@@ -146,6 +162,7 @@ public sealed partial class Hud
             button.Text = (active ? "● " : "○ ") + $"{players} 人";
             Ui.Selected(button, active);
         }
+
         for (int i = 0; i < _tierButtons.Count; i++)
         {
             MapTier tier = MapSelectModel.TierOptions[i];
@@ -153,20 +170,25 @@ public sealed partial class Hud
             Button button = _tierButtons[i];
             button.Text = (active ? "● " : "○ ") + Labels.TierName(tier);
             Ui.Selected(button, active);
-            button.Disabled = model.TierLocked && tier != MapTier.Small;   // 新玩法只开小图（K4）
+            button.Disabled = model.TierLocked && tier != MapTier.Small;   // 新玩法只开小图（K4）：「大」置灰并在下方注明
         }
 
+        _mapTierNote.Visible = model.TierLocked;
+
+        // 玩法卡片（home-settings 裁决 3）：名称 + 一行说明，选中的卡片换"选中"变体，卡片内两行字随之换色。
         for (int i = 0; i < _modeButtons.Count; i++)
         {
             GameMode mode = MapSelectModel.ModeOptions[i];
             bool active = mode == model.Mode;
-            Button button = _modeButtons[i];
-            button.Text = (active ? "● " : "○ ") + Labels.GameModeName(mode);
-            Ui.Selected(button, active);
+            Ui.Selected(_modeButtons[i], active);
+            (Label name, Label line) = _modeCardLabels[i];
+            name.Text = (active ? "● " : "○ ") + Labels.GameModeName(mode);
+            name.AddThemeColorOverride("font_color", Ui.ButtonTextColor(ButtonKind.Default, active));
+            line.AddThemeColorOverride("font_color", Ui.ButtonTextColor(ButtonKind.Default, active) with { A = UiTheme.MutedTextAlphaPermille / 1000f });
         }
 
-        // 说明随尺寸切换：大图是全图自由插旗（缺省，large-default 裁决 1 / 3），小图（旧模式）是座位盲选；两句都经 Labels 取 Core 常量。
-        _mapIntroText.Text = model.Mode == GameMode.Simul ? Labels.SimulIntro : model.Tier == MapTier.Large ? Labels.LargeMapIntro : Labels.SmallMapIntro;
+        // 顶部一行随玩法变（裁决 4），经典再按尺寸说怎么开局；长说明只在悬停地图摘要时看全文。
+        _mapIntroText.Text = HomePanelText.Intro(model.Mode, model.Tier);
 
         for (int i = 0; i < _difficultyButtons.Count; i++)
         {
@@ -195,6 +217,7 @@ public sealed partial class Hud
             _playerButtons.Clear();
             _tierButtons.Clear();
             _modeButtons.Clear();
+            _modeCardLabels.Clear();
         }
 
         _root.Visible = true;
@@ -205,6 +228,10 @@ public sealed partial class Hud
         _selectRoot = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, Theme = Ui.BuildTheme() };
         _selectRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_selectRoot);
+        if (_settingsRoot is not null)
+        {
+            MoveChild(_settingsRoot, GetChildCount() - 1);   // 设置页先于首页搭好时（--settings、从带入面板返回）仍盖在首页之上
+        }
 
         // 大图整块大陆的缩略（large-default 裁决 4）：占面板右侧整片画幅（底部留一行给悬停读数），按位图宽高比取最大的居中矩形，底色与小地图同一份、像素图最近邻放大（每格一个像素，不糊）。
         // 只搭一次、刷新时换纹理与显隐（自检每帧比对游离节点数，不能重建）。鼠标与像素 ↔ 格换算只在叠层 MapThumbnail（relic-sites 裁决 1，经 BoardGeometry 那一份映射）。面板在它之后加入，盖在上层。
@@ -256,53 +283,67 @@ public sealed partial class Hud
         _mapHoverText.Visible = false;
         _selectRoot.AddChild(_mapHoverText);
 
-        // 面板靠左：背景是当前地图各块出生平台的占位，地图主体在画面中央，不去挡它。
+        // 面板靠左、上下锚定（home-settings R1：1600×900 下底边 = 886，「开始」不出视口）：背景是当前地图，地图主体在画面中央，不去挡它。
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(12, 6);
-        Ui.Anchor(panel, 0f, 0f, 14f, 14f, 374f, 14f);
-        panel.GrowVertical = Control.GrowDirection.End;
+        panel.AnchorLeft = 0f;
+        panel.AnchorRight = 0f;
+        panel.AnchorTop = 0f;
+        panel.AnchorBottom = 1f;
+        panel.OffsetLeft = 14f;
+        panel.OffsetRight = 374f;
+        panel.OffsetTop = 14f;
+        panel.OffsetBottom = -14f;
         _selectRoot.AddChild(panel);
         _selectPanel = panel;
 
-        body.AddChild(Ui.Text("开始新局", Ui.PanelBorder, UiTheme.BodyFontPx + 4));
+        // 顶栏：标题 + 设置（裁决 2 / 7）。
+        var top = new HBoxContainer();
+        Label title = Ui.Text(HomePanelText.Title, Ui.PanelBorder, UiTheme.BodyFontPx + 4);
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        top.AddChild(title);
+        Button settings = Ui.Action("设置", 72);
+        settings.Pressed += () => SettingsPressed?.Invoke();
+        top.AddChild(settings);
+        body.AddChild(top);
         _mapIntroText = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
         body.AddChild(_mapIntroText);
-
         body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("地图种子"));
-        var seedRow = new HBoxContainer();
-        _mapSeedInput = new LineEdit
+
+        // 中间滚动区：放不下时只有这里滚动（横向不滚，换行文字按面板宽度折行）。
+        var scroll = new ScrollContainer
         {
-            MaxLength = 24,
-            PlaceholderText = "非负整数",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0f, UiTheme.ButtonHeightPx),
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        _mapSeedInput.AddThemeFontSizeOverride("font_size", UiTheme.BodyFontPx);
-        Ui.Field(_mapSeedInput);
-        _mapSeedInput.TextSubmitted += text => MapSeedSubmitted?.Invoke(text);
-        seedRow.AddChild(_mapSeedInput);
-        _mapSeedApply = Ui.Action("采用", 56);
-        _mapSeedApply.Pressed += () => MapSeedSubmitted?.Invoke(_mapSeedInput.Text);
-        seedRow.AddChild(_mapSeedApply);
-        _mapReroll = Ui.Action("换一张", 96);
-        _mapReroll.Pressed += () => MapRerollPressed?.Invoke();
-        seedRow.AddChild(_mapReroll);
-        body.AddChild(seedRow);
-        body.AddChild(Ui.Text("输入种子后回车（或点「采用」）；「换一张」随机取一个新种子。", Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
+        body.AddChild(scroll);
+        var content = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        content.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(content);
 
-        body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("完整地图标识"));
-        _mapIdText = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx + 2, wrap: true);
-        body.AddChild(_mapIdText);
-        _mapInfoText = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 1, wrap: true);
-        body.AddChild(_mapInfoText);
-        body.AddChild(Ui.Text("命令行加 --map=<标识> 可直接重开这张图（标识含人数）。", Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-        _mapNotice = Ui.Text(string.Empty, Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true);
-        body.AddChild(_mapNotice);
+        // 玩法（simul-a G5 / home-settings 裁决 3）：两张卡片，各带一行说明；选新玩法锁定小图（K4），「大」随之置灰。
+        content.AddChild(Ui.Heading("玩法"));
+        foreach (GameMode mode in MapSelectModel.ModeOptions)
+        {
+            Button card = Ui.Action(string.Empty);
+            card.CustomMinimumSize = new Vector2(0f, UiTheme.ButtonHeightPx + 20f);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var lines = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            lines.AddThemeConstantOverride("separation", 0);
+            Label name = Ui.Text(Labels.GameModeName(mode), size: UiTheme.BodyFontPx);
+            Label line = Ui.Text(HomePanelText.ModeLine(mode), size: UiTheme.BodyFontPx - 3);
+            lines.AddChild(name);
+            lines.AddChild(line);
+            Ui.FillButton(card, lines);
+            card.Pressed += () => MapModePicked?.Invoke(mode);
+            _modeButtons.Add(card);
+            _modeCardLabels.Add((name, line));
+            content.AddChild(card);
+        }
 
-        // 人数（map-expand-25 D1）：2 / 3 / 4，缺省 4；浮空岛按人数生成，人数是地图标识的一部分，改人数即换一张图。
-        body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("人数"));
+        // 对局：人数（map-expand-25 D1：2 / 3 / 4，缺省 4）与 AI 难度（expert-lookahead D10：四档，缺省标准）。
+        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.Heading("对局 · 人数与 AI 难度"));
         var playersRow = new HBoxContainer();
         foreach (int players in MapSelectModel.PlayerOptions)
         {
@@ -312,39 +353,7 @@ public sealed partial class Hud
             playersRow.AddChild(option);
         }
 
-        body.AddChild(playersRow);
-        body.AddChild(Ui.Text("你和 AI 一共几名玩家；岛的大小与平台块数随人数变。", Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-        // 玩法（simul-a G5）：经典 / 新玩法（同时部署）；选新玩法锁定小图（K4），尺寸按钮随之禁用。
-        body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("玩法"));
-        var modeRow = new HBoxContainer();
-        foreach (GameMode mode in MapSelectModel.ModeOptions)
-        {
-            Button option = Ui.Action(Labels.GameModeName(mode), 160);
-            option.Pressed += () => MapModePicked?.Invoke(mode);
-            _modeButtons.Add(option);
-            modeRow.AddChild(option);
-        }
-
-        body.AddChild(modeRow);
-        // 尺寸（big-map 裁决 11 / large-default 裁决 1–2）：大 = 150×150 大陆、全图自由插旗（标识带 :l），小 = 浮空岛旧模式（三段标识）；缺省大，按钮顺序跟随 TierOptions（大在前）。
-        body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("尺寸"));
-        var tierRow = new HBoxContainer();
-        foreach (MapTier tier in MapSelectModel.TierOptions)
-        {
-            Button option = Ui.Action(Labels.TierName(tier), 118);
-            option.Pressed += () => MapTierPicked?.Invoke(tier);
-            _tierButtons.Add(option);
-            tierRow.AddChild(option);
-        }
-
-        body.AddChild(tierRow);
-        body.AddChild(Ui.Text(Labels.TierHint, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-
-        // AI 难度（expert-lookahead D10）：四档，缺省标准（命令行 --difficulty= 预选）。
-        body.AddChild(Ui.Separator());
-        body.AddChild(Ui.Heading("AI 难度"));
+        content.AddChild(playersRow);
         var difficultyRow = new HBoxContainer();
         foreach (AiDifficulty difficulty in MapSelectModel.DifficultyOptions)
         {
@@ -354,9 +363,61 @@ public sealed partial class Hud
             difficultyRow.AddChild(option);
         }
 
-        body.AddChild(difficultyRow);
-        body.AddChild(Ui.Text($"命令行加 --difficulty=<{AiDifficultyNames.Usage}> 可预选难度。", Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
+        content.AddChild(difficultyRow);
 
+        // 地图：尺寸（big-map 裁决 11 / large-default 裁决 1–2：缺省大，按钮顺序跟随 TierOptions）→ 种子 → 标识 → 一行摘要（悬停看全文，裁决 4）。
+        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.Heading("地图"));
+        var tierRow = new HBoxContainer();
+        foreach (MapTier tier in MapSelectModel.TierOptions)
+        {
+            Button option = Ui.Action(Labels.TierName(tier), 118);
+            option.Pressed += () => MapTierPicked?.Invoke(tier);
+            _tierButtons.Add(option);
+            tierRow.AddChild(option);
+        }
+
+        content.AddChild(tierRow);
+        _mapTierNote = Ui.Text(HomePanelText.TierLockNote, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
+        _mapTierNote.Visible = false;
+        content.AddChild(_mapTierNote);
+
+        var seedRow = new HBoxContainer();
+        _mapSeedInput = new LineEdit
+        {
+            MaxLength = 24,
+            PlaceholderText = "地图种子（非负整数）",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0f, UiTheme.ButtonHeightPx),
+            TooltipText = "输入种子后回车（或点「采用」）；「换一张」随机取一个新种子。",
+        };
+        _mapSeedInput.AddThemeFontSizeOverride("font_size", UiTheme.BodyFontPx);
+        Ui.Field(_mapSeedInput);
+        _mapSeedInput.TextSubmitted += text => MapSeedSubmitted?.Invoke(text);
+        seedRow.AddChild(_mapSeedInput);
+        _mapSeedApply = Ui.Action("采用", 56);
+        _mapSeedApply.Pressed += () => MapSeedSubmitted?.Invoke(_mapSeedInput.Text);
+        seedRow.AddChild(_mapSeedApply);
+        _mapReroll = Ui.Action("换一张", 84);
+        _mapReroll.Pressed += () => MapRerollPressed?.Invoke();
+        seedRow.AddChild(_mapReroll);
+        content.AddChild(seedRow);
+
+        _mapIdText = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx, wrap: true);
+        content.AddChild(_mapIdText);
+        _mapNotice = Ui.Text(string.Empty, Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true);
+        content.AddChild(_mapNotice);
+        _mapInfoText = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
+        _mapInfoText.MouseFilter = Control.MouseFilterEnum.Pass;   // Ui.Text 缺省不接鼠标；悬停看全文要接
+        content.AddChild(_mapInfoText);
+
+        // 档案条（裁决 5）：只读，文案由主场景经 HomePanelText 投影（只读预览，不新建、不迁移、不备份）。
+        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.Heading("档案"));
+        _homeProfileText = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx - 1, wrap: true);
+        content.AddChild(_homeProfileText);
+
+        // 底部固定：提示 + 开始。
         body.AddChild(Ui.Separator());
         _mapStartHint = Ui.Text(string.Empty, Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true);
         _mapStartHint.Visible = false;

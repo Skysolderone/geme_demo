@@ -261,14 +261,19 @@ public sealed partial class GameRoot : Node3D
             AiDifficulty? difficulty = args.Value<AiDifficulty>(
                 "difficulty", $"难度名称（{AiDifficultyNames.Usage}，不区分大小写）", t => AiDifficultyNames.TryParse(t, out AiDifficulty d) ? d : null);
 
-            // --mute：结算演出不发任何声音（show-sound-cues）。只有这一个音量开关，没有设置界面。
+            // --mute：结算演出不发任何声音（show-sound-cues）；优先于设置页的音效开关（home-settings 裁决 9）。
             _mute = args.Flag("mute");
+            // --settings：截图时在新局面板之上打开设置页（home-settings，见 GameRoot.Settings）。
+            ReadSettingsArgs(args);
+            // --home-check / --shot-menu / --shot-result：对局内菜单与回到首页的自检和截图（home-settings 第二期，见 GameRoot.Menu）。
+            ReadMenuArgs(args);
             // 新玩法（同时决策，simul-a A3）的命令行入口，见 GameRoot.Simul.ReadSimulArgs：--simul / --simul-hold= / --simul-check。
             ReadSimulArgs(args);
             args.EnsureRecognized();
             CheckSimulArgs(mapSelect, mapId, rounds);
 
             CheckRevealArgs(mapSelect);
+            CheckMenuArgs(mapSelect, rounds);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
             {
                 throw new System.FormatException("--shot-recruit-collapsed 须与 --auto-demo 和 --screenshot= 同用。");
@@ -385,6 +390,7 @@ public sealed partial class GameRoot : Node3D
             }
 
             _difficulty = difficulty ?? AiDifficulty.Standard;
+            _difficultyArg = difficulty;   // home-settings 裁决 10：命令行给了难度才压过记住的难度（给 Standard 也算给了）
 
             _pause = _autoDemo ? 0d : AiPauseSeconds;
             _matchSeed = seed;
@@ -400,6 +406,10 @@ public sealed partial class GameRoot : Node3D
                 GD.Print($"[sound] 结算演出占位音效：合成 {_sounds.VoiceCount} 段波形，播放器 {ShowSounds.PoolSize} 个（--mute 关闭）");
             }
 
+            // 设置（home-settings 裁决 9）：有人值守时读 user://settings.cfg 并应用（音频节点已建好）；按"命令行优先、其次设置"定下本局用不用档案存取。
+            // 自动化 / 预览模式不读不写设置文件，设置恒为缺省，开局行为与引入设置之前相同。
+            InitSettings(mapSelect);
+
             // --map=link：随机取一个地图种子。规则内核不读时钟，取种子只在入口最外层做；时间戳折成九位以内的短种子（与新局界面"换一张"同一个折叠函数），
             // 拼成完整标识、打印出来，再交给 MapCatalog。地图种子与上面的对局种子各取各的，互不相干（map-generator D2 / D3）。
             // 旧的裸 gen / 裸 board 不再识别（board-link-mode 实现裁决 D7）：与其他旧标识一样由 MapCatalog.Resolve 报错退出。
@@ -411,9 +421,15 @@ public sealed partial class GameRoot : Node3D
             }
 
             // 新局界面（board-link-mode D8）：未给 --map= 且非无人值守才进入；无人值守未给 --map= 时取缺省图 link:1:4、跳过新局界面（既有自检命令不变）。
-            if (mapSelect || (mapId is null && !Unattended && !RevealPreviewing))
+            // 回到首页 / 再来一局（home-settings 裁决 12）：重载前记下的去处优先——无视 --map= 进首页并按它预选（玩法由预选带着，不看 --simul）。
+            if (_homeArrived is not null)
             {
-                _session = BeginMapSelect(mapId);
+                _simulMode = false;
+                _session = BeginMapSelect(null, _homeArrived);
+            }
+            else if (mapSelect || (mapId is null && !Unattended && !RevealPreviewing))
+            {
+                _session = BeginMapSelect(mapId, null);
             }
             else
             {
@@ -479,7 +495,18 @@ public sealed partial class GameRoot : Node3D
         ConnectMapSelect();
         ConnectCarry();
         ConnectSimul();
+        ConnectSettings();
+        ConnectMenu();
         ShowCarryPreview();
+        if (_settingsShot)
+        {
+            OpenSettings();   // --settings：截图前在新局面板之上打开设置页（与按钮同一入口）
+        }
+
+        if (_homeArrived is { DirectStart: true })
+        {
+            StartMatch();   // 小图再来一局（裁决 12）：同选择、新种子直接开局（与点「开始」同一入口；带入带出开启时照常先进带入面板）
+        }
 
         GD.Print(Selecting
             ? $"[siege] 新局界面：当前 {_select!.CurrentId}（点「开始」后建局；命令行给 --map=link:<地图种子>:<人数> 可跳过新局界面）"
@@ -560,6 +587,11 @@ public sealed partial class GameRoot : Node3D
             Rect2 panel = _hud.MapSelectRect;
             GD.Print($"[siege] 新局界面：地图种子 {_select!.MapSeed}，完整标识 {_select.CurrentId}，{PreviewInfo()}；全局预览 {(_board.Rig.IsOverview ? "开" : "关（一屏看全）")}；"
                 + $"面板 ({panel.Position.X:0}, {panel.Position.Y:0}) {panel.Size.X:0}×{panel.Size.Y:0}，对局面板 {(_hud.MapSelectOpen ? "隐藏" : "显示")}；AI 难度 {Labels.Difficulty(_select.Difficulty)}");
+            Rect2 start = _hud.MapStartRect;
+            Rect2 settings = _hud.SettingsRect;
+            float viewportHeight = GetViewport().GetVisibleRect().Size.Y;
+            GD.Print($"[home] 首页面板底边 {panel.End.Y:0} / 视口高 {viewportHeight:0}（{(panel.End.Y <= viewportHeight - 14f + 0.5f ? "完整可见" : "越界")}），「开始」({start.Position.X:0}, {start.Position.Y:0}) {start.Size.X:0}×{start.Size.Y:0}；"
+                + $"档案条「{_hud.HomeProfileText}」；设置页 {(_hud.SettingsOpen ? $"开 ({settings.Position.X:0}, {settings.Position.Y:0}) {settings.Size.X:0}×{settings.Size.Y:0}" : "关")}");
         }
 
         GD.Print(CarryShotLine());
@@ -1047,6 +1079,7 @@ public sealed partial class GameRoot : Node3D
 
         _dirty = false;
         RefreshViews();
+        ShowMenuShots();   // --shot-menu / --shot-result（home-settings 第二期）：对局面板刷新之后再叠菜单 / 示例结果框
 
         // life-shape 3.4 取景自证：打印本帧视图模型里的禁入格与已活棋串数量（都取自 Presentation，不在引擎侧判活形）。
         DefaultBoardView shotBoard = CurrentWorld.Board();
@@ -1088,7 +1121,9 @@ public sealed partial class GameRoot : Node3D
         if (Selecting)
         {
             // PreviewThumbnail 先于 _previewBoard 求值（参数自左向右）：两者按标识一起缓存。
-            _hud.ShowMapSelect(_select!, PreviewInfo(), PreviewThumbnail(), _previewBoard, _pick);
+            // 首页的地图摘要与全文、档案条都经 HomePanelText（home-settings 裁决 4 / 5）；档案条只在进入首页 / 返回 / 切开关时重算，这里不读文件。
+            DefaultBoardView home = _session.World.Board();
+            _hud.ShowMapSelect(_select!, HomePanelText.MapLine(home), HomePanelText.MapDetail(home), _homeProfileLine, PreviewThumbnail(), _previewBoard, _pick);
             return;
         }
 
@@ -1437,6 +1472,12 @@ public sealed partial class GameRoot : Node3D
         if (_session.IsMyTurn && (_follow.HasReturnPose || _follow.Suppressed))
         {
             _follow.OwnTurnStarted(_board.Rig.Pose);
+        }
+
+        // --home-check（home-settings 第二期）：跑满 2 个回合后经对局内菜单回到首页（重载场景），不走下面的停止点。
+        if (_homeCheck && _autoDemo && StepHomeCheckLeave())
+        {
+            return;
         }
 
         // 自动演示的停止点（--rounds）：表现层自己的无人值守收尾，不改对局状态、不产生名次。
@@ -2184,6 +2225,9 @@ public sealed partial class GameRoot : Node3D
         OnCarryNotification(what);
     }
 
+    /// <summary>对局内菜单或设置页此刻盖在画面上：对局键与滚轮不穿透（覆盖面板自身的按钮照常可点）。</summary>
+    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen);
+
     /// <inheritdoc/>
     public override void _Input(InputEvent @event)
     {
@@ -2214,6 +2258,12 @@ public sealed partial class GameRoot : Node3D
 
         // 选图阶段不认领相机键（map-generator D8）：相机本来就锁在预览位姿，而 W A S D / 空格 / 方向键 / 退格要能落到种子输入框。
         if (@event is not InputEventKey || _session is null || Selecting || Supplying)
+        {
+            return;
+        }
+
+        // 菜单或设置页开着（home-settings 实机点验 5）：对局键一律不穿透到下面的对局，事件只留给覆盖面板自己的控件。
+        if (OverlayOpen)
         {
             return;
         }
@@ -2266,7 +2316,7 @@ public sealed partial class GameRoot : Node3D
         }
 
         // 选图阶段不接受落子、插旗、缩放与信息层按键：点棋盘无效果（map-selection「预览阶段 MUST NOT 接受落子与插旗」）。补给阶段同样（对局尚未建立）。
-        if (Selecting || Supplying)
+        if (Selecting || Supplying || OverlayOpen)
         {
             return;
         }

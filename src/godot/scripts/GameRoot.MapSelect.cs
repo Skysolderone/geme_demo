@@ -27,6 +27,9 @@ namespace Siege.Godot;
 public sealed partial class GameRoot
 {
     private MapSelectModel? _select;
+
+    /// <summary>最近一次点「开始」时确认的选择（home-settings 裁决 6：带入面板「返回首页」按它重开新局面板）；从未经首页开局时为 <c>null</c>。</summary>
+    private MapSelectModel? _homeChoice;
     private MapData? _previewMap;
     private ImageTexture? _previewThumbnail;
     private string _previewThumbnailId = string.Empty;
@@ -51,24 +54,49 @@ public sealed partial class GameRoot
     /// <summary>
     /// 进入新局界面并搭好第一张预览。<paramref name="preselect"/> 只来自 <c>--map-select --map=link:&lt;种子&gt;:&lt;人数&gt;</c>（截图 / 自检），只作为预填种子与人数；
     /// 启动时解析失败与其他命令行错误同样处理（由 <c>_Ready</c> 报错退出）。
+    /// 初值（home-settings 裁决 10）：<paramref name="home"/>（回到首页 / 再来一局重载过来）优先；否则命令行（<c>--map=</c> / <c>--simul</c> / <c>--difficulty=</c>）&gt; 记住的上次选择 &gt; 缺省，
+    /// 优先级只问表现层的 <see cref="NewGameChoice.Initial"/>。无人值守不读设置文件，记住的恒为空，初值即缺省。
     /// </summary>
-    private MatchSession BeginMapSelect(string? preselect)
+    private MatchSession BeginMapSelect(string? preselect, HomeReturn? home)
     {
-        _select = new MapSelectModel(NewMapSeed(), _difficulty);
-        if (preselect is not null && !_select.TrySelectId(preselect))
+        if (home is not null)
         {
-            throw new System.FormatException($"--map-select 只能用完整的链接图标识预填种子与人数（{LinkMapId.Prefix}:<地图种子>:<人数>），{preselect} 不是：新局界面只有 {LinkMapId.Prefix}: 一种地图。");
+            _select = home.Open(NewMapSeed());
         }
-
-        if (_simulMode)
+        else
         {
-            _select.SelectMode(GameMode.Simul);   // --map-select --simul：预选新玩法（simul-a A3 S3，截图与直达用）
+            _select = new MapSelectModel(NewMapSeed(), NewGameChoice.Initial(_settings, _difficultyArg, explicitMap: preselect is not null || _simulMode));
+            if (preselect is not null && !_select.TrySelectId(preselect))
+            {
+                throw new System.FormatException($"--map-select 只能用完整的链接图标识预填种子与人数（{LinkMapId.Prefix}:<地图种子>:<人数>），{preselect} 不是：新局界面只有 {LinkMapId.Prefix}: 一种地图。");
+            }
+
+            if (_simulMode)
+            {
+                _select.SelectMode(GameMode.Simul);   // --map-select --simul：预选新玩法（simul-a A3 S3，截图与直达用）
+            }
         }
 
         MatchSession preview = PreviewSession();
         _select.Accept();
         _selectEntryId = _select.CurrentId;
+        RefreshHomeProfile();
         return preview;
+    }
+
+    /// <summary>
+    /// 从带入面板返回首页（home-settings 裁决 6）：按确认时的选择重开视图模型（种子、人数、尺寸、玩法、难度不变），重建预览会话与背景；
+    /// 面板上的选格清空（与换图同口径，大图要重新点格），待插的旗格作废；档案条重算。
+    /// </summary>
+    private void ReenterMapSelect()
+    {
+        _select = MapSelectModel.Reopen(_homeChoice!);
+        _pendingFlag = null;
+        _session = PreviewSession();
+        _select.Accept();
+        _board.Build(MapPreviewInfo.Backdrop(_session.World.Board()), _session.ZoneOwners);
+        RefreshHomeProfile();
+        _dirty = true;
     }
 
     /// <summary>按视图模型当前的标识解析地图，建一个尚未插旗的会话供预览（人数 = 地图人数，map-expand-25 D1）。</summary>
@@ -154,6 +182,12 @@ public sealed partial class GameRoot
         {
             _dirty = true;
         }
+        if (_homeCheck && _homeArrived is not null)
+        {
+            StepHomeCheckArrived();   // --home-check 重载之后（home-settings 第二期）：只核对首页与预选，然后退出，不再走新局自检
+            return;
+        }
+
         if (_autoDemo)
         {
             SelfCheckMapSelect();
@@ -208,7 +242,8 @@ public sealed partial class GameRoot
 
     /// <summary>
     /// 无人值守自检（<c>--map-select --auto-demo</c>，规格 map-selection「强制进入新局界面的自检选项」）：每帧一步，把新局操作经与面板事件<b>同一组处理函数</b>走一遍——
-    /// 输入非法种子 → 输入合法种子 → 换一张 → 选 2 人 → 选 3 人 → 切到另一尺寸 → 切回 → 回到进入时的标识 →（大图：未选格开始禁用 + 点不合规格 → 点合规格 → 换人数清空再回来 → 再点合规格）→ 开始；
+    /// 输入非法种子 → 输入合法种子 → 换一张 → 选 2 人 → 选 3 人 → 切到另一尺寸 → 切回 → 回到进入时的标识 →（大图：未选格开始禁用 + 点不合规格 → 点合规格 → 换人数清空再回来 → 再点合规格）
+    /// → 打开设置 → 改设置（只改内存）→ 关闭设置 → 开始进带入面板（内存示例档案）再返回首页 →（大图：重新点合规格）→ 开始（home-settings）；
     /// 随后照常自动演示。任何一步不符预期即以退出码 1 结束（否则新局 → 建局这条路径只有人工能验）。大图的"开始"即面板插旗并直接进构筑期（relic-sites 裁决 1–4）；小图入口（<c>--map=link:12345:4</c> 预填）步骤不变。
     /// </summary>
     private void SelfCheckMapSelect()
@@ -336,6 +371,11 @@ public sealed partial class GameRoot
             RefreshViews();
             ok &= model.CurrentId == _selectEntryId && _session.Match.Map.Id == _selectEntryId && _pick.Picked is null && !_hud.MapStartEnabled;
         }
+        else if (step >= HomeCheckBase(model) && step < HomeCheckBase(model) + HomeCheckSteps(model))
+        {
+            // home-settings：设置页三步 + 带入面板返回首页（大图再补一次点格），插在既有步骤之后、「开始」之前（只增不改）。
+            (what, ok) = SelfCheckHome(step - HomeCheckBase(model));
+        }
         else
         {
             bool large = model.Tier == MapTier.Large;
@@ -365,7 +405,7 @@ public sealed partial class GameRoot
             }
         }
 
-        string shown = Selecting ? $"{model.CurrentId}（{PreviewInfo()}；全局预览 {(_board.Rig.IsOverview ? "开" : "关")}）" : $"已建局 {_session.Match.Map.Id}";
+        string shown = Selecting ? $"{_select!.CurrentId}（{PreviewInfo()}；全局预览 {(_board.Rig.IsOverview ? "开" : "关")}）" : $"已建局 {_session.Match.Map.Id}";
         GD.Print($"[map-select] 自检第 {step} 步「{what}」→ {shown}：{(ok ? "通过" : "失败")}");
         if (!ok)
         {
@@ -374,6 +414,12 @@ public sealed partial class GameRoot
             GetTree().Quit(1);
         }
     }
+
+    /// <summary>首页追加自检的起始步号：既有步骤（小图 0–7，大图 0–11）之后。</summary>
+    private static int HomeCheckBase(MapSelectModel model) => model.Tier == MapTier.Large ? 12 : 8;
+
+    /// <summary>首页追加自检的步数：设置页 3 步 + 返回首页 1 步，大图另加重新点格 1 步。</summary>
+    private static int HomeCheckSteps(MapSelectModel model) => model.Tier == MapTier.Large ? 5 : 4;
 
     /// <summary>
     /// 预览会话（未插旗）的按座位棋盘：没有任何格，占位块数 = 地图出生座位数（seat-gap-25：= 人数，中立平台不给占位），
@@ -466,10 +512,13 @@ public sealed partial class GameRoot
         _pendingFlag = _pick.Enabled ? _pick.Picked : null;   // 面板上选的旗格（裁决 3）：建局后立即插；带入带出开启时等补给阶段重建会话之后再插
         _pick.Bind(null);
         _session = MatchSession.Create(_previewMap, _matchSeed, _previewMap.MaxPlayers, 1, _difficulty, _cellLimit);
+        _homeChoice = _select;
+        RememberChoice(_homeChoice);   // home-settings 裁决 10：有设置文件时（有人值守）记住这次选择，下次进首页作初值
         _select = null;
         _previewThumbnail = null;   // 面板连同缩略一起撤掉（HideMapSelect 帧末释放节点），主场景不再持有那张纹理
         _previewThumbnailId = string.Empty;
         _previewBoard = null;
+        ResolveCarryStore();   // home-settings 裁决 9：带入带出开关从这一次点「开始」起生效（命令行优先）
         BeginSupply(_previewMap, _simulMode);   // 带入带出开启时：新局之后、插旗之前进补给阶段（本会话留作未插旗的预览，确认后按所选带入重建）；新玩法在选座之前（simul-c C3 / N1）
         if (!PlantPendingFlag())
         {
