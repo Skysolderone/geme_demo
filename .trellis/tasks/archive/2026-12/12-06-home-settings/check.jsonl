@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/core/index.md", "reason": "核心开发规范入口与质量检查"}
+{"file": ".trellis/spec/core/boundaries.md", "reason": "零 Godot 依赖、单一实现、视图分离"}
+{"file": ".trellis/spec/core/testing.md", "reason": "Requirement→测试类、变异验证"}
+{"file": ".trellis/tasks/12-06-home-settings/prd.md", "reason": "裁决 1–13 与验收"}
+{"file": ".trellis/tasks/12-06-home-settings/design.md", "reason": "分层、档案条投影、自检入口"}
+{"file": ".trellis/tasks/12-06-home-settings/implement.md", "reason": "分期步骤与通用约束"}
+{"file": "openspec/specs/map-selection/spec.md", "reason": "新局界面规格（需同步）"}
+{"file": "openspec/specs/carry-in-out/spec.md", "reason": "带入面板与中途退出规格"}
