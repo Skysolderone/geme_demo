@@ -78,6 +78,18 @@ public sealed class SimulPrep
     /// <summary>加一枚暂放（类型 + 落点）。</summary>
     public void Stage(Coord cell, PieceType type) => Stage(new Placement(cell, type));
 
+    /// <summary>
+    /// 暂放前置拦截（界面点格用）：在 <paramref name="cell"/> 暂放一枚 <paramref name="type"/> 会因这一枚新增而违反的第一条原因
+    /// （超部署上限、该类手牌不够、该格不可部署、与已暂放落点同岛相邻）；可以暂放时为 <c>null</c>。零副作用；<see cref="Stage(Placement)"/> 本身不拦，提交仍全量校验。
+    /// </summary>
+    public SimulBatchIssue? StageRejection(Coord cell, PieceType type) => _flow.StageRejection(Player, new Placement(cell, type));
+
+    /// <summary>该类手牌扣掉已暂放的之后还剩几个（不小于 0）。</summary>
+    public int Unstaged(PieceType type)
+    {
+        return Math.Max(0, Hand().CountOf(type) - _flow.SeatOf(Player).Staged.Count(p => p.Type == type));
+    }
+
     /// <summary>撤回该格的暂放。</summary>
     public void Unstage(Coord cell)
     {

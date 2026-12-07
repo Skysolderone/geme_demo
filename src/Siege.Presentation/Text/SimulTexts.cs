@@ -63,6 +63,12 @@ public static class SimulTexts
     /// <summary>手牌为空时的一行。</summary>
     public const string HandEmpty = "手牌为空：打开征召补充单位";
 
+    /// <summary>点格暂放时手牌已全部暂放（每类都没剩）。</summary>
+    public const string HandAllStaged = "手牌已全部暂放：点已暂放的格可撤回，或打开征召补充单位";
+
+    /// <summary>动作区原因列表超出显示条数时，其余合并成的一行。</summary>
+    public static string MoreIssues(int more) => $"……还有 {more} 条原因";
+
     /// <summary>座位提交状态区的标题。</summary>
     public const string SeatsTitle = "本回合提交状态";
 

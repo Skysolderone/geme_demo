@@ -284,6 +284,42 @@ public sealed class SimulFlow
     }
 
     /// <summary>
+    /// 暂放前置拦截（界面点格用）：把 <paramref name="candidate"/> 追加到本人当前暂放后按 <see cref="SimulRules.Validate"/> 校验，
+    /// 只看因这一枚新增而违反的几条——超部署上限、该类手牌不够、该格本身不可部署（不在图上 / 活形内部 / 不在范围 / 已有单位 / 已有暂放）、
+    /// 与本人已暂放的落点同岛相邻。返回第一条原因；可以暂放时为 <c>null</c>。不改任何状态；提交时仍按 <see cref="Check"/> 全量校验。
+    /// </summary>
+    internal SimulBatchIssue? StageRejection(PlayerId player, Placement candidate)
+    {
+        RequirePrep(player);
+        Seat seat = _seats[player];
+        HandPrivateView hand = Hands.PrivateViewOf(player);
+        Dictionary<PieceType, int> stock = hand.Entries.ToDictionary(kv => kv.Key, kv => kv.Value.Total);
+        List<Placement> next = [.. seat.Staged, candidate];
+        int limit = DeployLimitOf(player);
+        SimulBatchCheck check = SimulRules.Validate(_s0, _s0Life, player, seat.BirthZone!.Value, Round, stock, next, limit);
+        Coord cell = candidate.Coord;
+        SimulBatchIssue? atCell = check.Issues.FirstOrDefault(i => i.Cell == cell && i.Kind is
+            SimulRejectKind.OutOfRange or SimulRejectKind.Locked or SimulRejectKind.Occupied or SimulRejectKind.DuplicateCell or SimulRejectKind.Crowded);
+        if (atCell is not null)
+        {
+            return atCell;
+        }
+
+        if (next.Count > limit)
+        {
+            return new SimulBatchIssue(SimulRejectKind.OverLimit, null, $"本回合最多部署 {limit} 个单位，已经暂放了 {seat.Staged.Count} 个。");
+        }
+
+        int have = stock.TryGetValue(candidate.Type, out int n) ? n : 0;
+        if (next.Count(p => p.Type == candidate.Type) > have)
+        {
+            return new SimulBatchIssue(SimulRejectKind.OverStock, null, $"手牌里{BatchFailure.DisplayName(candidate.Type)}只有 {have} 个，都已暂放。");
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 本人此刻的部署上限：<see cref="SimulRules.DeployLimit"/> + 生效号令件数 × <see cref="SimulRelicRules.UncalibratedCommandDeploy"/>（J3：准备阶段按当前配置校验，提交时锁定）。
     /// </summary>
     public int DeployLimitOf(PlayerId player)

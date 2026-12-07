@@ -178,6 +178,32 @@ public sealed class 部署校验Tests
     }
 
     [Fact]
+    public void 暂放前置拦截()
+    {
+        // 界面点格前先问 Core：超上限、手牌不够、该格不可部署、与已暂放落点同岛相邻都拦下，且不改暂放。
+        SimulFlow flow = Started(2, extra: [(PieceType.Fortress, 1)]);
+        SimulPrep prep = flow.PrepFor(P0);
+        prep.Stage(Unit("E5"));
+
+        Assert.Equal(SimulRejectKind.Crowded, prep.StageRejection(Coord.Parse("F6"), PieceType.Basic)?.Kind);
+        Assert.Equal(SimulRejectKind.OutOfRange, prep.StageRejection(Coord.Parse("L5"), PieceType.Basic)?.Kind);
+        Assert.Equal(SimulRejectKind.DuplicateCell, prep.StageRejection(Coord.Parse("E5"), PieceType.Basic)?.Kind);
+        Assert.Null(prep.StageRejection(Coord.Parse("G7"), PieceType.Basic));
+
+        prep.Stage(Unit("C3", PieceType.Fortress));
+        Assert.Equal(0, prep.Unstaged(PieceType.Fortress));
+        Assert.Equal(SimulRejectKind.OverStock, prep.StageRejection(Coord.Parse("G7"), PieceType.Fortress)?.Kind);
+
+        prep.Stage(Unit("G7"));
+        SimulBatchIssue? over = prep.StageRejection(Coord.Parse("J3"), PieceType.Basic);
+        Assert.Equal(SimulRejectKind.OverLimit, over?.Kind);
+        Assert.Contains("已经暂放了 3 个", over!.Message, StringComparison.Ordinal);
+
+        Assert.Equal(3, prep.Placements.Length);   // 零副作用
+        Assert.True(prep.Check().IsValid, prep.Check().FirstReason);
+    }
+
+    [Fact]
     public void 改造只有匠人能带且按回合开始地形判定()
     {
         SimulFlow flow = Started(2, terrain: Forest("G5"), extra: [(PieceType.Artisan, 2)]);

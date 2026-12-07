@@ -151,6 +151,9 @@ public sealed partial class Hud
         }
     }
 
+    /// <summary>动作区最多显示几条不通过原因（其余合并成一行）。</summary>
+    private const int SimulIssueLines = 3;
+
     /// <summary>动作区：座位提交状态（阵营徽记 + 名字 + 状态）、失败原因文字（D4）、提交 / 不部署 / 征召 / 清空 / 撤回 / 认输。</summary>
     private void RefreshSimulActions(SimulSession session)
     {
@@ -189,12 +192,17 @@ public sealed partial class Hud
 
         _actionBody.AddChild(Ui.Separator());
 
-        // 失败原因只显示文字（D4）：取 Core 校验的全部原因，坐标用围棋记法。
+        // 失败原因只显示文字（D4）：取 Core 校验的原因，坐标用围棋记法；最多显示 SimulIssueLines 条，其余合并成一行，面板不会被撑出屏幕。
         if (session.Check is { IsValid: false } check)
         {
-            foreach (SimulBatchIssue issue in check.Issues)
+            foreach (SimulBatchIssue issue in check.Issues.Take(SimulIssueLines))
             {
                 _actionBody.AddChild(Ui.Text(issue.Message, Ui.DangerText, UiTheme.Small, wrap: true));
+            }
+
+            if (check.Issues.Length > SimulIssueLines)
+            {
+                _actionBody.AddChild(Ui.Text(SimulTexts.MoreIssues(check.Issues.Length - SimulIssueLines), Ui.DangerText, UiTheme.Small));
             }
         }
 

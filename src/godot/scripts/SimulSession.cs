@@ -233,14 +233,28 @@ public sealed class SimulSession
         if (prep.Placements.Any(p => p.Coord == coord))
         {
             prep.Unstage(coord);
+            Notice = string.Empty;
             return;
         }
 
-        PieceType? type = SelectedType is { } chosen && prep.Hand().CountOf(chosen) > 0 ? chosen : prep.Hand().Types.Cast<PieceType?>().FirstOrDefault();
-        if (type is { } t)
+        // 只用还没暂放完的类型：所选类型还有剩就用它，否则取第一类有剩的；全部暂放完即拦下。
+        PieceType? type = SelectedType is { } chosen && prep.Unstaged(chosen) > 0 ? chosen
+            : prep.Hand().Types.Where(t => prep.Unstaged(t) > 0).Cast<PieceType?>().FirstOrDefault();
+        if (type is not { } t)
         {
-            prep.Stage(coord, t);
+            Notice = prep.Hand().TotalCount == 0 ? SimulTexts.HandEmpty : SimulTexts.HandAllStaged;
+            return;
         }
+
+        // 暂放时就拦（Core 唯一判定）：超上限、手牌不够、该格不可部署、与已暂放落点同岛相邻，原因进顶部提示，不暂放。
+        if (prep.StageRejection(coord, t) is { } issue)
+        {
+            Notice = issue.Message;
+            return;
+        }
+
+        prep.Stage(coord, t);
+        Notice = string.Empty;
     });
 
     /// <summary>撤回该格的暂放（没有暂放即无动作）。</summary>

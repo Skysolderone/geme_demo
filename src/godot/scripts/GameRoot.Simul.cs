@@ -521,6 +521,14 @@ public sealed partial class GameRoot
                 break;
             case 3:
                 SimulCheckLine(s.Staged.Length == 1, "再次点格暂放");
+                // 暂放时就拦：点已暂放格的八邻可部署格，不暂放、原因进顶部提示。
+                Coord at = _simulCheckCell!.Value;
+                if (s.DeployableCells.Cast<Coord?>().FirstOrDefault(c => c!.Value != at && Math.Abs(c.Value.X - at.X) <= 1 && Math.Abs(c.Value.Y - at.Y) <= 1) is { } near)
+                {
+                    OnBoardClicked(near);
+                    SimulCheckLine(s.Staged.Length == 1 && s.Notice.Contains("相邻", StringComparison.Ordinal), $"点相邻格 {near.ToNotation()} 被拦下（{s.Notice}）");
+                }
+
                 Press(new InputEventKey { PhysicalKeycode = Key.Enter, Keycode = Key.Enter, Pressed = true });
                 break;
             case 4:
