@@ -3,6 +3,7 @@ using Siege.Core.Batch;
 using Siege.Core.Board;
 using Siege.Core.Determinism;
 using Siege.Core.Match;
+using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 
@@ -184,34 +185,56 @@ public static class SimulRules
     }
 
     /// <summary>
-    /// 冲突中一名投入者在 <paramref name="s0"/> 上的支援数：与 <paramref name="cell"/> 有气边相接、属于 <paramref name="player"/> 的单位数（每个 +1）。
+    /// 冲突中一名投入者在 <paramref name="s0"/> 上提供支援的己方单位格（坐标升序）：与 <paramref name="cell"/> 有气边相接、属于 <paramref name="player"/> 的单位格。
     /// 只读回合开始盘面——本回合任何新部署都不算（E2）。
     /// </summary>
-    public static int SupportOf(GameBoard s0, PlayerId player, Coord cell)
+    public static ImmutableArray<Coord> SupportCellsOf(GameBoard s0, PlayerId player, Coord cell)
     {
         ArgumentNullException.ThrowIfNull(s0);
-        int support = 0;
-        foreach (Coord n in s0.LibertyNeighbors(cell))
-        {
-            if (s0[n].Occupant is { } o && o.Owner == player)
-            {
-                support++;
-            }
-        }
-
-        return support;
+        return [.. s0.LibertyNeighbors(cell).Where(n => s0[n].Occupant is { } o && o.Owner == player).Order()];
     }
 
     /// <summary>
-    /// 同格冲突（J2-5 / Q14）：两名及以上玩家选了同一格即发生冲突。战力 = 基础战力 + S0 上的支援数；最高战力唯一者胜；
+    /// 冲突中一名投入者在 <paramref name="s0"/> 上的支援数：与 <paramref name="cell"/> 有气边相接、属于 <paramref name="player"/> 的单位数（每个 +1）。
+    /// 只读回合开始盘面——本回合任何新部署都不算（E2）。
+    /// </summary>
+    public static int SupportOf(GameBoard s0, PlayerId player, Coord cell) => SupportCellsOf(s0, player, cell).Length;
+
+    /// <summary>
+    /// 同格冲突（J2-5 / Q14）：两名及以上玩家选了同一格即发生冲突。战力 = 基础战力 + S0 上的支援数 + 信物；最高战力唯一者胜；
     /// 最高战力并列时只有这几人掷 d6（<paramref name="dice"/>，即 <see cref="DiceStream"/>），点数低的出局，最高点仍并列只让这几人重掷。
     /// 消费顺序：冲突格按坐标字典序（<see cref="Coord.CompareTo"/>，先行后列），同一格内按玩家编号升序，每次 <c>NextInt(6) + 1</c>；没有并列时不消费。
     /// </summary>
     /// <param name="s0">回合开始盘面（支援数只读它）。</param>
     /// <param name="batches">揭晓的全部批次。</param>
     /// <param name="dice">冲突掷骰子流（整局持有同一实例）。</param>
-    /// <param name="relicBonus">simul-b 战鼓：某玩家每个投入冲突的单位额外加的战力（读锁定的信物配置）；<c>null</c> 即全员 0。</param>
-    public static ImmutableArray<SimulConflict> ResolveConflicts(GameBoard s0, IEnumerable<SimulRevealedBatch> batches, RandomStream dice, Func<PlayerId, int>? relicBonus = null)
+    /// <param name="relicBonus">simul-b 兼容重载：纯加法信物战力；<c>null</c> 即全员 0。</param>
+    public static ImmutableArray<SimulConflict> ResolveConflicts(GameBoard s0, IEnumerable<SimulRevealedBatch> batches, RandomStream dice, Func<PlayerId, int>? relicBonus = null) =>
+        ResolveConflicts(
+            s0,
+            batches,
+            dice,
+            relicBonus is null
+                ? null
+                : p =>
+                {
+                    int bonus = relicBonus(p);
+                    if (bonus <= 0)
+                    {
+                        return [];
+                    }
+
+                    return [.. Enumerable.Range(0, bonus).Select(i => (i, i, RelicKind.WarDrum))];
+                });
+
+    /// <summary>
+    /// 同格冲突（v0.1 §6.5 / §11.3）：在基础战力 + S0 支援数之上，按插槽顺序依次应用生效信物（战鼓 +1、军旗 ×2）。
+    /// </summary>
+    public static ImmutableArray<SimulConflict> ResolveConflicts(
+        GameBoard s0,
+        IEnumerable<SimulRevealedBatch> batches,
+        RandomStream dice,
+        Func<PlayerId, ImmutableArray<(int Slot, int RelicId, RelicKind Kind)>>? orderedRelics)
     {
         ArgumentNullException.ThrowIfNull(s0);
         ArgumentNullException.ThrowIfNull(batches);
@@ -242,10 +265,7 @@ public static class SimulRules
 
             ImmutableArray<SimulConflictEntrant> entrants =
             [
-                .. entries.OrderBy(e => e.Player).Select(e => new SimulConflictEntrant(e.Player, e.Type, BasePower(e.Type), SupportOf(s0, e.Player, cell))
-                {
-                    RelicBonus = relicBonus?.Invoke(e.Player) ?? 0,
-                }),
+                .. entries.OrderBy(e => e.Player).Select(e => BuildEntrant(s0, cell, e.Player, e.Type, orderedRelics)),
             ];
             int top = entrants.Max(e => e.Power);
             List<PlayerId> contenders = [.. entrants.Where(e => e.Power == top).Select(e => e.Player)];
@@ -262,6 +282,54 @@ public static class SimulRules
         }
 
         return conflicts.ToImmutable();
+    }
+
+    private static SimulConflictEntrant BuildEntrant(
+        GameBoard s0,
+        Coord cell,
+        PlayerId player,
+        PieceType type,
+        Func<PlayerId, ImmutableArray<(int Slot, int RelicId, RelicKind Kind)>>? orderedRelics)
+    {
+        int basePower = BasePower(type);
+        ImmutableArray<Coord> supportCells = SupportCellsOf(s0, player, cell);
+        int support = supportCells.Length;
+        var steps = ImmutableArray.CreateBuilder<SimulConflictStep>();
+        int current = basePower;
+        steps.Add(new SimulConflictStep("base", "基础战力", "base", basePower, 0, current));
+
+        foreach (Coord src in supportCells)
+        {
+            int next = current + 1;
+            steps.Add(new SimulConflictStep("support", $"{src.ToNotation()} 支援", "add", 1, current, next, SourceCell: src));
+            current = next;
+        }
+
+        if (orderedRelics is not null)
+        {
+            foreach ((int slot, int relicId, RelicKind kind) in orderedRelics(player))
+            {
+                if (kind == RelicKind.WarDrum)
+                {
+                    int next = current + SimulRelicRules.UncalibratedWarDrumPower;
+                    steps.Add(new SimulConflictStep("relic", $"#{relicId} 战鼓", "add", SimulRelicRules.UncalibratedWarDrumPower, current, next, RelicId: relicId, SlotIndex: slot));
+                    current = next;
+                }
+                else if (kind == RelicKind.Banner)
+                {
+                    int next = current * SimulRelicRules.UncalibratedBannerConflictMul;
+                    steps.Add(new SimulConflictStep("relic", $"#{relicId} 军旗", "mul", SimulRelicRules.UncalibratedBannerConflictMul, current, next, RelicId: relicId, SlotIndex: slot));
+                    current = next;
+                }
+            }
+        }
+
+        return new SimulConflictEntrant(player, type, basePower, support)
+        {
+            RelicBonus = current - (basePower + support),
+            Steps = steps.ToImmutable(),
+            FinalPower = current,
+        };
     }
 
     /// <summary>

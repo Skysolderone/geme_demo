@@ -32,13 +32,24 @@ public static class SimulEndgame
     /// <summary>第二名的奖池挑选基础件数（Q07）。</summary>
     public const int SecondPickQuota = 2;
 
-    /// <summary>第 <paramref name="winnerIndex"/> 名胜者（0 = 第一名）的挑选基础件数。新玩法至多 2 名胜者。</summary>
+    /// <summary>第 <paramref name="winnerIndex"/> 名胜者（0 = 第一名）的基础挑选件数。新玩法至多 2 名胜者。</summary>
     public static int PickQuota(int winnerIndex) => winnerIndex switch
     {
         0 => FirstPickQuota,
         1 => SecondPickQuota,
         _ => throw new ArgumentOutOfRangeException(nameof(winnerIndex), winnerIndex, "新玩法至多 2 名胜者。"),
     };
+
+    /// <summary>终局生效装槽的军旗为胜者增加的奖池挑选额度（v0.1 §12.5：允许第二名最终挑选件数反超第一名）。</summary>
+    public static int BannerPickBonus(SimulEndgameSeat seat)
+    {
+        ArgumentNullException.ThrowIfNull(seat);
+        return seat.Held.Count(h => h.Kind == RelicKind.Banner && h.EffectiveAtEnd && h.Slot is not null)
+            * SimulRelicRules.UncalibratedBannerPickQuota;
+    }
+
+    /// <summary>第 <paramref name="winnerIndex"/> 名胜者（0 = 第一名）的最终奖池挑选额度（基础额度 + 终局生效军旗加成）。</summary>
+    public static int PickQuota(int winnerIndex, SimulEndgameSeat seat) => PickQuota(winnerIndex) + BannerPickBonus(seat);
 
     /// <summary>
     /// 败者不调整时的保留件（编号，按槽位顺序）：认输者 = 认输那一刻安全槽里、清算时仍持有的件；正常终局判负者 = 终局时安全槽里的件。胜者没有保留。
@@ -126,7 +137,7 @@ public static class SimulEndgame
         for (int i = 0; i < input.Winners.Length; i++)
         {
             PlayerId winner = input.Winners[i];
-            int quota = PickQuota(i);
+            int quota = PickQuota(i, input.Seat(winner));
             var got = new List<SimulEndgameRelic>();
             foreach (int id in choices.Picks[winner])
             {
@@ -391,8 +402,9 @@ public sealed class SimulEndgameSession
     private SimulEndgamePending PickPending()
     {
         int index = Input.Winners.IndexOf(Input.Winners.First(w => !_picks.ContainsKey(w)));
+        PlayerId winner = Input.Winners[index];
         ImmutableArray<SimulEndgameRelic> remaining = Remaining;
-        return new SimulEndgamePending(Input.Winners[index], SimulEndgameStep.Pick, Math.Min(SimulEndgame.PickQuota(index), remaining.Length), remaining, []);
+        return new SimulEndgamePending(winner, SimulEndgameStep.Pick, Math.Min(SimulEndgame.PickQuota(index, Input.Seat(winner)), remaining.Length), remaining, []);
     }
 
     private void Advance()

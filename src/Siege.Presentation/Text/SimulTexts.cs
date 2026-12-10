@@ -36,6 +36,62 @@ public static class SimulTexts
     /// <summary>征召面板标题。</summary>
     public const string RecruitTitle = "征召（候选在回合开始时已定）";
 
+    /// <summary>回合开始征召横幅标题（2026-11-21-clash-recruit-reveal-design.md）。</summary>
+    public static string RecruitBannerTitle(int round) => $"第 {round:00} 回合 · 征召开始";
+
+    /// <summary>回合开始征召横幅副标题。</summary>
+    public const string RecruitBannerSubtitle = "盲盒已就位，翻牌择优入编";
+
+    /// <summary>盲盒卡背提示。</summary>
+    public const string RecruitCardBackHint = "点击翻开";
+
+    /// <summary>一键翻开按钮。</summary>
+    public const string RecruitRevealAll = "一键翻开";
+
+    /// <summary>一键翻开进行中。</summary>
+    public const string RecruitRevealAllRunning = "翻牌中…";
+
+    // ---------- 两段六阶段回合结算演出（2026-11-21-clash-turn-settlement-presentation-design.md） ----------
+
+    /// <summary>居中极简结算面板标题。</summary>
+    public static string RoundSummaryTitle(int round) => $"第 {round:00} 回合 · 结算";
+
+    /// <summary>结算演出一键跳过按钮。</summary>
+    public const string ShowSkip = "跳过";
+
+    /// <summary>极简结算面板底部操作提示。</summary>
+    public const string ShowSummaryHint = "点击面板或按空格继续";
+
+    /// <summary>围杀或孤立自绝地图飘字。</summary>
+    public static string ShowCaptureCallout(bool selfCapture) => selfCapture ? "自绝" : "围杀";
+
+    /// <summary>当前结算阶段名称。</summary>
+    public static string ShowPhaseLabel(Presentation.Show.SimulPhaseKind phase) => phase switch
+    {
+        Presentation.Show.SimulPhaseKind.Order => "行动顺位",
+        Presentation.Show.SimulPhaseKind.Placement => "揭晓部署",
+        Presentation.Show.SimulPhaseKind.Conflict => "同格冲突",
+        Presentation.Show.SimulPhaseKind.Capture => "围杀结算",
+        Presentation.Show.SimulPhaseKind.TerritoryRelic => "领地与信物",
+        Presentation.Show.SimulPhaseKind.Summary => "回合总结",
+        Presentation.Show.SimulPhaseKind.RankingSync => "排行更新",
+        _ => string.Empty,
+    };
+
+    /// <summary>极简结算面板名次变化标签。</summary>
+    public static string ShowRankDelta(int? oldRank, int? newRank)
+    {
+        if (oldRank is not int oldR || newRank is not int newR)
+        {
+            return newRank is int r ? $"#{r}" : "已认输";
+        }
+
+        int diff = oldR - newR;
+        return diff > 0 ? $"#{newR} ▲{diff}"
+            : diff < 0 ? $"#{newR} ▼{-diff}"
+            : $"#{newR}";
+    }
+
     /// <summary>准备阶段的按键提示。</summary>
     public const string KeysHint = "点格暂放 · 右键撤回一枚 · E 换改造目标 · Enter 提交 · P 本回合不部署 · C 清空暂放 · Backspace 撤回提交";
 
@@ -59,6 +115,15 @@ public static class SimulTexts
 
     /// <summary>地图一屏看不全时的镜头操作提示。</summary>
     public const string CameraHint = "地图一屏看不全：按住左键拖动，或贴边 / 方向键 / WASD 推屏；滚轮缩放，空格回家。";
+
+    /// <summary>新玩法手牌信息面板的标题与底部说明（v0.1 §6.2：手牌类型与数量全公开，仅隐藏本回合暂放计划）。</summary>
+    public const string HandInfoTitle = "全玩家手牌信息面板（再点一次「手牌」或按 H / Esc 关闭）";
+
+    /// <summary>新玩法手牌信息面板底部说明。</summary>
+    public const string HandInfoNote = "新玩法全员手牌类型与数量对所有玩家公开；本回合选择哪些地块与如何投入的计划在全员提交后统一揭晓。";
+
+    /// <summary>座位行手牌总数摘要：<c>手牌 5</c>。</summary>
+    public static string HandCountSummary(int total) => $"手牌 {total}";
 
     /// <summary>手牌为空时的一行。</summary>
     public const string HandEmpty = "手牌为空：打开征召补充单位";
@@ -115,8 +180,8 @@ public static class SimulTexts
     /// <summary>已锁定时的标签（本人已提交或已揭晓；Q01）。</summary>
     public const string RelicLocked = "已锁定：提交后不能换装，撤回提交可改";
 
-    /// <summary>操作提示（E6）。</summary>
-    public const string RelicHint = "先点列表里的信物、再点插槽装入（满槽替换，原件回列表）；点两个插槽交换；↑ ↓ 调整顺序";
+    /// <summary>操作提示（E6；支持点选与拖拽调整顺序）。</summary>
+    public const string RelicHint = "支持拖拽或点选：把列表里的信物装入插槽（满槽替换，原件回列表）；两个插槽之间可拖动或点选交换；↑ ↓ 调整顺位与触发顺序";
 
     /// <summary>持有列表的小标题。</summary>
     public const string RelicListTitle = "持有列表（不生效）";
@@ -227,11 +292,13 @@ public static class SimulTexts
 
     // ---------- 局外带入、清算总结与关窗提示（simul-c C3） ----------
 
-    /// <summary>新玩法带入面板的规则说明（替换经典面板里"挂到单位上才生效""按名次带出补给点"的说明；兑换照旧，M3）。</summary>
+    /// <summary>新玩法带入面板的规则说明（v0.1 §11.1 / §12：支持按 5 槽位顺序排好开局生效，终局生效装槽军旗加奖池额度）。</summary>
     public const string SupplyRules =
-        "每局至多带入 5 件，其中至多 2 件勾为保险。开局时保险件放进安全槽 1、2，其余依次放进槽 3–5，第 1 回合起生效，不会因失地被移除。"
-        + "终局时，胜者从持有的信物里带出至多 5 件，并按名次挑选公共奖池（第一名 3 件、第二名 2 件）；败者保留至多 2 件，其余进入公共奖池；"
-        + "认输者按认输时的安全槽保留；中途退出只归还带入时勾了保险的件。新玩法不发补给点，普通信物可用经典模式攒下的补给点兑换。";
+        "每局至多带入 5 件，其中至多 2 件勾为保险，可按 5 个槽位顺序排好开局生效（槽位顺序决定冲突加/乘触发先后）。"
+        + "开局时保险件放进安全槽 1、2，其余依次放进槽 3–5，第 1 回合起生效，不会因失地被移除。"
+        + "终局时，胜者从持有的信物里带出至多 5 件，并按名次挑选公共奖池（基础第一名 3 件、第二名 2 件，终局生效装槽的军旗另加额度）；"
+        + "败者保留至多 2 件，其余进入公共奖池；认输者按认输时的安全槽保留；中途退出只归还带入时勾了保险的件。"
+        + "新玩法不发补给点，普通信物可用经典模式攒下的补给点兑换。";
 
     /// <summary>
     /// 新玩法一种信物的效果（唯一文案源，带入面板等处共用）：效果是插槽式的，数值取 <see cref="SimulRelicRules"/> 的未校准初值。
@@ -239,11 +306,11 @@ public static class SimulTexts
     /// </summary>
     public static string RelicEffect(RelicKind kind) => kind switch
     {
-        RelicKind.WarDrum => $"装在插槽里生效：冲突时本人每个投入的单位战力 +{SimulRelicRules.UncalibratedWarDrumPower}",
+        RelicKind.WarDrum => $"装在插槽里生效：冲突时本人每个投入的单位战力 +{SimulRelicRules.UncalibratedWarDrumPower}（按槽位顺序触发）",
         RelicKind.Command => $"装在插槽里生效：每回合部署上限 +{SimulRelicRules.UncalibratedCommandDeploy}",
         RelicKind.Watchtower => $"装在插槽里生效：征召展示 +{SimulRelicRules.UncalibratedWatchtowerReveal}、可选 +{SimulRelicRules.UncalibratedWatchtowerPick}（回合开始时读）",
         RelicKind.Chameleon => $"装在插槽里生效：临时槽 +{SimulRelicRules.UncalibratedChameleonSlots}",
-        RelicKind.Banner => "装在插槽里生效：本人结算顺位前移 1 位（回合开始时读），稀有",
+        RelicKind.Banner => $"装在插槽里生效：本人结算顺位前移 1 位（回合开始时读），冲突战力 ×{SimulRelicRules.UncalibratedBannerConflictMul}（按槽位顺序），终局奖池额度 +{SimulRelicRules.UncalibratedBannerPickQuota}，稀有",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知信物种类。"),
     };
 

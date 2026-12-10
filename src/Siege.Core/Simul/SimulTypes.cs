@@ -63,6 +63,12 @@ public sealed record SimulOptions
     /// 开局时保险件依次放安全槽、其余依次放风险槽（<see cref="SimulCarry.TargetSlots"/>），取得回合 0、第 1 回合起即生效。
     /// </summary>
     public ImmutableSortedDictionary<PlayerId, RelicLoadout> CarryIn { get; init; } = ImmutableSortedDictionary<PlayerId, RelicLoadout>.Empty;
+
+    /// <summary>
+    /// 可选：局外直接指定每名玩家带入件的 5 槽位置（下标 0–4，或 <c>null</c> 进列表；v0.1 §11.1）。
+    /// 未指定的玩家按 <see cref="SimulCarry.TargetSlots"/> 自动排槽。
+    /// </summary>
+    public ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>> CarrySlots { get; init; } = ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty;
 }
 
 /// <summary>部署校验的不通过原因类别（J2-3）。</summary>
@@ -122,13 +128,31 @@ public sealed record SimulBatchCheck(ImmutableArray<SimulBatchIssue> Issues)
 /// <summary>揭晓时公开的一名玩家的批次（0 枚即本回合不部署）。</summary>
 public sealed record SimulRevealedBatch(PlayerId Player, ImmutableArray<Placement> Placements);
 
-/// <summary>冲突中一名投入者的战力构成：基础战力 + 回合开始时与该格四邻相接（气边）的本人单位数 + 信物加成（simul-b 战鼓）。</summary>
+/// <summary>冲突战力演算的一步（base / support / relic，v0.1 §6.5 / §9.2）：按槽位顺序演算、原样记录供日志与结算演出消费。</summary>
+public sealed record SimulConflictStep(
+    string Kind,
+    string Label,
+    string Op,
+    int Operand,
+    int Before,
+    int After,
+    Coord? SourceCell = null,
+    int? RelicId = null,
+    int? SlotIndex = null);
+
+/// <summary>冲突中一名投入者的战力构成：基础战力 + 回合开始时与该格四邻相接（气边）的本人单位数 + 按槽位顺序的信物加成（战鼓 +1、军旗 ×2）。</summary>
 public sealed record SimulConflictEntrant(PlayerId Player, PieceType Type, int BasePower, int Support)
 {
-    /// <summary>信物加成（simul-b J3：生效战鼓件数 × <see cref="SimulRelicRules.UncalibratedWarDrumPower"/>，读锁定的配置）；没有为 0。</summary>
+    /// <summary>信物加成（simul-b 战鼓 +1、v0.1 军旗按槽位顺序 ×2 后的净增战力，读锁定的配置）；没有为 0。</summary>
     public int RelicBonus { get; init; }
 
-    public int Power => BasePower + Support + RelicBonus;
+    /// <summary>按顺序演算的战力步骤（base → support → 按槽位顺序的生效信物）。</summary>
+    public ImmutableArray<SimulConflictStep> Steps { get; init; } = [];
+
+    /// <summary>最终战力（含按槽位顺序的加乘计算）。未填步骤时等于 <c>BasePower + Support + RelicBonus</c>。</summary>
+    public int FinalPower { get; init; }
+
+    public int Power => Steps.IsDefaultOrEmpty ? BasePower + Support + RelicBonus : FinalPower;
 }
 
 /// <summary>一次掷骰：玩家与点数（1–6）。</summary>
@@ -270,10 +294,35 @@ public sealed record SimulRoundReport(
 
     /// <summary>本回合的信物取得 / 失去 / 临时槽退回记录（围杀之后、算势力之前，按信物编号；退回紧跟在失去之后）。</summary>
     public ImmutableArray<SimulRelicChange> RelicChanges { get; init; } = [];
+
+    /// <summary>结算前的势力快照（Stage 3 结算演出用；零随机）。</summary>
+    public SimulPowerSnapshot? PrevPower { get; init; }
+
+    /// <summary>结算前排名（自高到低）。</summary>
+    public ImmutableArray<PlayerId> PrevRanking { get; init; } = [];
+
+    /// <summary>结算后排名（自高到低）。</summary>
+    public ImmutableArray<PlayerId> NewRanking { get; init; } = [];
+
+    /// <summary>本回合新增（或易主）的活形锁定领地格。</summary>
+    public ImmutableArray<(Coord Coord, PlayerId Owner)> LockedAdded { get; init; } = [];
+
+    /// <summary>本回合解除锁定的原活形领地格。</summary>
+    public ImmutableArray<Coord> LockedRemoved { get; init; } = [];
+
+    /// <summary>下一回合的最终结算顺位（终局时为空）。</summary>
+    public ImmutableArray<PlayerId> NextOrder { get; init; } = [];
+
+    /// <summary>下一回合的顺位形成过程（含军旗前移步骤；终局时为 <c>null</c>）。</summary>
+    public SimulOrderFormation? NextOrderFormation { get; init; }
 }
 
-/// <summary>公开视图里的一名玩家：参赛状态、是否已提交（不含暂放内容）、手牌类型集合。</summary>
-public sealed record SimulSeatView(PlayerId Player, PlayerStatus Status, bool Submitted, ImmutableSortedSet<PieceType> HandTypes);
+/// <summary>公开视图里的一名玩家：参赛状态、是否已提交（不含暂放内容）、手牌类型集合与各类型准确数量（v0.1 §6.2 公开构筑）。</summary>
+public sealed record SimulSeatView(PlayerId Player, PlayerStatus Status, bool Submitted, ImmutableSortedSet<PieceType> HandTypes)
+{
+    /// <summary>各类型准确手牌数量（不含本回合未揭晓的暂放）。</summary>
+    public ImmutableSortedDictionary<PieceType, int> HandCounts { get; init; } = ImmutableSortedDictionary<PieceType, int>.Empty;
+}
 
 /// <summary>
 /// 新玩法的公开视图（J3）：盘面副本、活形分析、势力、顺位、每人提交状态与手牌类型集合、上一回合报告。

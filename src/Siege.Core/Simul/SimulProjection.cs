@@ -30,8 +30,19 @@ public sealed record SimulViewerPayload(
     SimulBatchCheck? OwnCheck,
     ImmutableSortedDictionary<int, PlayerId> ZoneOwners)
 {
-    /// <summary>新玩法信物的公开视图（simul-b J5）。投影盘面副本不带信物层（写不写给渲染用的副本留给 B3）。</summary>
+    /// <summary>新玩法信物的公开视图（simul-b J5）。</summary>
     public SimulRelicsView Relics { get; init; } = SimulRelicsView.Empty;
+
+    /// <summary>新玩法全员公开手牌数量（v0.1 §6.2，不含未揭晓的暂放）。</summary>
+    public ImmutableSortedDictionary<PlayerId, ImmutableSortedDictionary<PieceType, int>> PublicHandCounts { get; init; } =
+        ImmutableSortedDictionary<PlayerId, ImmutableSortedDictionary<PieceType, int>>.Empty;
+
+    /// <summary>活形内部已锁定归属的格（修复 D9：地图着色与修正势力统一）。</summary>
+    public ImmutableSortedDictionary<Coord, PlayerId> LockedTerritory { get; init; } =
+        ImmutableSortedDictionary<Coord, PlayerId>.Empty;
+
+    /// <summary>只剩 1 口气且非活形的濒危整体单位（v0.1 §4.2 最后退路威胁警告）。</summary>
+    public ImmutableArray<(Coord Cell, PlayerId Owner)> UrgentThreatCells { get; init; } = [];
 }
 
 /// <summary>
@@ -67,6 +78,8 @@ public static class SimulProjection
         };
 
         PowerSnapshot? power = flow.Power is { } p ? Corrected(p) : null;
+        LifeShapeReport life = LifeShapeReport.Analyze(board);
+        ImmutableArray<GroupLiberties> liberties = LibertySnapshot.Compute(board);
         ImmutableArray<PlayerFlowState> players = [.. flow.Players.Select(id => StateOf(flow, id))];
         var view = new MatchPublicView(
             board.BaseMap.Id,
@@ -86,7 +99,7 @@ public static class SimulProjection
             flow.Hands.PublicViews(),
             PassStreak: 0,
             Result: null,
-            LifeShapeReport.Analyze(board),
+            life,
             CarryInOut: false)
         {
             RoundCap = flow.RoundCap,
@@ -95,7 +108,7 @@ public static class SimulProjection
             RoundCapIsDefault = flow.RoundCap == MatchOptions.DefaultRoundCapFor(MapTier.Small),
         };
 
-        var supplement = new PublicSupplement(serialized, flow.Round, LibertySnapshot.Compute(board), Structures(flow), CurrentOrderReport: null, NextOrderForecast: null);
+        var supplement = new PublicSupplement(serialized, flow.Round, liberties, Structures(flow), CurrentOrderReport: null, NextOrderForecast: null);
 
         SimulBatchCheck? check = preparing ? flow.Check(viewer) : null;
         BatchPreview? preview = preparing ? Preview(flow, viewer, seat, check!) : null;
@@ -105,9 +118,46 @@ public static class SimulProjection
             .GroupBy(id => flow.SeatOf(id).BirthZone!.Value)
             .ToImmutableSortedDictionary(g => g.Key, g => g.Min());
 
+        ImmutableSortedDictionary<PlayerId, ImmutableSortedDictionary<PieceType, int>> handCounts =
+            flow.Players.ToImmutableSortedDictionary(id => id, flow.PublicHandCountsOf);
+
+        var lockedBuilder = ImmutableSortedDictionary.CreateBuilder<Coord, PlayerId>();
+        if (flow.Power is { } simulPower)
+        {
+            foreach (SimulPlayerPower pp in simulPower.Players)
+            {
+                foreach (Coord c in pp.LockedCells)
+                {
+                    lockedBuilder[c] = pp.Player;
+                }
+            }
+        }
+
+        var urgent = new SortedDictionary<Coord, PlayerId>();
+        foreach (GroupLiberties g in liberties)
+        {
+            if (g.Count != 1 || g.Stones.IsEmpty)
+            {
+                continue;
+            }
+
+            if (life.GroupLifeAt(g.Stones[0])?.Life == LifeState.Alive)
+            {
+                continue;
+            }
+
+            foreach (Coord c in g.Stones)
+            {
+                urgent[c] = g.Owner;
+            }
+        }
+
         return new SimulViewerPayload(viewer, view, supplement, flow.Hands.PrivateViewOf(viewer), preview, check, zones)
         {
             Relics = relics,
+            PublicHandCounts = handCounts,
+            LockedTerritory = lockedBuilder.ToImmutable(),
+            UrgentThreatCells = [.. urgent.Select(kv => (kv.Key, kv.Value))],
         };
     }
 

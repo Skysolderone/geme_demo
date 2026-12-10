@@ -34,6 +34,8 @@ public sealed partial class GameRoot
     private bool _destinationsShown;
     private readonly List<string> _supplyNotices = [];
     private readonly CarryPicker _picker = new();
+    private readonly SimulCarrySlotPicker _simulSlots = new();
+    private bool _supplySimul;
 
     /// <summary>命令行显式给了 <c>--profile=</c>（simul-c C3：<c>--simul-check</c> 只在显式给出时才读写档案）。</summary>
     private bool _carryProfileGiven;
@@ -108,6 +110,8 @@ public sealed partial class GameRoot
     private bool BeginSupply(MapData map, bool simul = false)
     {
         _picker.Clear();
+        _simulSlots.Clear();
+        _supplySimul = simul;
         _supplyRules = simul ? SimulTexts.SupplyRules : null;
         _supplyEffect = simul ? SimulTexts.RelicEffect : null;
         if (_carryPreview == "supply")
@@ -118,8 +122,13 @@ public sealed partial class GameRoot
             _picker.Add(RelicKind.WarDrum);
             _picker.ToggleInsured(0);
             _picker.Add(RelicKind.Watchtower);
+            if (simul)
+            {
+                _simulSlots.SyncFrom(_picker);
+            }
+
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect, CanReturn: true);   // 预览照首页进来的样子画出「返回首页」（没有首页时点了不动）
+            _supplyData = new SupplyPanelData([.. _supplyNotices], sample, _picker, string.Empty, CarryAllowed: true, Preview: true, _supplyRules, _supplyEffect, CanReturn: true, SimulSlots: simul ? _simulSlots : null);   // 预览照首页进来的样子画出「返回首页」（没有首页时点了不动）
             _dirty = true;
             return true;
         }
@@ -138,7 +147,7 @@ public sealed partial class GameRoot
         {
             // 版本不符：档案只读不写，本局关闭带入带出；提示仍在带入面板上显示，面板只剩"开始（不带入）"。
             _supplyMap = map;
-            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null);
+            _supplyData = new SupplyPanelData([.. _supplyNotices], RelicProfile.Empty, _picker, "本局不提供带入、局终不结算。", CarryAllowed: false, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null, SimulSlots: simul ? _simulSlots : null);
             _dirty = true;
             return true;
         }
@@ -165,7 +174,7 @@ public sealed partial class GameRoot
 
     private void RefreshSupplyData(string feedback)
     {
-        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null);
+        _supplyData = new SupplyPanelData([.. _supplyNotices], _carryStore!.Current, _picker, feedback, CarryAllowed: true, Preview: false, _supplyRules, _supplyEffect, CanReturn: _homeChoice is not null, SimulSlots: _supplySimul ? _simulSlots : null);
         _dirty = true;
     }
 
@@ -178,6 +187,8 @@ public sealed partial class GameRoot
         _hud.SupplyAddPressed += OnSupplyAdd;
         _hud.SupplyRemovePressed += OnSupplyRemove;
         _hud.SupplyInsurePressed += OnSupplyInsure;
+        _hud.SupplySlotSwapPressed += OnSupplySlotSwap;
+        _hud.SupplySlotRemovePressed += OnSupplySlotRemove;
         _hud.SupplyStartPressed += () => FinishSupply(_picker.Loadout);
         _hud.SupplyBackPressed += OnSupplyBack;
         _hud.AttachPicked += (coord, index) =>
@@ -214,6 +225,17 @@ public sealed partial class GameRoot
             return;
         }
 
+        if (_supplySimul)
+        {
+            if (_simulSlots.AddToFirstRiskOrEmpty(kind))
+            {
+                _simulSlots.CopyTo(_picker);
+                RefreshSupplyData(string.Empty);
+            }
+
+            return;
+        }
+
         _picker.Add(kind);
         RefreshSupplyData(string.Empty);
     }
@@ -222,6 +244,11 @@ public sealed partial class GameRoot
     {
         if (SupplyInteractive && _picker.Remove(index))
         {
+            if (_supplySimul)
+            {
+                _simulSlots.SyncFrom(_picker);
+            }
+
             RefreshSupplyData(string.Empty);
         }
     }
@@ -230,6 +257,29 @@ public sealed partial class GameRoot
     {
         if (SupplyInteractive && _picker.ToggleInsured(index))
         {
+            if (_supplySimul)
+            {
+                _simulSlots.SyncFrom(_picker);
+            }
+
+            RefreshSupplyData(string.Empty);
+        }
+    }
+
+    private void OnSupplySlotSwap(int a, int b)
+    {
+        if (SupplyInteractive && _supplySimul && _simulSlots.SwapSlots(a, b))
+        {
+            _simulSlots.CopyTo(_picker);
+            RefreshSupplyData(string.Empty);
+        }
+    }
+
+    private void OnSupplySlotRemove(int slot)
+    {
+        if (SupplyInteractive && _supplySimul && _simulSlots.RemoveSlot(slot))
+        {
+            _simulSlots.CopyTo(_picker);
             RefreshSupplyData(string.Empty);
         }
     }
@@ -250,6 +300,8 @@ public sealed partial class GameRoot
         _supplyCarryOff = false;
         _supplyNotices.Clear();
         _picker.Clear();
+        _simulSlots.Clear();
+        _supplySimul = false;
         _hud.HideSupply();
         ReenterMapSelect();
         GD.Print($"[carry] 带入面板返回首页：{_select!.CurrentId}（未开局，不扣库存、不写在途记录）");

@@ -40,6 +40,9 @@ public sealed record SimulEndgameRelic(int Id, RelicKind Kind, PlayerId Holder, 
     /// <summary>写回档案用的信物实例：带入件按带入者与保险标记，地图信物按刷出件。档案只按种类入库。</summary>
     public RelicToken Token => Carried ? RelicToken.Carried(Id, Kind, Holder, Insured) : RelicToken.Spawned(Id, Kind);
 
+    /// <summary>终局时这件信物是否生效装槽（v0.1 §12.1：用于计算终局奖池挑选额度；之后胜者整理带出不回溯修改）。</summary>
+    public bool EffectiveAtEnd { get; init; }
+
     public override string ToString() => $"#{Id} {Kind.DisplayName()}{(Carried ? "（带入）" : string.Empty)}";
 }
 

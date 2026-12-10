@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using Godot;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
 using Siege.Presentation.Style;
 
@@ -50,6 +52,41 @@ public partial class ShowSounds : Node
 
     private readonly AudioStreamWav[] _streams = new AudioStreamWav[Table.Length];
     private readonly AudioStreamPlayer[] _players = new AudioStreamPlayer[PoolSize];
+    private readonly Dictionary<RecruitRevealCue, AudioStreamWav> _recruitStreams = [];
+    private readonly Dictionary<SimulShowCue, AudioStreamWav> _simulShowStreams = [];
+
+    private static readonly (SimulShowCue Cue, Wave Wave, double StartHz, double EndHz, int DurationMs, double DecayPerSecond, double Gain)[] SimulShowVoiceSpecs =
+    [
+        (SimulShowCue.OrderShift, Wave.Triangle, 520, 680, 180, 12, 0.38),
+        (SimulShowCue.PlaceUnit, Wave.Triangle, 780, 920, 75, 40, 0.42),
+        (SimulShowCue.PlaceBuilding, Wave.Sine, 220, 140, 180, 16, 0.60),
+        (SimulShowCue.ConflictOmen, Wave.Triangle, 980, 1240, 140, 22, 0.48),
+        (SimulShowCue.ConflictZoomIn, Wave.Sine, 280, 440, 220, 10, 0.34),
+        (SimulShowCue.PowerTick, Wave.Triangle, 880, 1046, 85, 32, 0.36),
+        (SimulShowCue.DiceRoll, Wave.Noise, 0, 0, 140, 18, 0.38),
+        (SimulShowCue.DiceWin, Wave.Sine, 987.77, 1318.5, 220, 9, 0.50),
+        (SimulShowCue.ClashAttack, Wave.Noise, 0, 0, 110, 26, 0.52),
+        (SimulShowCue.ClashKo, Wave.Sine, 260, 110, 210, 14, 0.55),
+        (SimulShowCue.CaptureBoom, Wave.Noise, 0, 0, 170, 16, 0.58),
+        (SimulShowCue.TerritoryLock, Wave.Sine, 587.33, 880, 200, 10, 0.42),
+        (SimulShowCue.RelicGain, Wave.Sine, 1046.5, 1567.98, 220, 8, 0.45),
+        (SimulShowCue.RelicLost, Wave.Sine, 523.25, 349.23, 220, 10, 0.42),
+        (SimulShowCue.RelicPulse, Wave.Sine, 880, 1174.66, 150, 16, 0.46),
+        (SimulShowCue.RelicMultPulse, Wave.Sine, 1046.5, 1760, 240, 8, 0.58),
+        (SimulShowCue.SettlementOpen, Wave.Sine, 392, 523.25, 200, 11, 0.40),
+        (SimulShowCue.ScoreRoll, Wave.Triangle, 660, 880, 110, 24, 0.38),
+        (SimulShowCue.RankSwap, Wave.Sine, 783.99, 1046.5, 180, 12, 0.44),
+        (SimulShowCue.RankingSync, Wave.Sine, 523.25, 783.99, 220, 10, 0.44),
+    ];
+
+    private static readonly (RecruitRevealCue Cue, Wave Wave, double StartHz, double EndHz, int DurationMs, double DecayPerSecond, double Gain)[] RecruitVoiceSpecs =
+    [
+        (RecruitRevealCue.BannerIn, Wave.Sine, 330, 523.25, 280, 7, 0.48),
+        (RecruitRevealCue.BannerOut, Wave.Sine, 523.25, 392, 200, 10, 0.35),
+        (RecruitRevealCue.CardFlip, Wave.Triangle, 660, 880, 95, 28, 0.38),
+        (RecruitRevealCue.CardFlipHighRarity, Wave.Sine, 880, 1318.5, 220, 9, 0.52),
+        (RecruitRevealCue.RevealAllStart, Wave.Triangle, 587.33, 987.77, 170, 14, 0.40),
+    ];
 
     /// <summary>已合成的波形段数（启动日志用）。</summary>
     public int VoiceCount => Table.Length;
@@ -60,6 +97,16 @@ public partial class ShowSounds : Node
         for (int i = 0; i < Table.Length; i++)
         {
             _streams[i] = Synthesize(Table[i]);
+        }
+
+        foreach ((RecruitRevealCue cue, Wave wave, double startHz, double endHz, int ms, double decay, double gain) in RecruitVoiceSpecs)
+        {
+            _recruitStreams[cue] = SynthesizeSpec((uint)(0x5A17u + (int)cue), wave, startHz, endHz, ms, decay, gain);
+        }
+
+        foreach ((SimulShowCue cue, Wave wave, double startHz, double endHz, int ms, double decay, double gain) in SimulShowVoiceSpecs)
+        {
+            _simulShowStreams[cue] = SynthesizeSpec((uint)(0x7B31u + (int)cue), wave, startHz, endHz, ms, decay, gain);
         }
 
         for (int i = 0; i < PoolSize; i++)
@@ -118,28 +165,79 @@ public partial class ShowSounds : Node
         throw new System.ArgumentOutOfRangeException(nameof(cue), cue, "参数表里没有这种提示。");
     }
 
-    /// <summary>把一条参数合成成 16-bit 单声道 PCM：5 ms 起音避免爆音，随后按指数衰减；双音在时长中点切换频率。</summary>
-    private static AudioStreamWav Synthesize(Voice voice)
+    /// <summary>播放新玩法盲盒征召音效提示（不影响经典模式 <see cref="Table"/> 与 <see cref="VoiceCount"/>）。</summary>
+    public void PlayRecruitCues(ImmutableArray<RecruitRevealCue> cues)
     {
-        int samples = MixRate * voice.DurationMs / 1000;
+        if (cues.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (RecruitRevealCue cue in cues)
+        {
+            if (_recruitStreams.TryGetValue(cue, out AudioStreamWav? stream))
+            {
+                PlayStream(stream, 0f, 1f);
+            }
+        }
+    }
+
+    /// <summary>播放新玩法两段六阶段回合结算演出音效提示（不影响经典模式 <see cref="Table"/> 与 <see cref="VoiceCount"/>）。</summary>
+    public void PlaySimulCues(ImmutableArray<SimulShowCue> cues)
+    {
+        if (cues.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (SimulShowCue cue in cues)
+        {
+            if (_simulShowStreams.TryGetValue(cue, out AudioStreamWav? stream))
+            {
+                PlayStream(stream, 0f, 1f);
+            }
+        }
+    }
+
+    private void PlayStream(AudioStreamWav stream, float volumeDb, float pitchScale)
+    {
+        AudioStreamPlayer? free = System.Array.Find(_players, p => !p.Playing);
+        if (free is null)
+        {
+            return;
+        }
+
+        free.Stream = stream;
+        free.VolumeDb = volumeDb;
+        free.PitchScale = pitchScale;
+        free.Play();
+    }
+
+    private static AudioStreamWav Synthesize(Voice voice) =>
+        SynthesizeSpec(0x9E3779B9u ^ (uint)voice.Cue, voice.Wave, voice.StartHz, voice.EndHz, voice.DurationMs, voice.DecayPerSecond, voice.Gain);
+
+    /// <summary>把一条参数合成成 16-bit 单声道 PCM：5 ms 起音避免爆音，随后按指数衰减；双音在时长中点切换频率。</summary>
+    private static AudioStreamWav SynthesizeSpec(uint noiseSeed, Wave wave, double startHz, double endHz, int durationMs, double decayPerSecond, double gain)
+    {
+        int samples = MixRate * durationMs / 1000;
         int attack = MixRate * 5 / 1000;
         var data = new byte[samples * 2];
-        uint noise = 0x9E3779B9u ^ (uint)voice.Cue;   // 固定种子：每次启动逐样本相同
+        uint noise = noiseSeed;   // 固定种子：每次启动逐样本相同
         double phase = 0d;
         for (int i = 0; i < samples; i++)
         {
             double t = (double)i / MixRate;
-            double hz = i * 2 < samples ? voice.StartHz : voice.EndHz;
+            double hz = i * 2 < samples ? startHz : endHz;
             phase += hz / MixRate;
             phase -= System.Math.Floor(phase);
-            double raw = voice.Wave switch
+            double raw = wave switch
             {
                 Wave.Sine => System.Math.Sin(phase * System.Math.Tau),
                 Wave.Triangle => (4d * System.Math.Abs(phase - 0.5d)) - 1d,
                 _ => NextNoise(ref noise),
             };
 
-            double envelope = System.Math.Exp(-voice.DecayPerSecond * t);
+            double envelope = System.Math.Exp(-decayPerSecond * t);
             if (i < attack)
             {
                 envelope *= (double)i / attack;
@@ -152,7 +250,7 @@ public partial class ShowSounds : Node
                 envelope *= (double)tail / attack;
             }
 
-            short sample = (short)System.Math.Round(System.Math.Clamp(raw * envelope * voice.Gain, -1d, 1d) * short.MaxValue);
+            short sample = (short)System.Math.Round(System.Math.Clamp(raw * envelope * gain, -1d, 1d) * short.MaxValue);
             data[i * 2] = (byte)(sample & 0xFF);
             data[(i * 2) + 1] = (byte)((sample >> 8) & 0xFF);
         }

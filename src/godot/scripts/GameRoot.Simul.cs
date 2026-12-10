@@ -6,6 +6,7 @@ using Siege.Core.Simul;
 using Siege.Presentation.Camera;
 using Siege.Presentation.Hud;
 using Siege.Presentation.Layers;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
 using Siege.Presentation.Text;
 using Siege.Presentation.Visibility;
@@ -70,6 +71,15 @@ public sealed partial class GameRoot
 
     /// <summary>--simul-check 等本机拿到信物的最晚回合（E12）。</summary>
     private const int SimulCheckRelicDeadline = 12;
+
+    /// <summary>新玩法两段六阶段结算演出控制器（2026-11-21-clash-turn-settlement-presentation-design.md）。</summary>
+    private readonly SimulPresentationDirector _simulShow = new();
+
+    /// <summary>新玩法冲突特写拉近前保存的相机位姿，演出结束或跳过后恢复。</summary>
+    private CameraPose? _simulSavedCamera;
+
+    /// <summary>新玩法六阶段结算演出是否正在播放。</summary>
+    private bool SimulShowPlaying => !_simulShow.IsFinished;
 
     /// <summary><c>--simul-panel</c>：<c>--simul-hold</c> 停住时打开信物插槽面板（截图用）。</summary>
     private bool _simulPanelShot;
@@ -148,7 +158,32 @@ public sealed partial class GameRoot
     {
         _hud.SimulTypeSelected += type => SimulDo(s => s.SelectedType = type);
         _hud.SimulRecruitOpened += () => SimulDo(s => s.OpenRecruit());
-        _hud.SimulRecruitPicked += index => SimulDo(s => s.Pick(index));
+        _hud.SimulRecruitCardClicked += index =>
+        {
+            if (_simul is null || ShowPlaying || _simul.RecruitReveal.Snapshot.BannerBlocksInput)
+            {
+                return;
+            }
+
+            (RecruitCardClickResult result, ImmutableArray<RecruitRevealCue> cues) = _simul.ClickRecruitCard(index);
+            _sounds?.PlayRecruitCues(cues);
+            _hud.StepSimulRecruitVisuals(_simul);
+            if (result == RecruitCardClickResult.PickRequested)
+            {
+                _dirty = true;
+            }
+        };
+        _hud.SimulRecruitRevealAllPressed += () =>
+        {
+            if (_simul is null || ShowPlaying || _simul.RecruitReveal.Snapshot.BannerBlocksInput)
+            {
+                return;
+            }
+
+            ImmutableArray<RecruitRevealCue> cues = _simul.RevealAllRecruit();
+            _sounds?.PlayRecruitCues(cues);
+            _hud.StepSimulRecruitVisuals(_simul);
+        };
         _hud.SimulRecruitClosed += () => SimulDo(s => s.CloseRecruit());
         _hud.SimulSubmitPressed += () => SimulDo(s => s.Submit());
         _hud.SimulSkipPressed += () => SimulDo(s => s.SubmitEmpty());
@@ -167,6 +202,8 @@ public sealed partial class GameRoot
         _hud.SimulRelicListPressed += id => SimulDo(s => s.ClickRelic(id));
         _hud.SimulRelicSlotPressed += slot => SimulDo(s => s.ClickSlot(slot));
         _hud.SimulRelicCommandPressed += command => SimulDo(s => s.RelicCommand(command));
+        _hud.SimulShowSkipPressed += SkipSimulShow;
+        _hud.SimulShowSummaryInteractPressed += () => _simulShow.InteractSummaryPanel();
     }
 
     private void SimulDo(System.Action<SimulSession> action)
@@ -189,6 +226,8 @@ public sealed partial class GameRoot
         _board.SimulMode = true;   // simul-b B3 E3：预告标签按"回合"写
         _board.Build(_simul.World.Board(), _simul.ZoneOwners);
         FocusHome(opening: true);
+        _simul.BeginRecruitReveal(skipBanner: false, instant: Unattended || _simulCheck || _simul.FastForward);
+        _sounds?.PlayRecruitCues(_simul.RecruitReveal.DrainCues());
         _dirty = true;
         GD.Print($"[simul] 新玩法开局：地图 {CurrentMap.Id}，对局种子 {_matchSeed}，你是 {Labels.Player(_simul.Me)}，出生座位 {BirthZoneLabel.Of(zone)}，结算顺位 {string.Join(" > ", _simul.World.Public.View.ActionOrder.Select(Labels.Player))}");
         PrintSimulCarryStart();
@@ -204,6 +243,12 @@ public sealed partial class GameRoot
                 AdvanceShow(delta);
             }
 
+            return;
+        }
+
+        if (SimulShowPlaying)
+        {
+            AdvanceSimulShow(delta);
             return;
         }
 
@@ -242,6 +287,19 @@ public sealed partial class GameRoot
         {
             DriveSimulEndgame();   // simul-c C3：终局清算与写回（见 GameRoot.SimulCarry）
             return;
+        }
+
+        if (_simul.CanEdit && !Unattended && !_simulCheck && !_simul.FastForward)
+        {
+            int stepMs = System.Math.Max(1, (int)System.Math.Round(delta * 1000d));
+            bool bannerBefore = _simul.RecruitReveal.Snapshot.BannerBlocksInput;
+            ImmutableArray<RecruitRevealCue> recruitCues = _simul.RecruitReveal.Advance(stepMs);
+            _sounds?.PlayRecruitCues(recruitCues);
+            _hud.StepSimulRecruitVisuals(_simul);
+            if (bannerBefore && !_simul.RecruitReveal.Snapshot.BannerBlocksInput)
+            {
+                _dirty = true;
+            }
         }
 
         if (!_simul.MyPrepDone)
@@ -307,7 +365,7 @@ public sealed partial class GameRoot
             return;
         }
 
-        (SimulRoundReport report, ImmutableArray<SettlementBeat> beats) = _simul.Resolve();
+        (SimulRoundReport report, ImmutableArray<SettlementBeat> beats, SimulSettlementPlan plan) = _simul.Resolve();
         GD.Print($"[simul] 第 {report.Round} 回合揭晓：部署 {report.SubmittedCount}、落下 {report.Landed.Length}、冲突 {report.Conflicts.Length}、掷骰 {report.DiceRolled}、"
             + $"移除 {report.Captures.Sum(s => s.Removed.Length)}；势力 {string.Join(" ", report.Power.Players.Select(p => $"{Labels.Player(p.Player)}={p.Total}"))}"
             + (report.EndReason is { } end ? $"；终局：{Labels.SimulEndReason(end)}" : string.Empty));
@@ -320,31 +378,137 @@ public sealed partial class GameRoot
         TurnFlash flash = TurnFlash.Of(beats);
         if ((Unattended || _simulCheckFast || _simul.FastForward) && !ShotShowWants(beats))
         {
-            // 无人值守：演出零时长（与经典的无人值守口径相同）；--shot-show=conflict 等到含冲突的那次揭晓才按正常时长播。
+            // 无人值守：演出零时长（与经典的无人值守口径相同）。
             BeginShow(beats, ShowDuration.Zero, "新玩法");
+            _simulShow.Start(plan, instant: true);
             _flash = flash;
             _flashTimer = FlashSeconds;
+            _simulLastShowMs = _show.TotalDurationMs;
+        }
+        else if (ShotShowWants(beats))
+        {
+            // --shot-show=conflict：保留经典冲突节拍截图路径。
+            _pendingFlash = flash;
+            BeginShow(beats, ShowDuration.Normal, "新玩法");
+            _simulLastShowMs = _show.TotalDurationMs;
         }
         else
         {
+            // 正常有人值守对局与 --simul-check 首回合：播两段六阶段回合结算演出。
             _pendingFlash = flash;
-            BeginShow(beats, ShowDuration.Normal, "新玩法");
+            _simulSavedCamera = _board.Rig.Pose;
+            _simulShow.Start(plan, instant: false);
+            _hud.SetTurnSummary(null, default);
+            _simulLastShowMs = _simulShow.TotalDurationMs;
         }
 
-        _simulLastShowMs = _show.TotalDurationMs;
         _aiTimer = 0d;
         _dirty = true;
+    }
+
+    private void AdvanceSimulShow(double delta)
+    {
+        if (_simulShow.State.SummaryOverlay is { CanInteract: true } && _simulCheck)
+        {
+            _simulShow.InteractSummaryPanel();
+        }
+
+        int baseMs = System.Math.Max(1, (int)System.Math.Round(delta * 1000d));
+        int factor = _simulCheck ? 4 : FastHeld() ? ShowTimeline.SpeedUpFactor : 1;
+        ImmutableArray<SimulShowCue> cues = _simulShow.Advance(baseMs * factor);
+        _sounds?.PlaySimulCues(cues);
+
+        if (_simulShow.IsFinished)
+        {
+            FinishSimulShow();
+            return;
+        }
+
+        SimulPresentationState state = _simulShow.State;
+        UpdateSimulShowCamera(state);
+        _board.RefreshShow(CurrentWorld, _layers.Treatment, state.BoardMask);
+        _board.ApplySimulShow(state, CurrentWorld.Board());
+        _hud.RefreshSimulShow(CurrentWorld, state, _simulShow.Plan!.Round, c => _board.ProjectCellTop(c));
+    }
+
+    private void UpdateSimulShowCamera(SimulPresentationState state)
+    {
+        if (_simulSavedCamera is not { } saved)
+        {
+            return;
+        }
+
+        if (state.ActiveConflict is { } conf && conf.CameraZoomPermille > 0)
+        {
+            float zt = conf.CameraZoomPermille / 1000f;
+            (float cx, float cz) = _board.PlaneCenterOf(conf.Coord);
+            float targetDist = System.Math.Clamp(saved.Distance / 1.9f, _board.Rig.Nearest, _board.Rig.Farthest);
+            float fx = saved.FocusX + ((cx - saved.FocusX) * zt);
+            float fz = saved.FocusZ + ((cz - saved.FocusZ) * zt);
+            float dist = saved.Distance + ((targetDist - saved.Distance) * zt);
+            _board.Rig.Set(new CameraPose(fx, fz, dist));
+            ApplyCamera("冲突特写");
+        }
+        else if (_board.Rig.Pose != saved)
+        {
+            _board.Rig.Set(saved);
+            ApplyCamera("结算镜头复原");
+        }
+    }
+
+    private void OnSimulShowSpacePressed()
+    {
+        if (SimulShowPlaying)
+        {
+            _simulShow.InteractSummaryPanel();
+        }
+    }
+
+    private void SkipSimulShow()
+    {
+        if (!SimulShowPlaying)
+        {
+            return;
+        }
+
+        _simulShow.Skip();
+        FinishSimulShow();
+    }
+
+    private void FinishSimulShow()
+    {
+        if (_simulSavedCamera is { } saved)
+        {
+            _board.Rig.Set(saved);
+            ApplyCamera("结算演出结束");
+            _simulSavedCamera = null;
+        }
+
+        _board.ClearSimulShow();
+        _hud.ClearSimulShow();
+        _flash = _pendingFlash with { Edits = _flash.Edits };
+        _pendingFlash = TurnFlash.None;
+        _flashTimer = FlashSeconds;
+        _dirty = true;
+
+        if (_simul is not null && !_simul.IsOver)
+        {
+            _simul.BeginRecruitReveal(skipBanner: false, instant: Unattended || _simulCheck || _simulCheckFast || _simul.FastForward);
+            _sounds?.PlayRecruitCues(_simul.RecruitReveal.DrainCues());
+        }
     }
 
     /// <summary>新玩法的整页刷新（取代 <c>RefreshViews</c> 在新玩法开局之后的部分）。</summary>
     private void RefreshViewsSimul()
     {
         SimulSession simul = _simul!;
-        ShowMask mask = ShownMask();
+        ShowMask mask = SimulShowPlaying ? _simulShow.State.BoardMask : ShownMask();
         ViewerWorld world = simul.World;
         _board.Refresh(world, _layers.Active, _layers.Reading, _layers.Treatment, LibertyThresholds.Default, _flash, _hover, mask);
         // 可部署格铺色（D5）：只在本机准备中、未提交、不在演出中时铺；数据只来自 Core。
         _board.SetDeployable(simul.CanEdit && !ShowPlaying ? simul.DeployableCells : []);
+        _board.SetLockedTerritory(simul.Payload.LockedTerritory);
+        _board.SetUrgentThreats(simul.Payload.UrgentThreatCells);
         _hud.SetHoverReadout(HoverReadout.Of(_hover, world.Board()));
         _minimap.Visible = false;
         _hud.OverviewActive = _board.Rig.IsOverview;
@@ -367,7 +531,7 @@ public sealed partial class GameRoot
             return;
         }
 
-        if (!ShowPlaying)
+        if (!ShowPlaying && !_simul.RecruitReveal.Snapshot.BannerBlocksInput)
         {
             _simul.ToggleStage(coord);
             _dirty = true;
@@ -380,7 +544,7 @@ public sealed partial class GameRoot
     /// </summary>
     private bool HandleSimulInput(InputEvent @event)
     {
-        if (_simul is null || ShowPlaying)
+        if (_simul is null || ShowPlaying || _simul.RecruitReveal.Snapshot.BannerBlocksInput)
         {
             return false;
         }

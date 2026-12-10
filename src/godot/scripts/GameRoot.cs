@@ -1607,8 +1607,8 @@ public sealed partial class GameRoot : Node3D
 
     // ---------- 结算演出（settlement-show）：节拍来自会话层，时间线与遮罩都在 Siege.Presentation.Show，这里只推进、取遮罩、画 ----------
 
-    /// <summary>演出是否正在播放。</summary>
-    private bool ShowPlaying => !_show.IsFinished;
+    /// <summary>演出是否正在播放（经典时间线或新玩法两段六阶段演出）。</summary>
+    private bool ShowPlaying => !_show.IsFinished || SimulShowPlaying;
 
     /// <summary>
     /// 本机玩家确认 / Pass 后（输入处理里已结算并重建世界）把会话层生成的节拍取来开演；无人值守（自动演示自己也会确认）零时长。
@@ -2097,6 +2097,11 @@ public sealed partial class GameRoot : Node3D
     /// </summary>
     private void UpdateCamera(double delta)
     {
+        if (SimulShowPlaying)
+        {
+            return;
+        }
+
         Vector2 size = SyncAspect();
         float right = Input.GetActionStrength(InputBindings.CameraRightAction) - Input.GetActionStrength(InputBindings.CameraLeftAction);
         float up = Input.GetActionStrength(InputBindings.CameraUpAction) - Input.GetActionStrength(InputBindings.CameraDownAction);
@@ -2279,12 +2284,16 @@ public sealed partial class GameRoot : Node3D
 
             if (action == InputBindings.CameraHomeAction && @event.IsActionPressed(action))
             {
-                // 演出期间空格是提速（按住状态由 AdvanceShow 逐帧轮询），不回家；非演出期间仍是镜头回家。
+                // 演出期间空格是提速或提前跳过总结停留，不回家；非演出期间仍是镜头回家。
                 if (!ShowPlaying)
                 {
                     _follow.ManualInput(opponentActing: !MyTurnNow);
                     FocusHome(opening: false);
                     _dirty = true;
+                }
+                else if (SimulShowPlaying)
+                {
+                    OnSimulShowSpacePressed();
                 }
             }
             else if (action == InputBindings.CameraOverviewAction && @event.IsActionPressed(action))

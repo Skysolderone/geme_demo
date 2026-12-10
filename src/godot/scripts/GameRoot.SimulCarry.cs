@@ -33,6 +33,9 @@ public sealed partial class GameRoot
     /// <summary>新玩法带入面板「开始」时记下的本机清单（可为空清单）；带入带出关闭为 <c>null</c>。</summary>
     private RelicLoadout? _simulCarry;
 
+    /// <summary>新玩法带入面板「开始」时记下的本机 5 槽显式槽位下标（v0.1 §11.1）。</summary>
+    private ImmutableArray<int?>? _simulCarrySlots;
+
     /// <summary><c>--simul-carry=K</c>：探针里全员按 AI 抽取带入的件数（0 = 不带入）。</summary>
     private int _simulCarryAll;
 
@@ -159,6 +162,7 @@ public sealed partial class GameRoot
         if (_supplyCarryOff)
         {
             _simulCarry = null;
+            _simulCarrySlots = null;
         }
         else
         {
@@ -169,6 +173,7 @@ public sealed partial class GameRoot
             }
 
             _simulCarry = mine;
+            _simulCarrySlots = _supplySimul && _simulSlots.Count == mine.Count ? _simulSlots.ExplicitSlots : null;
         }
 
         _supplyMap = null;
@@ -185,7 +190,7 @@ public sealed partial class GameRoot
     {
         bool carryOn = _carryStore is not null && _simulCarry is not null;
         int? cap = _simulFinish ? _rounds : _simulCheck ? SimulCheckCarryRoundCap : null;   // --simul-check 两种跑法都在回合上限终局后走清算面板
-        SimulSession session = SimulSession.Start(CurrentMap, _matchSeed, zone, carryOn ? _simulCarry : null, _simulCarryAll, cap);
+        SimulSession session = SimulSession.Start(CurrentMap, _matchSeed, zone, carryOn ? _simulCarry : null, _simulCarryAll, cap, carryOn ? _simulCarrySlots : null);
         if (carryOn)
         {
             // 对局标识只用于在途记录的"同一局只结算一次"：种子 + 计时器读数（不参与任何对局随机），加 simul- 前缀以便在档案里区分。

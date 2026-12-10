@@ -60,7 +60,8 @@ public sealed class SimulFlow
         _relics = new SimulRelicLedger(players);
         foreach ((PlayerId p, RelicLoadout loadout) in options.CarryIn)
         {
-            _relics.Carry(p, loadout);
+            ImmutableArray<int?>? explicitSlots = options.CarrySlots.TryGetValue(p, out ImmutableArray<int?> specified) ? specified : null;
+            _relics.Carry(p, loadout, explicitSlots);
         }
 
         _s0 = board.Clone();
@@ -123,6 +124,16 @@ public sealed class SimulFlow
             {
                 throw new ArgumentException($"{p} 的带入清单不合规：{refusal}。", nameof(options));
             }
+        }
+
+        foreach ((PlayerId p, ImmutableArray<int?> slots) in options.CarrySlots)
+        {
+            if (!options.CarryIn.TryGetValue(p, out RelicLoadout? loadout))
+            {
+                throw new ArgumentException($"指定了 {p} 的带入槽位，但未提供带入清单。", nameof(options));
+            }
+
+            SimulCarry.ValidateSlots(loadout, slots);
         }
 
         ScoringVersions.RequireValid(options.ScoringVersion);
@@ -443,6 +454,15 @@ public sealed class SimulFlow
 
         Stage = SimulStage.Resolving;
         ImmutableArray<PlayerId> order = _order;
+        SimulOrderFormation? currentFormation = _formation;
+        ImmutableArray<SimulMapRelic> currentLanded = _landedThisRound;
+        RelicForecast? currentForecast = _forecastThisRound;
+        ImmutableArray<SimulRelicChange> currentStartChanges = _startChanges;
+        SimulPowerSnapshot prevPower = Power!;
+        ImmutableArray<PlayerId> prevRanking = RankPlayers(prevPower, order);
+        Dictionary<Coord, PlayerId> prevLocked = prevPower.Players
+            .SelectMany(p => p.LockedCells.Select(c => (c, p.Player)))
+            .ToDictionary(x => x.c, x => x.Player);
 
         // 全员提交（统一揭晓）起信物配置锁定到本回合结算完成（Q01）：结算期间没有任何换装入口；记下锁定时的配置供报告与日志。
         ImmutableArray<SimulLoadoutView> locked = _relics.Loadouts(Round, _readAtStart);
@@ -457,9 +477,9 @@ public sealed class SimulFlow
         }
 
         // 5. 冲突：只读 S0。
-        // 战鼓读锁定的配置（J3）：本人每个投入冲突的单位战力 + 生效件数。
+        // 读锁定的信物配置，按槽位顺序应用（战鼓 +1、军旗 ×2）。
         ImmutableArray<SimulConflict> conflicts = SimulRules.ResolveConflicts(_s0, batches, _dice,
-            p => _relics.EffectiveCount(p, RelicKind.WarDrum, Round) * SimulRelicRules.UncalibratedWarDrumPower);
+            p => _relics.EffectiveOrdered(p, Round));
         Dictionary<Coord, PlayerId> winnerAt = conflicts.ToDictionary(c => c.Cell, c => c.Winner);
 
         // 6. 落下：存活的部署同时放上正式盘面，再应用存活的改造（结算顺位靠前者优先，同目标的后者作废）。
@@ -525,18 +545,9 @@ public sealed class SimulFlow
             : RoundCap > 0 && Round >= RoundCap ? SimulEndReason.RoundCap
             : null;
 
-        var report = new SimulRoundReport(Round, order, batches, conflicts, landed.ToImmutable(), editOutcomes.ToImmutable(),
-            captures.ToImmutable(), Power!, end)
-        {
-            OrderFormation = _formation,
-            RelicsLanded = _landedThisRound,
-            RelicForecast = _forecastThisRound,
-            RoundStartRelicChanges = _startChanges,
-            Loadouts = locked,
-            RelicChanges = relicChanges,
-        };
-        _reports.Add(report);
-
+        int settledRound = Round;
+        ImmutableArray<PlayerId> nextOrder = [];
+        SimulOrderFormation? nextFormation = null;
         if (end is { } reason)
         {
             Finish(reason);
@@ -545,20 +556,63 @@ public sealed class SimulFlow
         {
             // 10. 回合结束：按本回合势力生成下一回合顺位（没有任何淘汰）。
             StartRound(NextOrder());
+            nextOrder = _order;
+            nextFormation = _formation;
         }
+
+        SimulPowerSnapshot finalPower = Power!;
+        ImmutableArray<PlayerId> newRanking = RankPlayers(finalPower, order);
+        Dictionary<Coord, PlayerId> nextLocked = finalPower.Players
+            .SelectMany(p => p.LockedCells.Select(c => (c, p.Player)))
+            .ToDictionary(x => x.c, x => x.Player);
+        ImmutableArray<(Coord Coord, PlayerId Owner)> lockedAdded =
+        [
+            .. nextLocked
+                .Where(kv => !prevLocked.TryGetValue(kv.Key, out PlayerId oldOwner) || oldOwner != kv.Value)
+                .OrderBy(kv => kv.Key)
+                .Select(kv => (kv.Key, kv.Value)),
+        ];
+        ImmutableArray<Coord> lockedRemoved =
+        [
+            .. prevLocked.Keys
+                .Where(c => !nextLocked.ContainsKey(c))
+                .OrderBy(c => c),
+        ];
+
+        var report = new SimulRoundReport(settledRound, order, batches, conflicts, landed.ToImmutable(), editOutcomes.ToImmutable(),
+            captures.ToImmutable(), finalPower, end)
+        {
+            OrderFormation = currentFormation,
+            RelicsLanded = currentLanded,
+            RelicForecast = currentForecast,
+            RoundStartRelicChanges = currentStartChanges,
+            Loadouts = locked,
+            RelicChanges = relicChanges,
+            PrevPower = prevPower,
+            PrevRanking = prevRanking,
+            NewRanking = newRanking,
+            LockedAdded = lockedAdded,
+            LockedRemoved = lockedRemoved,
+            NextOrder = nextOrder,
+            NextOrderFormation = nextFormation,
+        };
+        _reports.Add(report);
 
         return report;
     }
 
     // ---------- 公开视图 ----------
 
-    /// <summary>公开视图：盘面副本、活形、势力、顺位、每人提交状态与手牌类型集合。不含任何人的暂放内容。</summary>
+    /// <summary>公开视图：盘面副本、活形、势力、顺位、每人提交状态与手牌全公开数量（v0.1 §6.2）。不含任何人的暂放内容。</summary>
     public SimulPublicView PublicView()
     {
         GameBoard board = Board.Clone();
         ImmutableArray<SimulSeatView> seats =
         [
-            .. _players.Select(p => new SimulSeatView(p, _seats[p].Status, _seats[p].Submitted, Hands.PublicView(p).Types)),
+            .. _players.Select(p => new SimulSeatView(p, _seats[p].Status, _seats[p].Submitted, Hands.PublicView(p).Types)
+            {
+                HandCounts = PublicHandCountsOf(p),
+            }),
         ];
         return new SimulPublicView(Round, Phase, _order, board, LifeShapeReport.Analyze(board), Power, seats,
             _reports.Count > 0 ? _reports[^1] : null, Result)
@@ -568,6 +622,10 @@ public sealed class SimulFlow
             Endgame = Endgame?.View(),
         };
     }
+
+    /// <summary>v0.1 §6.2 公开手牌（类型与数量，不含暂放与征召候选）。</summary>
+    internal ImmutableSortedDictionary<PieceType, int> PublicHandCountsOf(PlayerId player) =>
+        Hands.PrivateViewOf(player).Entries.ToImmutableSortedDictionary(kv => kv.Key, kv => kv.Value.Total);
 
     /// <summary>按观察者投影出现有表现层能吃的公开快照、补充载荷、本人手牌与本人暂放预演（<see cref="SimulProjection.For"/>）。零副作用。</summary>
     public SimulViewerPayload PublishFor(PlayerId viewer) => SimulProjection.For(this, viewer);
@@ -656,6 +714,17 @@ public sealed class SimulFlow
         return InitiativeOrder.Generate(Round, entries).NextOrder;
     }
 
+    private static ImmutableArray<PlayerId> RankPlayers(SimulPowerSnapshot power, ImmutableArray<PlayerId> order) =>
+    [
+        .. power.Players
+            .OrderBy(p => p.Status != PlayerStatus.Active ? 1 : 0)
+            .ThenByDescending(p => p.Total)
+            .ThenByDescending(p => p.ScoredTerritory.Length)
+            .ThenBy(p => order.IndexOf(p.Player) is int idx && idx >= 0 ? idx : int.MaxValue)
+            .ThenBy(p => p.Player.Value)
+            .Select(p => p.Player),
+    ];
+
     /// <summary>孤立自绝：盘面上仍然无气的整体的全部单位，不论属于谁，按坐标序。</summary>
     private static ImmutableArray<CapturedStone> Isolated(GameBoard board)
     {
@@ -736,7 +805,7 @@ public sealed class SimulFlow
                 RelicPlayerOutcome outcome = resigned
                     ? RelicPlayerOutcome.Resigned(seat.RankAtResign, seat.ResignedInRound ?? Round)
                     : RelicPlayerOutcome.Finished(standings.First(s => s.Player == p).Rank);
-                return new SimulEndgameSeat(p, role, _relics.Holdings(p), resigned ? seat.SafeAtResign : [], outcome);
+                return new SimulEndgameSeat(p, role, _relics.Holdings(p, Round), resigned ? seat.SafeAtResign : [], outcome);
             }),
         ];
         return new SimulEndgameInput(seats, winners);

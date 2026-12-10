@@ -155,6 +155,8 @@ public sealed partial class Hud : CanvasLayer
 
         // 飞向个人卡片的光与卡片周围的火花盖在面板之上（power-map）。
         BuildPowerBurstOverlay();
+        BuildSimulRecruitBanner();
+        BuildSimulShowOverlays();
     }
 
     /// <summary>插旗提示里是否带一行推屏说明：只在一屏看不全的地图上显示（一屏看全的 v4 上插旗画面保持原样）。</summary>

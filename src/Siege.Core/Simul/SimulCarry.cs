@@ -47,6 +47,59 @@ public static class SimulCarry
     }
 
     /// <summary>
+    /// 校验局外指定的 5 槽位置（v0.1 §11.1）：长度须等于清单件数；每个槽号在 <c>0..4</c> 或为 <c>null</c>（进列表），且不重复；
+    /// 槽 <c>0..1</c>（安全槽）上的件须勾保险，槽 <c>2..4</c>（风险槽）或列表上的件须未勾保险。
+    /// </summary>
+    public static ImmutableArray<int?> ValidateSlots(RelicLoadout loadout, ImmutableArray<int?> slots)
+    {
+        ArgumentNullException.ThrowIfNull(loadout);
+        if (loadout.ShapeRefusal() is { } refusal)
+        {
+            throw new ArgumentException($"带入清单不合规：{refusal}。", nameof(loadout));
+        }
+
+        if (slots.IsDefault || slots.Length != loadout.Count)
+        {
+            throw new ArgumentException($"指定槽位数量（{(slots.IsDefault ? 0 : slots.Length)}）与带入清单件数（{loadout.Count}）不一致。", nameof(slots));
+        }
+
+        var used = new HashSet<int>();
+        for (int i = 0; i < loadout.Count; i++)
+        {
+            int? slot = slots[i];
+            if (slot is null)
+            {
+                if (loadout.Items[i].Insured)
+                {
+                    throw new ArgumentException($"第 {i + 1} 件带入信物勾了保险，必须放入安全槽（1 或 2）。", nameof(slots));
+                }
+
+                continue;
+            }
+
+            if (slot < 0 || slot >= SimulRelicRules.FixedSlots)
+            {
+                throw new ArgumentOutOfRangeException(nameof(slots), slot, $"开局带入只能放固定槽 1–{SimulRelicRules.FixedSlots}。");
+            }
+
+            if (!used.Add(slot.Value))
+            {
+                throw new ArgumentException($"插槽 {slot.Value + 1} 被重复指定。", nameof(slots));
+            }
+
+            bool isSafe = SimulRelicRules.IsSafeSlot(slot.Value);
+            if (loadout.Items[i].Insured != isSafe)
+            {
+                throw new ArgumentException(isSafe
+                    ? $"第 {i + 1} 件未勾保险，不能放入安全槽 {slot.Value + 1}。"
+                    : $"第 {i + 1} 件勾了保险，不能放入非安全槽 {slot.Value + 1}。", nameof(slots));
+            }
+        }
+
+        return slots;
+    }
+
+    /// <summary>
     /// 把本机玩家 <paramref name="local"/> 的清算结果写回档案（J3 第 6 步）：经 <see cref="RelicProfileStore.Settle"/>，库存加上最终入库的件、补给点 +0、清掉在途记录。
     /// 同一局（<paramref name="matchId"/>）再写一次时被忽略并返回 <c>false</c>。
     /// </summary>

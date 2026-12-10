@@ -153,8 +153,13 @@ internal static class SimulCommand
 
             foreach (SimulConflict c in report.Conflicts)
             {
-                string parts = string.Join("；", c.Entrants.Select(e => $"{e.Player} {e.Type} 基础 {e.BasePower} + 支援 {e.Support}"
-                    + (e.RelicBonus != 0 ? $" + 信物 {e.RelicBonus}" : string.Empty) + $" = {e.Power}"));
+                string parts = string.Join("；", c.Entrants.Select(e =>
+                {
+                    string chain = e.Steps.IsDefaultOrEmpty
+                        ? $"基础 {e.BasePower} + 支援 {e.Support}" + (e.RelicBonus != 0 ? $" + 信物 {e.RelicBonus}" : string.Empty)
+                        : string.Join(" → ", e.Steps.Select(s => $"{s.Label}({s.Op} {s.Operand}={s.After})"));
+                    return $"{e.Player} {e.Type} [{chain}] = {e.Power}";
+                }));
                 write($"  冲突 {c.Describe()}（{parts}）");
             }
 

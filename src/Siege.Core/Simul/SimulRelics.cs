@@ -12,7 +12,7 @@ namespace Siege.Core.Simul;
 /// <item><term>号令</term><description>每回合部署上限 +1（准备阶段按当前配置校验，提交时锁定）。</description></item>
 /// <item><term>望台</term><description>征召展示数 +1、免费选取数 +1（回合开始预抽候选时读一次）。</description></item>
 /// <item><term>百变</term><description>临时槽 +1（随生效状态变化）。</description></item>
-/// <item><term>军旗</term><description>本人结算顺位前移 1 位（回合开始固定顺位时读一次）。</description></item>
+/// <item><term>军旗</term><description>本人结算顺位前移 1 位（回合开始固定顺位时读一次）；冲突战力 ×2（按槽位顺序）；终局生效装槽提供奖池挑选额度 +1。</description></item>
 /// </list>
 /// 同种信物按件数叠加。数值名字带 <c>Uncalibrated</c> 的都是未校准初值。只有装在插槽里、且取得回合早于本回合的信物生效（<see cref="IsEffective"/>）。
 /// 新玩法的信物<b>不写进</b> <see cref="GameBoard"/> 的信物层（J1）：现有势力算法会按信物层给"挂在单位上的信物"加军势，口径不同。
@@ -39,6 +39,12 @@ public static class SimulRelicRules
 
     /// <summary>百变：每件加的临时槽数，<b>未校准的初值 1</b>。</summary>
     public const int UncalibratedChameleonSlots = 1;
+
+    /// <summary>军旗：冲突中按槽位顺序给当前战力乘算的倍率，<b>未校准的初值 2</b>（v0.1 §5.3 / §11.3）。</summary>
+    public const int UncalibratedBannerConflictMul = 2;
+
+    /// <summary>军旗：终局时每件生效装槽的军旗为胜者增加的奖池挑选额度，<b>未校准的初值 1</b>（v0.1 §12.5）。</summary>
+    public const int UncalibratedBannerPickQuota = 1;
 
     /// <summary>只在回合开始读一次的种类（L5）：望台、军旗。</summary>
     public static bool IsReadAtRoundStart(RelicKind kind) => kind is RelicKind.Watchtower or RelicKind.Banner;
@@ -109,10 +115,12 @@ internal sealed class SimulRelicLedger
     /// 开局带入：按清单顺序逐件分配编号，归 <paramref name="player"/>、取得回合 0（第 1 回合起在槽里即生效），按 <see cref="SimulCarry.TargetSlots"/> 入槽
     /// （保险件依次进安全槽、其余依次进风险槽，放不下的进持有列表末尾）。不消费任何随机。
     /// </summary>
-    internal void Carry(PlayerId player, RelicLoadout loadout)
+    internal void Carry(PlayerId player, RelicLoadout loadout, ImmutableArray<int?>? explicitSlots = null)
     {
         Loadout l = _loadouts[player];
-        ImmutableArray<int?> targets = SimulCarry.TargetSlots(loadout);
+        ImmutableArray<int?> targets = explicitSlots is { IsDefault: false } explicitTarget
+            ? SimulCarry.ValidateSlots(loadout, explicitTarget)
+            : SimulCarry.TargetSlots(loadout);
         for (int i = 0; i < loadout.Count; i++)
         {
             CarriedRelic item = loadout.Items[i];
@@ -137,7 +145,7 @@ internal sealed class SimulRelicLedger
     }
 
     /// <summary>终局清算的输入（simul-c J3）：<paramref name="player"/> 此刻仍持有的全部信物（列表、固定槽、临时槽都算），按编号升序。</summary>
-    internal ImmutableArray<SimulEndgameRelic> Holdings(PlayerId player)
+    internal ImmutableArray<SimulEndgameRelic> Holdings(PlayerId player, int? round = null)
     {
         Loadout l = _loadouts[player];
         IEnumerable<(int Id, int? Slot)> all = l.List.Select(id => (id, (int?)null)).Concat(l.Equipped().Select(e => (e.Id, (int?)e.Slot)));
@@ -146,7 +154,11 @@ internal sealed class SimulRelicLedger
             .. all.OrderBy(e => e.Id).Select(e =>
             {
                 Relic r = _relics[e.Id];
-                return new SimulEndgameRelic(r.Id, r.Kind, player, e.Slot, r.Carried, r.Insured);
+                bool effective = round is { } current && SimulRelicRules.IsEffective(e.Slot, r.AcquiredRound!.Value, current);
+                return new SimulEndgameRelic(r.Id, r.Kind, player, e.Slot, r.Carried, r.Insured)
+                {
+                    EffectiveAtEnd = effective,
+                };
             }),
         ];
     }
@@ -263,6 +275,14 @@ internal sealed class SimulRelicLedger
 
     internal IEnumerable<(int Slot, int RelicId)> EffectiveBanners(PlayerId player, int round) =>
         _loadouts[player].Equipped().Where(e => _relics[e.Id].Kind == RelicKind.Banner && SimulRelicRules.IsEffective(e.Slot, _relics[e.Id].AcquiredRound!.Value, round));
+
+    /// <summary><paramref name="player"/> 在第 <paramref name="round"/> 回合生效的全部已装槽信物（槽位下标、编号、种类），按槽位顺序（固定槽 0–4，再临时槽）。</summary>
+    internal ImmutableArray<(int Slot, int RelicId, RelicKind Kind)> EffectiveOrdered(PlayerId player, int round) =>
+    [
+        .. _loadouts[player].Equipped()
+            .Where(e => SimulRelicRules.IsEffective(e.Slot, _relics[e.Id].AcquiredRound!.Value, round))
+            .Select(e => (e.Slot, e.Id, _relics[e.Id].Kind)),
+    ];
 
     /// <summary>持有件数（列表 + 插槽，L7）。</summary>
     internal int HeldCount(PlayerId player) => _loadouts[player].List.Count + _loadouts[player].Equipped().Count();

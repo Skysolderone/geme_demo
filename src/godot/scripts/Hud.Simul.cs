@@ -8,6 +8,7 @@ using Siege.Core.Simul;
 using Siege.Presentation.Hand;
 using Siege.Presentation.Hud;
 using Siege.Presentation.Layers;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
@@ -22,16 +23,11 @@ namespace Siege.Godot;
 /// </summary>
 public sealed partial class Hud
 {
-    private const float SimulRecruitWidthPx = 600f;
-
     /// <summary>点手牌里的某类（暂放用这一类）。</summary>
     public event Action<PieceType>? SimulTypeSelected;
 
     /// <summary>打开征召面板。</summary>
     public event Action? SimulRecruitOpened;
-
-    /// <summary>选取一个征召候选。</summary>
-    public event Action<int>? SimulRecruitPicked;
 
     /// <summary>收起征召面板。</summary>
     public event Action? SimulRecruitClosed;
@@ -173,6 +169,7 @@ public sealed partial class Hud
             line.AddChild(name);
             bool active = status == PlayerStatus.Active;
             line.AddChild(Ui.Text(SimulTexts.SeatState(status, submitted), !active ? Ui.MutedText : submitted ? Ui.Accent : Ui.InfoText, UiTheme.Small));
+            line.AddChild(Ui.Text(SimulTexts.HandCountSummary(session.PublicHandTotalOf(player)), Ui.MutedText, UiTheme.Caption));
             line.AddChild(SimulRelicSeatButton(session, player));   // simul-b B3 E8：信物摘要，点它查看该玩家的配置
             _actionBody.AddChild(line);
         }
@@ -295,11 +292,19 @@ public sealed partial class Hud
 
         if (session.RecruitOpen && session.RecruitPanel is { } panel)
         {
-            CenterBox(0.5f, SimulRecruitWidthPx, RecruitPanelHeightOf(panel));
-            BuildSimulRecruit(panel, world.OwnHand);
+            if (session.RecruitReveal.Snapshot.BannerBlocksInput)
+            {
+                _centerPanel.Visible = false;
+                return;
+            }
+
+            CenterBox(0.5f, SimulBlindRecruitWidthPx, SimulRecruitPanelHeightOf(panel));
+            BuildSimulRecruitBlind(session, panel, world.OwnHand);
             _centerPanel.Visible = true;
             return;
         }
+
+        _centerPanel.Modulate = Colors.White;
 
         if (session.RelicPanelOpen)
         {
@@ -310,9 +315,11 @@ public sealed partial class Hud
 
         if (handPanel.IsOpen)
         {
-            HandInfoPanelView handInfo = world.HandPanel();
-            CenterBox(0.5f, HandInfoWidthPx, HandInfoHeightOf(handInfo));
-            BuildHandInfo(handInfo);
+            _centerPanel.Modulate = Colors.White;
+            SimulHandInfoPanelView handInfo = SimulHandInfoPanelView.Build(world, session.PublicHandCounts);
+            int rows = handInfo.Own.Rows.Length + handInfo.Opponents.Sum(o => Math.Max(1, o.Rows.Length));
+            CenterBox(0.5f, HandInfoWidthPx, 240f + (48f * handInfo.Opponents.Length) + (rows * HandInfoRowHeightPx));
+            BuildSimulHandInfo(handInfo);
             _centerPanel.Visible = true;
             return;
         }
@@ -335,85 +342,34 @@ public sealed partial class Hud
         }
     }
 
-    /// <summary>
-    /// 征召面板（仿现有征召面板：头部三行 + 每个候选一个双行按钮 + 底部按钮）。不复用现有构建方法——它的选取事件接的是经典流程；
-    /// 文字全部来自 <see cref="HudPanelRows"/> / <see cref="SimulTexts"/>，本方法只摆放。候选是回合开始时预抽好的那一组（K5）。
-    /// </summary>
-    private void BuildSimulRecruit(RecruitPanelView panel, HandPrivateView ownHand)
+    /// <summary>新玩法手牌信息面板（v0.1 §6.2）：全员手牌类型与数量全公开，隐藏本回合暂放计划。</summary>
+    private void BuildSimulHandInfo(SimulHandInfoPanelView panel)
     {
-        RecruitHeaderView header = HudPanelRows.RecruitHeader(panel);
-        var head = new HBoxContainer();
-        head.AddThemeConstantOverride("separation", UiTheme.Space4);
-        Label title = Ui.Heading(SimulTexts.RecruitTitle);
-        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        head.AddChild(title);
-        head.AddChild(Ui.Text(header.MetaText, Ui.MutedText, UiTheme.Caption));
-        _centerBody.AddChild(head);
-        _centerBody.AddChild(Ui.Text(header.PicksText, header.PicksExhausted ? Ui.MutedText : Ui.Accent, UiTheme.Title));
+        _centerBody.AddChild(Ui.Heading(SimulTexts.HandInfoTitle));
+        OwnHandAreaView own = panel.Own;
+        _centerBody.AddChild(Ui.Text($"■ 我方 {Labels.Player(own.Player)}　类型槽 {own.OccupiedSlots} / {own.TypeSlots?.ToString() ?? "—"}　余 {own.FreeSlots?.ToString() ?? "—"}", Ui.InfoText));
+        foreach (OwnHandRowView row in own.Rows)
+        {
+            _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, Ui.InfoText));
+        }
+
+        AddStructure(own.Structure);
         _centerBody.AddChild(Ui.Separator());
 
-        foreach (RecruitCandidateView candidate in panel.Candidates)
+        foreach (SimulOpponentHandAreaView opponent in panel.Opponents)
         {
-            _centerBody.AddChild(SimulRecruitRowButton(HudPanelRows.RecruitRow(candidate, ownHand)));
+            string summary = opponent.Rows.IsDefaultOrEmpty ? "手牌：（无）" : $"持有 {opponent.Rows.Length} 种 · 共 {opponent.TotalCount} 枚";
+            string status = opponent.StatusText is null ? string.Empty : $"　{opponent.StatusText}";
+            Color ink = opponent.StatusText is null ? Ui.InfoText : Ui.MutedText;
+            _centerBody.AddChild(Ui.Text($"□ {Labels.Player(opponent.Player)}　{summary}{status}", ink));
+            foreach (SimulOpponentHandRowView row in opponent.Rows)
+            {
+                _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, ink));
+            }
+
+            AddStructure(opponent.Structure);
         }
 
-        _centerBody.AddChild(Ui.Separator());
-        Button done = Ui.Action(SimulTexts.CloseRecruit, 300);
-        Ui.Primary(done);
-        done.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        done.Pressed += () => SimulRecruitClosed?.Invoke();
-        _centerBody.AddChild(done);
-    }
-
-    /// <summary>征召候选行（仿现有候选行：图标 | 名字 + 手牌情况 / 效果或原因 | 状态角标），选取接新玩法的事件。</summary>
-    private Button SimulRecruitRowButton(RecruitRowView row)
-    {
-        bool picked = row.State == RecruitRowState.Picked;
-        bool blocked = row.State == RecruitRowState.Blocked;
-        Button button = Ui.Toggle(string.Empty, picked);
-        button.CustomMinimumSize = new Vector2(0f, blocked ? RecruitBlockedRowHeightPx : RecruitRowHeightPx);
-        button.Disabled = blocked;
-        if (picked)
-        {
-            button.MouseFilter = Control.MouseFilterEnum.Ignore;
-        }
-
-        Color ink = blocked ? Ui.MutedText : Ui.ButtonTextColor(ButtonKind.Default, picked);
-        var columns = new HBoxContainer();
-        columns.AddThemeConstantOverride("separation", UiTheme.Space4);
-        columns.AddChild(PieceIcon.Create(row.Type, ink));
-
-        var lines = new VBoxContainer();
-        lines.AddThemeConstantOverride("separation", UiTheme.Space1);
-        lines.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        lines.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-        var first = new HBoxContainer();
-        first.AddThemeConstantOverride("separation", UiTheme.Space4);
-        Label name = Ui.Text(row.NameText, ink, UiTheme.Body);
-        name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        first.AddChild(name);
-        Label hand = Ui.Text(row.HandText, blocked ? Ui.MutedText : Ui.InfoText, UiTheme.Caption);
-        hand.VerticalAlignment = VerticalAlignment.Bottom;
-        first.AddChild(hand);
-        lines.AddChild(first);
-        lines.AddChild(Ui.Text(row.DetailText, Ui.MutedText, UiTheme.Caption, wrap: true));
-        columns.AddChild(lines);
-
-        if (row.StateText is { } stateText)
-        {
-            Label state = Centered(Ui.Text(stateText, ink, UiTheme.Small));
-            state.CustomMinimumSize = new Vector2(64f, 0f);
-            state.HorizontalAlignment = HorizontalAlignment.Right;
-            columns.AddChild(state);
-        }
-
-        Ui.FillButton(button, columns);
-        if (row.State == RecruitRowState.Pickable)
-        {
-            int index = row.Index;
-            button.Pressed += () => SimulRecruitPicked?.Invoke(index);
-        }
-
-        return button;
+        _centerBody.AddChild(Ui.Text(SimulTexts.HandInfoNote, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
     }
 }

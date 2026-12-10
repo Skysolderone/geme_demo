@@ -93,10 +93,21 @@ public sealed partial class Hud
         }
 
         _centerBody.AddChild(Ui.Separator());
-        _centerBody.AddChild(Ui.Text(SimulTexts.RelicListTitle, Ui.MutedText, UiTheme.Caption));
+        var listDrop = new RelicDropTarget(
+            panel.Editable,
+            canDrop: payload => payload.StartsWith("slot:", StringComparison.Ordinal),
+            onDrop: payload =>
+            {
+                if (int.TryParse(payload.AsSpan("slot:".Length), out int fromSlot))
+                {
+                    SimulRelicCommandPressed?.Invoke(new UnequipRelicCommand(fromSlot));
+                }
+            });
+        listDrop.AddThemeConstantOverride("separation", UiTheme.Space1);
+        listDrop.AddChild(Ui.Text(SimulTexts.RelicListTitle, Ui.MutedText, UiTheme.Caption));
         if (panel.List.IsEmpty)
         {
-            _centerBody.AddChild(Ui.Text(SimulTexts.RelicListEmpty, Ui.MutedText, UiTheme.Small));
+            listDrop.AddChild(Ui.Text(SimulTexts.RelicListEmpty, Ui.MutedText, UiTheme.Small));
         }
 
         SimulLoadoutView loadout = session.Relics.LoadoutOf(panel.Owner);
@@ -104,18 +115,26 @@ public sealed partial class Hud
         {
             var line = new HBoxContainer();
             line.AddThemeConstantOverride("separation", UiTheme.Space2);
-            Button item = Ui.Toggle($"{row.Relic.NameText}　{row.Relic.StatusText}", row.Relic.Selected);
+            int id = row.Relic.Id;
+            Button item = new RelicDragButton(
+                $"{row.Relic.NameText}　{row.Relic.StatusText}",
+                row.Relic.Selected,
+                panel.Editable,
+                dragPayload: $"list:{id}",
+                canDrop: _ => false,
+                onDrop: _ => { });
             item.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             item.Disabled = !panel.Editable;
-            int id = row.Relic.Id;
             item.Pressed += () => SimulRelicListPressed?.Invoke(id);
             line.AddChild(item);
             Button equip = Ui.Action(SimulTexts.RelicEquip, 72);
             equip.Disabled = !row.CanEquip;
             equip.Pressed += () => SimulRelicCommandPressed?.Invoke(SimulRelicPanel.EquipToFirstEmpty(loadout, id));
             line.AddChild(equip);
-            _centerBody.AddChild(line);
+            listDrop.AddChild(line);
         }
+
+        _centerBody.AddChild(listDrop);
 
         if (panel.HintText is { } hint)
         {
@@ -149,10 +168,27 @@ public sealed partial class Hud
         line.AddChild(name);
 
         string text = slot.Relic is { } relic ? $"{relic.NameText}　{relic.StatusText}" : SimulTexts.SlotEmpty;
-        Button item = Ui.Toggle(text, slot.Selected || slot.IsTarget);
+        int index = slot.Index;
+        Button item = new RelicDragButton(
+            text,
+            slot.Selected || slot.IsTarget,
+            canDrag: editable && slot.Relic is not null,
+            dragPayload: $"slot:{index}",
+            canDrop: payload => editable && (payload.StartsWith("list:", StringComparison.Ordinal)
+                || (payload.StartsWith("slot:", StringComparison.Ordinal) && int.TryParse(payload.AsSpan("slot:".Length), out int from) && from != index)),
+            onDrop: payload =>
+            {
+                if (payload.StartsWith("list:", StringComparison.Ordinal) && int.TryParse(payload.AsSpan("list:".Length), out int relicId))
+                {
+                    SimulRelicCommandPressed?.Invoke(new EquipRelicCommand(relicId, index));
+                }
+                else if (payload.StartsWith("slot:", StringComparison.Ordinal) && int.TryParse(payload.AsSpan("slot:".Length), out int fromSlot) && fromSlot != index)
+                {
+                    SimulRelicCommandPressed?.Invoke(new SwapSlotsCommand(fromSlot, index));
+                }
+            });
         item.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         item.Disabled = !editable;
-        int index = slot.Index;
         item.Pressed += () => SimulRelicSlotPressed?.Invoke(index);
         line.AddChild(item);
 
@@ -222,5 +258,82 @@ public sealed partial class Hud
         }
 
         AddScroll(_layerBody, rows);
+    }
+
+    /// <summary>支持拖拽装槽 / 换位 / 卸下的按钮（v0.1 §11.3）；点击仍保留原有选中与交换行为。</summary>
+    private sealed partial class RelicDragButton : Button
+    {
+        private readonly bool _canDrag;
+        private readonly string _dragPayload;
+        private readonly Func<string, bool> _canDrop;
+        private readonly Action<string> _onDrop;
+
+        public RelicDragButton(
+            string text,
+            bool pressed,
+            bool canDrag,
+            string dragPayload,
+            Func<string, bool> canDrop,
+            Action<string> onDrop)
+        {
+            Text = text;
+            ToggleMode = true;
+            ButtonPressed = pressed;
+            CustomMinimumSize = new Vector2(0f, UiTheme.ButtonHeightPx);
+            _canDrag = canDrag;
+            _dragPayload = dragPayload;
+            _canDrop = canDrop;
+            _onDrop = onDrop;
+            Ui.Select(this, pressed);
+        }
+
+        public override Variant _GetDragData(Vector2 atPosition)
+        {
+            if (!_canDrag)
+            {
+                return default;
+            }
+
+            Label preview = Ui.Text(Text, Ui.PanelBorder, UiTheme.Small);
+            SetDragPreview(preview);
+            return _dragPayload;
+        }
+
+        public override bool _CanDropData(Vector2 atPosition, Variant data) =>
+            data.VariantType == Variant.Type.String && _canDrop(data.AsString());
+
+        public override void _DropData(Vector2 atPosition, Variant data)
+        {
+            if (data.VariantType == Variant.Type.String && _canDrop(data.AsString()))
+            {
+                _onDrop(data.AsString());
+            }
+        }
+    }
+
+    /// <summary>持有列表拖放区：把槽位里的信物拖到这里即卸回列表（v0.1 §11.3）。</summary>
+    private sealed partial class RelicDropTarget : VBoxContainer
+    {
+        private readonly bool _editable;
+        private readonly Func<string, bool> _canDrop;
+        private readonly Action<string> _onDrop;
+
+        public RelicDropTarget(bool editable, Func<string, bool> canDrop, Action<string> onDrop)
+        {
+            _editable = editable;
+            _canDrop = canDrop;
+            _onDrop = onDrop;
+        }
+
+        public override bool _CanDropData(Vector2 atPosition, Variant data) =>
+            _editable && data.VariantType == Variant.Type.String && _canDrop(data.AsString());
+
+        public override void _DropData(Vector2 atPosition, Variant data)
+        {
+            if (_editable && data.VariantType == Variant.Type.String && _canDrop(data.AsString()))
+            {
+                _onDrop(data.AsString());
+            }
+        }
     }
 }

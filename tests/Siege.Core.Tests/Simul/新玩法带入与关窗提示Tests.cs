@@ -34,11 +34,11 @@ public sealed class 新玩法带入与关窗提示Tests
     public void 带入面板信物说明换成新玩法版()
     {
         // 新玩法的信物效果是插槽式的（SimulRelicRules 的未校准初值）；经典说明（CarryTexts.Effect）逐字不变，两者每种都不同。
-        Assert.Equal("装在插槽里生效：冲突时本人每个投入的单位战力 +1", SimulTexts.RelicEffect(RelicKind.WarDrum));
+        Assert.Equal("装在插槽里生效：冲突时本人每个投入的单位战力 +1（按槽位顺序触发）", SimulTexts.RelicEffect(RelicKind.WarDrum));
         Assert.Equal("装在插槽里生效：每回合部署上限 +1", SimulTexts.RelicEffect(RelicKind.Command));
         Assert.Equal("装在插槽里生效：征召展示 +1、可选 +1（回合开始时读）", SimulTexts.RelicEffect(RelicKind.Watchtower));
         Assert.Equal("装在插槽里生效：临时槽 +1", SimulTexts.RelicEffect(RelicKind.Chameleon));
-        Assert.Equal("装在插槽里生效：本人结算顺位前移 1 位（回合开始时读），稀有", SimulTexts.RelicEffect(RelicKind.Banner));
+        Assert.Equal("装在插槽里生效：本人结算顺位前移 1 位（回合开始时读），冲突战力 ×2（按槽位顺序），终局奖池额度 +1，稀有", SimulTexts.RelicEffect(RelicKind.Banner));
         foreach (RelicKind kind in RelicKinds.Order)
         {
             string text = SimulTexts.RelicEffect(kind);

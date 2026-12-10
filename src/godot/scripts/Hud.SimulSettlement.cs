@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Siege.Core.Board;
+using Siege.Presentation.Show;
+using Siege.Presentation.Style;
+using Siege.Presentation.Text;
+using Siege.Presentation.Visibility;
+
+namespace Siege.Godot;
+
+public sealed partial class Hud
+{
+    /// <summary>结算演出右下角“跳过”按钮被按下。</summary>
+    public event Action? SimulShowSkipPressed;
+
+    /// <summary>Phase 5a 居中极简结算面板被点击（提前结束 3.60s 停留）。</summary>
+    public event Action? SimulShowSummaryInteractPressed;
+
+    private Control? _simulShowLayer;
+    private Label? _simulShowPhaseLabel;
+    private Control? _simulProjectedBox;
+    private Button? _simulSummaryPanel;
+    private VBoxContainer? _simulSummaryBody;
+    private ProgressBar? _simulSummaryHoldBar;
+    private Button? _simulSkipBtn;
+
+    private void BuildSimulShowOverlays()
+    {
+        var layer = new Control
+        {
+            Name = "SimulSettlementShowLayer",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 75,
+            Visible = false,
+        };
+        layer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+
+        var phaseBanner = Ui.HintBanner(string.Empty, Ui.PanelBorder);
+        phaseBanner.HorizontalAlignment = HorizontalAlignment.Center;
+        var phaseWrap = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        Ui.Anchor(phaseWrap, 0.5f, 0f, -240f, 94f, 240f, 128f);
+        phaseWrap.AddChild(phaseBanner);
+        layer.AddChild(phaseWrap);
+
+        var projected = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        projected.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(projected);
+
+        var summaryPanel = new Button
+        {
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        var summaryStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.08f, 0.10f, 0.17f, 0.94f),
+            BorderColor = Ui.PanelBorder,
+            BorderWidthTop = 2,
+            BorderWidthBottom = 2,
+            BorderWidthLeft = 2,
+            BorderWidthRight = 2,
+            CornerRadiusTopLeft = 10,
+            CornerRadiusTopRight = 10,
+            CornerRadiusBottomLeft = 10,
+            CornerRadiusBottomRight = 10,
+            ContentMarginLeft = 22,
+            ContentMarginRight = 22,
+            ContentMarginTop = 18,
+            ContentMarginBottom = 16,
+        };
+        summaryPanel.AddThemeStyleboxOverride("normal", summaryStyle);
+        summaryPanel.AddThemeStyleboxOverride("hover", summaryStyle);
+        summaryPanel.AddThemeStyleboxOverride("pressed", summaryStyle);
+        summaryPanel.AddThemeStyleboxOverride("focus", summaryStyle);
+        Ui.Anchor(summaryPanel, 0.5f, 0.5f, -310f, -190f, 310f, 190f);
+        summaryPanel.Pressed += () => SimulShowSummaryInteractPressed?.Invoke();
+
+        var summaryBody = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        summaryBody.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Ui.FillButton(summaryPanel, summaryBody);
+
+        var holdBar = new ProgressBar
+        {
+            ShowPercentage = false,
+            MinValue = 0,
+            MaxValue = 1000,
+            Value = 1000,
+            CustomMinimumSize = new Vector2(0f, 6f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        layer.AddChild(summaryPanel);
+
+        Button skipBtn = Ui.Action(SimulTexts.ShowSkip, 110);
+        skipBtn.ZIndex = 95;
+        skipBtn.Visible = false;
+        Ui.Anchor(skipBtn, 1f, 1f, -134f, -66f, -20f, -20f);
+        skipBtn.Pressed += () => SimulShowSkipPressed?.Invoke();
+
+        _root.AddChild(layer);
+        _root.AddChild(skipBtn);
+
+        _simulShowLayer = layer;
+        _simulShowPhaseLabel = phaseBanner;
+        _simulProjectedBox = projected;
+        _simulSummaryPanel = summaryPanel;
+        _simulSummaryBody = summaryBody;
+        _simulSummaryHoldBar = holdBar;
+        _simulSkipBtn = skipBtn;
+    }
+
+    /// <summary>刷新回合结算演出期间的 HUD（Phase 0–5a 冻结右侧排行，Phase 5b 同步滚动；显示阶段条、冲突浮动战力/骰点与极简总结面板）。</summary>
+    public void RefreshSimulShow(ViewerWorld world, SimulPresentationState state, int round, Func<Coord, Vector2?> projectCell)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(projectCell);
+
+        RefreshOrderBar(world);
+        RefreshRank(world, state.BoardMask);
+        RefreshPowerCard(world, state.BoardMask);
+
+        if (_simulShowLayer is null || _simulSkipBtn is null)
+        {
+            return;
+        }
+
+        if (state.Phase == SimulPhaseKind.None)
+        {
+            ClearSimulShow();
+            return;
+        }
+
+        _simulShowLayer.Visible = true;
+        _simulSkipBtn.Visible = true;
+        if (_simulShowPhaseLabel is not null)
+        {
+            string label = SimulTexts.ShowPhaseLabel(state.Phase);
+            _simulShowPhaseLabel.Text = label;
+            _simulShowPhaseLabel.Visible = label.Length > 0;
+        }
+
+        UpdateProjectedShowBox(state, projectCell);
+        UpdateSimulSummaryPanel(state, round);
+    }
+
+    public void ClearSimulShow()
+    {
+        if (_simulShowLayer is not null && GodotObject.IsInstanceValid(_simulShowLayer))
+        {
+            _simulShowLayer.Visible = false;
+        }
+
+        if (_simulSummaryPanel is not null && GodotObject.IsInstanceValid(_simulSummaryPanel))
+        {
+            _simulSummaryPanel.Visible = false;
+        }
+
+        if (_simulSkipBtn is not null && GodotObject.IsInstanceValid(_simulSkipBtn))
+        {
+            _simulSkipBtn.Visible = false;
+        }
+
+        if (_simulProjectedBox is not null && GodotObject.IsInstanceValid(_simulProjectedBox))
+        {
+            Ui.Clear(_simulProjectedBox);
+        }
+    }
+
+    private void UpdateProjectedShowBox(SimulPresentationState state, Func<Coord, Vector2?> projectCell)
+    {
+        if (_simulProjectedBox is null || !GodotObject.IsInstanceValid(_simulProjectedBox))
+        {
+            return;
+        }
+
+        Ui.Clear(_simulProjectedBox);
+
+        if (state.ActiveConflict is { } conf && projectCell(conf.Coord) is { } origin)
+        {
+            var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            stack.AddThemeConstantOverride("separation", 4);
+            var badges = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+            badges.AddThemeConstantOverride("separation", 8);
+
+            foreach (SimulActiveConflictEntrant entrant in conf.Entrants)
+            {
+                FactionStyle f = FactionTable.For(entrant.Player);
+                Color col = Visuals.ToColor(f.Primary);
+                var pill = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+                var st = new StyleBoxFlat
+                {
+                    BgColor = new Color(0.08f, 0.10f, 0.16f, 0.90f),
+                    BorderColor = col,
+                    BorderWidthBottom = 2,
+                    BorderWidthTop = 1,
+                    BorderWidthLeft = 1,
+                    BorderWidthRight = 1,
+                    CornerRadiusTopLeft = 5,
+                    CornerRadiusTopRight = 5,
+                    CornerRadiusBottomLeft = 5,
+                    CornerRadiusBottomRight = 5,
+                    ContentMarginLeft = 8,
+                    ContentMarginRight = 8,
+                    ContentMarginTop = 3,
+                    ContentMarginBottom = 3,
+                };
+                pill.AddThemeStyleboxOverride("panel", st);
+                var pv = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+                pv.AddThemeConstantOverride("separation", 1);
+                pv.AddChild(Ui.Text($"{Labels.Player(entrant.Player)} {entrant.DisplayedPower}", col, UiTheme.Small));
+                if (entrant.ActiveStepLabel is { } step)
+                {
+                    pv.AddChild(Ui.Text(step, new Color(1f, 0.90f, 0.56f, 1f), UiTheme.Caption));
+                }
+
+                pill.AddChild(pv);
+                badges.AddChild(pill);
+            }
+
+            stack.AddChild(badges);
+
+            if (conf.ActiveDice is { } dice)
+            {
+                string text = "🎲 " + string.Join("  ", dice.Rolls.Select(r => $"{Labels.Player(r.Player)}:{r.Value}"));
+                Label diceLabel = Ui.HintBanner(text, new Color(1f, 0.86f, 0.38f, 1f));
+                diceLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                stack.AddChild(diceLabel);
+            }
+
+            stack.Position = origin + new Vector2(-170f, -110f);
+            _simulProjectedBox.AddChild(stack);
+        }
+
+        if (state.ActiveCapture is { } cap && cap.Cells.Length > 0 && projectCell(cap.Cells[0]) is { } capPos)
+        {
+            Label capLabel = Ui.HintBanner(cap.CalloutText, cap.SelfCapture ? new Color(0.95f, 0.62f, 0.25f, 1f) : new Color(0.95f, 0.28f, 0.25f, 1f));
+            capLabel.Position = capPos + new Vector2(-42f, -54f);
+            _simulProjectedBox.AddChild(capLabel);
+        }
+    }
+
+    private void UpdateSimulSummaryPanel(SimulPresentationState state, int round)
+    {
+        if (_simulSummaryPanel is null || _simulSummaryBody is null || _simulSummaryHoldBar is null)
+        {
+            return;
+        }
+
+        if (state.SummaryOverlay is not { } sum)
+        {
+            _simulSummaryPanel.Visible = false;
+            return;
+        }
+
+        _simulSummaryPanel.Visible = true;
+        _simulSummaryPanel.Modulate = new Color(1f, 1f, 1f, sum.PanelAlphaPermille / 1000f);
+
+        // HoldBar 已挂在 _simulSummaryBody 时先摘下来避免 Ui.Clear 销毁
+        if (_simulSummaryHoldBar.GetParent() == _simulSummaryBody)
+        {
+            _simulSummaryBody.RemoveChild(_simulSummaryHoldBar);
+        }
+
+        Ui.Clear(_simulSummaryBody);
+
+        Label title = Ui.Heading(SimulTexts.RoundSummaryTitle(round));
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        _simulSummaryBody.AddChild(title);
+        _simulSummaryBody.AddChild(Ui.Separator());
+
+        var grid = new GridContainer { Columns = 4, MouseFilter = Control.MouseFilterEnum.Ignore };
+        grid.AddThemeConstantOverride("h_separation", 24);
+        grid.AddThemeConstantOverride("v_separation", 8);
+
+        grid.AddChild(Ui.Text("阵营", Ui.MutedText, UiTheme.Caption));
+        grid.AddChild(Ui.Text("领地", Ui.MutedText, UiTheme.Caption));
+        grid.AddChild(Ui.Text("势力", Ui.MutedText, UiTheme.Caption));
+        grid.AddChild(Ui.Text("排名", Ui.MutedText, UiTheme.Caption));
+
+        foreach (SimulSummaryRowState row in sum.Rows)
+        {
+            FactionStyle f = FactionTable.For(row.Player);
+            var factionBox = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            factionBox.AddThemeConstantOverride("separation", 6);
+            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(16f, 16f), MouseFilter = Control.MouseFilterEnum.Ignore };
+            icon.Set(f.Emblem, Visuals.ToColor(f.Primary));
+            factionBox.AddChild(icon);
+            factionBox.AddChild(Ui.Text(Labels.Player(row.Player), Visuals.ToColor(f.Primary), UiTheme.Small));
+            grid.AddChild(factionBox);
+
+            string landText = sum.ShowDeltas && row.TerritoryDelta != 0
+                ? $"{row.DisplayedTerritory} ({(row.TerritoryDelta > 0 ? $"+{row.TerritoryDelta}" : row.TerritoryDelta.ToString())})"
+                : row.DisplayedTerritory.ToString();
+            grid.AddChild(Ui.Text(landText, row.TerritoryDelta > 0 ? Ui.Accent : row.TerritoryDelta < 0 ? Ui.DangerText : Ui.InfoText, UiTheme.Small));
+
+            string powText = sum.ShowDeltas && row.PowerDelta != 0
+                ? $"{row.DisplayedPower} ({(row.PowerDelta > 0 ? $"+{row.PowerDelta}" : row.PowerDelta.ToString())})"
+                : row.DisplayedPower.ToString();
+            grid.AddChild(Ui.Text(powText, row.PowerDelta > 0 ? Ui.Accent : row.PowerDelta < 0 ? Ui.DangerText : Ui.InfoText, UiTheme.Small));
+
+            string rankText = sum.ShowRankChange
+                ? SimulTexts.ShowRankDelta(row.OldRank, row.NewRank)
+                : (row.OldRank is int oldR ? $"#{oldR}" : "已认输");
+            grid.AddChild(Ui.Text(rankText, Ui.InfoText, UiTheme.Small));
+        }
+
+        _simulSummaryBody.AddChild(grid);
+        _simulSummaryBody.AddChild(Ui.Spacer(0f, 6f));
+        _simulSummaryHoldBar.Value = sum.HoldRemainingPermille;
+        _simulSummaryBody.AddChild(_simulSummaryHoldBar);
+
+        Label hint = Ui.Text(SimulTexts.ShowSummaryHint, Ui.MutedText, UiTheme.Caption);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        _simulSummaryBody.AddChild(hint);
+    }
+}

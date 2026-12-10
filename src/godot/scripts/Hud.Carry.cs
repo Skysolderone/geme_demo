@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using Siege.Core.Board;
 using Siege.Core.PieceRelics;
+using Siege.Core.Simul;
 using Siege.Presentation.Hud;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
@@ -23,9 +24,10 @@ namespace Siege.Godot;
 /// <param name="Rules">规则说明段（simul-c C3：新玩法给 <see cref="SimulTexts.SupplyRules"/>）；<c>null</c> 即经典模式的原说明，逐字不变。</param>
 /// <param name="Effect">每种信物的效果说明（simul-c C3：新玩法给 <see cref="SimulTexts.RelicEffect"/>）；<c>null</c> 即经典的 <see cref="CarryTexts.Effect"/>，逐字不变。</param>
 /// <param name="CanReturn">有首页可回（home-settings 裁决 6：从首页点「开始」进来）：显示「返回首页」；<c>--map=</c> 直接开局时为 <c>false</c>，不显示（截图预览恒显示）。</param>
+/// <param name="SimulSlots">新玩法 5 槽位直接配置器（v0.1 §11.1）；经典模式恒为 <c>null</c>。</param>
 public sealed record SupplyPanelData(
     ImmutableArray<string> Notices, RelicProfile Current, CarryPicker Picker, string Feedback, bool CarryAllowed, bool Preview, string? Rules = null, Func<RelicKind, string>? Effect = null,
-    bool CanReturn = false);
+    bool CanReturn = false, SimulCarrySlotPicker? SimulSlots = null);
 
 /// <summary>带入栏里一枚暂放棋子可挂的一件带入件：清单下标（0 起）与文案。</summary>
 public sealed record CarryAttachOption(int Index, string Text);
@@ -76,6 +78,14 @@ public sealed partial class Hud
 
     /// <summary>点"返回首页"（home-settings 裁决 6：不开局、不扣库存、不写在途记录）。</summary>
     public event Action? SupplyBackPressed;
+
+    /// <summary>新玩法带入面板：交换两个槽位（0–4）。</summary>
+    public event Action<int, int>? SupplySlotSwapPressed;
+
+    /// <summary>新玩法带入面板：移除某槽位里的信物（0–4）。</summary>
+    public event Action<int>? SupplySlotRemovePressed;
+
+    private int? _selectedSupplySlot;
 
     /// <summary>在带入栏给某枚暂放选了挂出件（<c>null</c> = 不挂）。</summary>
     public event Action<Coord, int?>? AttachPicked;
@@ -197,27 +207,99 @@ public sealed partial class Hud
             body.AddChild(row);
         }
 
-        // 已选清单：每件一行"[N] 名称"，"保险"开关与"移除"。保险超限时开关禁用（已勾的总能取消）。
+        // 已选清单：新玩法显示 5 个槽位（前 2 安全槽=保险，后 3 风险槽，可交换调序）；经典模式保持原有逐件列表不变。
         body.AddChild(Ui.Separator());
         ImmutableArray<CarriedRelic> items = data.Picker.Items;
-        body.AddChild(Ui.Text(CarryTexts.Loadout(data.Picker.Loadout) + $"　（{items.Length} / {RelicKinds.MaxCarried} 件，保险 {data.Picker.InsuredCount} / {RelicKinds.MaxInsured}）", Ui.InfoText, wrap: true));
-        for (int i = 0; i < items.Length; i++)
+        if (data.SimulSlots is { } simulSlots)
         {
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 6);
-            Label name = Ui.Text($"[{i + 1}] {CarryTexts.Carried(items[i])}", Ui.InfoText);
-            name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            row.AddChild(name);
-            Button insure = Ui.Toggle("保险", items[i].Insured, 72);
-            insure.Disabled = !interactive || !data.Picker.CanToggleInsured(i);
-            int index = i;
-            insure.Pressed += () => SupplyInsurePressed?.Invoke(index);
-            row.AddChild(insure);
-            Button remove = Ui.Action("移除", 64);
-            remove.Disabled = !interactive;
-            remove.Pressed += () => SupplyRemovePressed?.Invoke(index);
-            row.AddChild(remove);
-            body.AddChild(row);
+            ImmutableArray<RelicKind?> slots = simulSlots.Slots;
+            body.AddChild(Ui.Text($"开局 5 槽配置（安全槽=保险，槽位顺序决定冲突触发先后 · {simulSlots.Count} / {SimulRelicRules.FixedSlots} 件，保险 {simulSlots.InsuredCount} / {RelicKinds.MaxInsured}）", Ui.InfoText, wrap: true));
+            for (int i = 0; i < slots.Length; i++)
+            {
+                bool isSafe = SimulRelicRules.IsSafeSlot(i);
+                string slotLabel = isSafe ? $"安全槽 {i + 1} [保]" : $"槽 {i + 1}";
+                string itemLabel = slots[i] is { } k ? CarryTexts.Relic(k) : "（空）";
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 6);
+                Label label = Ui.Text(slotLabel, isSafe ? Ui.Accent : Ui.MutedText, UiTheme.Small);
+                label.CustomMinimumSize = new Vector2(88f, 0f);
+                row.AddChild(label);
+
+                bool selected = _selectedSupplySlot == i;
+                Button slotBtn = Ui.Toggle(itemLabel, selected);
+                slotBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                slotBtn.Disabled = !interactive;
+                int slotIndex = i;
+                slotBtn.Pressed += () =>
+                {
+                    if (_selectedSupplySlot is { } prev)
+                    {
+                        _selectedSupplySlot = null;
+                        if (prev != slotIndex)
+                        {
+                            SupplySlotSwapPressed?.Invoke(prev, slotIndex);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        _selectedSupplySlot = slotIndex;
+                    }
+
+                    ShowSupply(data);
+                };
+                row.AddChild(slotBtn);
+
+                Button up = Ui.Action("↑", 32);
+                up.Disabled = !interactive || i == 0 || (slots[i] is null && slots[i - 1] is null);
+                up.Pressed += () =>
+                {
+                    _selectedSupplySlot = null;
+                    SupplySlotSwapPressed?.Invoke(slotIndex, slotIndex - 1);
+                };
+                row.AddChild(up);
+
+                Button down = Ui.Action("↓", 32);
+                down.Disabled = !interactive || i == slots.Length - 1 || (slots[i] is null && slots[i + 1] is null);
+                down.Pressed += () =>
+                {
+                    _selectedSupplySlot = null;
+                    SupplySlotSwapPressed?.Invoke(slotIndex, slotIndex + 1);
+                };
+                row.AddChild(down);
+
+                Button remove = Ui.Action("移除", 56);
+                remove.Disabled = !interactive || slots[i] is null;
+                remove.Pressed += () =>
+                {
+                    _selectedSupplySlot = null;
+                    SupplySlotRemovePressed?.Invoke(slotIndex);
+                };
+                row.AddChild(remove);
+                body.AddChild(row);
+            }
+        }
+        else
+        {
+            body.AddChild(Ui.Text(CarryTexts.Loadout(data.Picker.Loadout) + $"　（{items.Length} / {RelicKinds.MaxCarried} 件，保险 {data.Picker.InsuredCount} / {RelicKinds.MaxInsured}）", Ui.InfoText, wrap: true));
+            for (int i = 0; i < items.Length; i++)
+            {
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 6);
+                Label name = Ui.Text($"[{i + 1}] {CarryTexts.Carried(items[i])}", Ui.InfoText);
+                name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                row.AddChild(name);
+                Button insure = Ui.Toggle("保险", items[i].Insured, 72);
+                insure.Disabled = !interactive || !data.Picker.CanToggleInsured(i);
+                int index = i;
+                insure.Pressed += () => SupplyInsurePressed?.Invoke(index);
+                row.AddChild(insure);
+                Button remove = Ui.Action("移除", 64);
+                remove.Disabled = !interactive;
+                remove.Pressed += () => SupplyRemovePressed?.Invoke(index);
+                row.AddChild(remove);
+                body.AddChild(row);
+            }
         }
 
         // 即时提示（AC4）：超限或库存不足的原因直接来自 Core；有原因时"开始"不可点。

@@ -981,3 +981,34 @@
 #### Scenario: 清算面板文案不含禁用词
 - **WHEN** 读取三种面板与按钮、提示的全部文案
 - **THEN** 都非空，且不含"棋盘""棋子""大回合"
+
+### Requirement: 槽位顺序信物演算与军旗终局额度（v0.1 §9.2 / §11.1 / §12.5）
+
+（Stage 1 对齐 `D:\ws_feature\Jungle\docs\2026-11-12-siege-gameplay-design-v0.1.md` §9.2、§11.1、§12.5）同一玩家插槽里的生效信物 SHALL 按槽位下标升序依次演算：`WarDrum` 冲突战力 `+1`，`Banner` 冲突战力 `×2`；算式步骤逐条记入 `SimulConflictEntrant.Steps` 与 `FinalPower`。终局时每个处于有效装槽状态的 `Banner` SHALL 使该胜者公共奖池挑选额度 `+1`（允许第 2 名额度高于基础值甚至超越第 1 名）。带入面板在新玩法下 SHALL 支持 5 槽位直接排槽（`SimulCarrySlotPicker` / `SimulOptions.CarrySlots`），信物面板支持拖拽与点选换槽，盘面同时呈现 D9 活形锁定内部格阵营铺色与 1 气紧气警示环，且手牌信息面板与座位区公开全部玩家的手牌类型与精确数量（不泄露未揭晓的暂放计划）。
+
+#### Scenario: 槽位顺序决定加乘最终战力
+- **WHEN** P0 为 `[槽 0: 战鼓, 槽 1: 军旗]`，P1 为 `[槽 0: 军旗, 槽 1: 战鼓]`，双方同格冲突投入 `Basic`（基础 1）且无外援
+- **THEN** P0 战力为 `(1 + 1) × 2 = 4`，P1 战力为 `1 × 2 + 1 = 3`
+
+#### Scenario: 终局生效装槽军旗增加奖池额度
+- **WHEN** 4 人局第 2 名胜者 P1 终局持有 2 件生效装槽 `Banner`，第 1 名胜者 P0 无 `Banner`
+- **THEN** P1 奖池挑选额度为 `2 + 2 = 4`，可超越 P0 的 `3` 件基础额度
+
+### Requirement: 盲盒征召翻牌与可替换品质（2026-11-21-clash-recruit-reveal-design.md）
+
+（Stage 2）每回合征召有可拾取候选时（且非跳过横幅 / 无人值守 / 快进模式），SHALL 先播放 3 拍不可跳过的"第 XX 回合 · 征召开始"横幅（`420 + 720 + 420 = 1560 ms`）并阻断交互，随后面板 `260 ms` 淡入。所有候选默认以统一卡背呈现，翻过半前 `CanShowCardPreview == false`（严禁剧透兵种与品质色）；第一次点击翻牌（满槽不可选卡也可翻开查验），第二次点击才拾取，拾取同步不重置其余卡翻开状态；"一键翻开"按从左到右 `220 + ExtraRevealPauseMs` 交错翻开全部剩余卡背（进行中或全正面时禁用）。品质解析按 `instanceContext["quality_tier"]` → `CustomResolver` → 兵种覆盖表 → 10 兵种默认映射（`Common / Uncommon / Rare / Epic`）4 级生效。
+
+#### Scenario: 盲盒两步翻选与品质交错间隔
+- **WHEN** 开启盲盒征召并依次点击第 0 张与"一键翻开"
+- **THEN** 横幅阻断期点击无效；翻过半前预览不可见；Rare 后下一张额外顿 `180 ms`、Epic 后额外顿 `240 ms`
+
+### Requirement: 两段六阶段回合结算演出（2026-11-21-clash-turn-settlement-presentation-design.md）
+
+（Stage 3）新玩法每回合结算演出 SHALL 由纯表现层 `SimulSettlementPlan` 与 `SimulPresentationDirector`（全整数毫秒与千分比，零浮点）编排为两段六阶段 + Phase 5b 排行同步：
+
+1. Phase 0（行动顺位 `900 ms/步`）→ Phase 1（按顺位落子波次，`500 ms` 席位间隔；撞车格仅亮火花与交叉双剑预兆，不落正式棋子）→ Phase 2（冲突战逐格推演：`680 ms` 镜头特写推入、`600 ms` 平移与拉回，`440 ms` 基础、`560→500→440→380→320→280 ms` 加速展示且乘法步 `>= 520 ms`，可选 d6 并列重投、`840 ms` 交锋与击退、`680 ms` 声明落盘）→ Phase 3（按顺位围杀与孤立自绝 `900 ms/组`）→ Phase 4（活形锁定与信物变化 `800 ms`）→ Phase 5a（居中极简结算面板，含 `3600 ms` 停留且点击/空格可提前结束）→ Phase 5b（右侧排名 `900 ms` 同步滚动）。
+2. 无变化阶段 `0 ms` 自动跳过；冲突胜者紧接在 Phase 3 被围杀时，先于冲突声明时刻落盘再于围杀组结束时刻移除；Phase 0–5a 期间 `RankingFrozen == true`（右侧排名冻结防剧透），Phase 5b 起解冻；右下角置顶"跳过"按钮随时可一键同步终态并直接进入下回合"征召开始"横幅或终局清算。
+
+#### Scenario: 两段式冲突预兆与右侧排行防剧透冻结
+- **WHEN** P0 与 P1 在同格部署发生冲突并产生领地/势力变动
+- **THEN** Phase 1 第二名撞车瞬间亮双剑预兆但正式棋子仍隐藏，直至 Phase 2 `ClaimEndMs` 才落盘；Phase 0–5a 期间 `RankingFrozen` 为真，点击跳过或进入 Phase 5b 后解冻并同步最新排名

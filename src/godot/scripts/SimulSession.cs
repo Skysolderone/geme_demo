@@ -10,6 +10,7 @@ using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 using Siege.Core.Simul;
 using Siege.Presentation.Hud;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
 using Siege.Presentation.Text;
 using Siege.Presentation.Visibility;
@@ -43,7 +44,14 @@ public sealed class SimulSession
     /// <param name="drawAll">只给无人值守探针（<c>--simul-carry=K</c>）：全员（本机也算 AI）按 <see cref="RelicCarryAi.Draw"/> 各带入 K 件，不读写档案；与 <paramref name="carry"/> 互斥。</param>
     /// <param name="roundCap">回合上限（<c>--simul-finish</c> 与带档案的 <c>--simul-check</c> 用）；<c>null</c> 即缺省。</param>
     /// <remarks>三个参数都不给时对局配置与引入带入之前相同（逐步相同）。</remarks>
-    public static SimulSession Start(MapData map, ulong seed, int zone, RelicLoadout? carry = null, int drawAll = 0, int? roundCap = null)
+    public static SimulSession Start(
+        MapData map,
+        ulong seed,
+        int zone,
+        RelicLoadout? carry = null,
+        int drawAll = 0,
+        int? roundCap = null,
+        ImmutableArray<int?>? carrySlots = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         if (carry is not null && drawAll > 0)
@@ -57,10 +65,16 @@ public sealed class SimulSession
         SimulOptions? options = null;
         if (carry is not null || drawAll > 0 || roundCap is not null)
         {
+            ImmutableSortedDictionary<PlayerId, RelicLoadout> carryIn = carry is not null
+                ? RelicCarryAi.ForHumanMatch(gameSeed, players, me, carry)
+                : RelicCarryAi.Draw(gameSeed, players, drawAll);
+            ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>> explicitSlots = carry is not null && carrySlots is { IsDefault: false } slots
+                ? ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty.Add(me, slots)
+                : ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty;
             options = new SimulOptions
             {
-                CarryIn = carry is not null ? RelicCarryAi.ForHumanMatch(gameSeed, players, me, carry)
-                    : RelicCarryAi.Draw(gameSeed, players, drawAll),
+                CarryIn = carryIn,
+                CarrySlots = explicitSlots,
                 RoundCap = roundCap,
             };
         }
@@ -120,6 +134,9 @@ public sealed class SimulSession
     /// <summary>征召面板是否展开（界面状态）。</summary>
     public bool RecruitOpen { get; private set; }
 
+    /// <summary>盲盒征召与回合开始横幅控制器（2026-11-21-clash-recruit-reveal-design.md）。</summary>
+    public RecruitRevealController RecruitReveal { get; } = new();
+
     /// <summary>本机的征召面板；没打开过（或不在准备中）为 <c>null</c>。</summary>
     public RecruitPanelView? RecruitPanel => CanEdit && Prep.HandPhase == TurnPhase.Recruit ? Prep.Panel() : null;
 
@@ -132,6 +149,13 @@ public sealed class SimulSession
     /// <summary>每名玩家本回合的公开状态：参赛状态与是否已提交（对手只公开这两项，Q09）。按玩家编号。</summary>
     public ImmutableArray<(PlayerId Player, PlayerStatus Status, bool Submitted)> Seats =>
         [.. _flow.Players.Select(p => (p, _flow.StatusOf(p), _flow.IsSubmitted(p)))];
+
+    /// <summary>全员公开手牌数量（v0.1 §6.2，不含未揭晓的暂放）。</summary>
+    public ImmutableSortedDictionary<PlayerId, ImmutableSortedDictionary<PieceType, int>> PublicHandCounts => Payload.PublicHandCounts;
+
+    /// <summary>某玩家公开手牌总枚数。</summary>
+    public int PublicHandTotalOf(PlayerId player) =>
+        Payload.PublicHandCounts.TryGetValue(player, out ImmutableSortedDictionary<PieceType, int>? counts) ? counts.Values.Sum() : 0;
 
     /// <summary>本机此刻的可部署格（单枚口径，S3 的高亮层读它）；不在准备中为空。</summary>
     public ImmutableArray<Coord> DeployableCells => CanEdit ? Prep.DeployableCells() : [];
@@ -297,7 +321,29 @@ public sealed class SimulSession
         }
     });
 
-    /// <summary>打开征召面板（候选是回合开始时预抽好的那一组）。</summary>
+    /// <summary>进入新一轮征召的横幅与盲盒呈现；没人值守 / 快进时立刻全部翻正且不播横幅。</summary>
+    public void BeginRecruitReveal(bool skipBanner = false, bool instant = false)
+    {
+        if (IsOver || !CanEdit)
+        {
+            RecruitReveal.Reset();
+            return;
+        }
+
+        if (!instant && Prep.HandPhase != TurnPhase.Recruit)
+        {
+            Prep.EnterRecruit();
+            Rebuild();
+        }
+
+        RecruitReveal.BeginRound(Round, RecruitPanel, skipBanner, instant);
+        if (!instant && RecruitReveal.Snapshot.AutoOpened)
+        {
+            RecruitOpen = true;
+        }
+    }
+
+    /// <summary>打开征召面板（候选是回合开始时预抽好的那一组）；保留已翻开卡牌的状态。</summary>
     public void OpenRecruit() => Guard(() =>
     {
         if (!CanEdit)
@@ -310,17 +356,48 @@ public sealed class SimulSession
             Prep.EnterRecruit();
         }
 
+        Rebuild();
+        if (RecruitReveal.Snapshot.Round != Round)
+        {
+            RecruitReveal.BeginRound(Round, RecruitPanel, skipBanner: true, instant: false);
+        }
+        else
+        {
+            RecruitReveal.SyncOffers(RecruitPanel);
+        }
+
         RecruitOpen = true;
     });
 
-    /// <summary>选取一个征召候选。</summary>
+    /// <summary>选取一个征召候选，同时同步盲盒控制器以保留其余卡面翻开态。</summary>
     public void Pick(int index) => Guard(() =>
     {
         if (CanEdit)
         {
             Prep.Pick(index);
+            Rebuild();
+            RecruitReveal.SyncOffers(RecruitPanel);
         }
     });
+
+    /// <summary>点击盲盒卡：背面只翻开，已翻正且可选才拾取。</summary>
+    public (RecruitCardClickResult Result, ImmutableArray<RecruitRevealCue> Cues) ClickRecruitCard(int index)
+    {
+        RecruitCardClickResult result = RecruitReveal.ClickCard(index);
+        if (result == RecruitCardClickResult.PickRequested)
+        {
+            Pick(index);
+        }
+
+        return (result, RecruitReveal.DrainCues());
+    }
+
+    /// <summary>一键翻开全部剩余卡背。</summary>
+    public ImmutableArray<RecruitRevealCue> RevealAllRecruit()
+    {
+        RecruitReveal.RevealAll();
+        return RecruitReveal.DrainCues();
+    }
 
     /// <summary>收起征召面板。</summary>
     public void CloseRecruit()
@@ -339,6 +416,7 @@ public sealed class SimulSession
 
         SimulBatchCheck check = Prep.Submit();
         RecruitOpen = false;
+        RecruitReveal.Reset();
         RelicSelection.Clear();
         Notice = check.IsValid ? SimulTexts.WaitingOthers : check.FirstReason ?? string.Empty;
     });
@@ -354,6 +432,7 @@ public sealed class SimulSession
         Prep.Clear();
         Prep.Submit();
         RecruitOpen = false;
+        RecruitReveal.Reset();
         RelicSelection.Clear();
         Notice = SimulTexts.WaitingOthers;
     });
@@ -580,17 +659,18 @@ public sealed class SimulSession
     /// <summary>全员都已提交、可以揭晓。</summary>
     public bool ReadyToResolve => !IsOver && _flow.AllSubmitted;
 
-    /// <summary>揭晓并结算本回合：结算前后各取一次本机投影，生成演出节拍（冲突在前）。</summary>
-    public (SimulRoundReport Report, ImmutableArray<SettlementBeat> Beats) Resolve()
+    /// <summary>揭晓并结算本回合：结算前后各取一次本机投影，同时生成经典兼容节拍与两段六阶段演出计划。</summary>
+    public (SimulRoundReport Report, ImmutableArray<SettlementBeat> Beats, SimulSettlementPlan Plan) Resolve()
     {
         Siege.Core.Match.MatchPublicView before = _flow.PublishFor(Me).View;
         SimulRoundReport report = _flow.ResolveRound();
         Siege.Core.Match.MatchPublicView after = _flow.PublishFor(Me).View;
         RecruitOpen = false;
+        RecruitReveal.Reset();
         RelicSelection.Clear();
         Notice = SimulTexts.RoundResolved(report.Round, report.Conflicts.Length, report.Landed.Length, report.Captures.Sum(s => s.Removed.Length));
         Rebuild();
-        return (report, SimulBeats.Generate(before, after, report));
+        return (report, SimulBeats.Generate(before, after, report), SimulSettlementPlan.Build(before, report, after));
     }
 
     /// <summary>重建本机观察者世界（投影与世界一次取齐）。</summary>
