@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.15.0 手绘卡通全量视觉重制版 | 2026-12-11 | 正式 · Latest | `3edf718` | `Siege-windows-x64-v0.15.0.zip` | 78095133 | `C8A176986E25CF23C55B4CAC2A6718B6D397C341F77BB5E1FA8F3C55CF1A7038` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、`[terrain-chibi]` 回退 0 件；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check`（`link:1:4` 与 `link:1:2`）含信物拿取/调序/锁定/清算零失败通过；`openspec validate --specs --strict` 35/35 通过；快速测试 2382 条通过、1 条跳过（Release）；已完成全 15 个 2D 界面非无头实机截图验收 |
+| v0.16.0 HD-2D 像素 3D 美术与地貌重构版 | 2026-12-11 | 正式 · Latest | `154642a` | `Siege-windows-x64-v0.16.0.zip` | 77331891 | `5E6456AD76FC10D38BBC4DE7AADAF394E7C04E05D34FA54D37C718D9648EC3A7` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.0`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退、`[pixel3d]` 0 缺图；源码全量 Release 测试 2385 条通过、11 条跳过、0 失败；Godot `--auto-demo --pick-check`（1934/1934 可落子格）通过；已完成实机棋子展台、大小图与设置页三档像素化截图验收 |
+| v0.15.0 手绘卡通全量视觉重制版 | 2026-12-11 | 正式 | `3edf718` | `Siege-windows-x64-v0.15.0.zip` | 78095133 | `C8A176986E25CF23C55B4CAC2A6718B6D397C341F77BB5E1FA8F3C55CF1A7038` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、`[terrain-chibi]` 回退 0 件；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check`（`link:1:4` 与 `link:1:2`）含信物拿取/调序/锁定/清算零失败通过；`openspec validate --specs --strict` 35/35 通过；快速测试 2382 条通过、1 条跳过（Release）；已完成全 15 个 2D 界面非无头实机截图验收 |
 | v0.14.0 新玩法盲盒与演出版 | 2026-12-10 | 正式 | `6a49d55` | `Siege-windows-x64-v0.14.0.zip` | 77664478 | `F655FCCC13EAAC7A2492A37CCD9D55BC30E01FB354BBD2CE1B5440EF5E006CE9` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check --map=link:1:2` 首回合与两段六阶段演出（9710 ms）通过（"第 12 回合之前本机拿到信物"同 main 已知失败）；快速测试 2382 条通过、1 条跳过（Release）；未实机试玩 |
 | v0.13.1 暂放拦截修复 | 2026-12-07 | 正式 · Latest | `43f3820` | `Siege-windows-x64-v0.13.1.zip` | 77436408 | `E3DE08D2FDE980403107CF3BA25D75ADF1AC4D9D2ACE082B98EFB9DADE6DCB26` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check` 新增"点相邻格被拦下"通过（"第 12 回合之前本机拿到信物"一条在 main 上原本就失败）；快速测试 2363 条通过、1 条跳过（Release）；未实机试玩 |
 | v0.13.0 首页设置版 | 2026-12-06 | 正式 · Latest | `ae3c83b` | `Siege-windows-x64-v0.13.0.zip` | 77434865 | `3AA1E671A47B07D40642FE6E5A725B274D8128FACDF8266DC1499D831B6CD733` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；快速测试 2362 条通过、1 条跳过（Release）；首页、设置页与对局内菜单未实机试玩 |
@@ -44,6 +45,15 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.16.0 HD-2D 像素 3D 美术与地貌重构版（2026-12-11）
+
+在保留 45×45 小图与 60×60 大图两档地图规模与全部对局规则的前提下，完成 **HD-2D 像素 3D** 全套美术管线重构与**自然阶梯地貌**地图生成重构：
+
+- **全量 10 枚像素 3D 棋子与立绘重制**：重写 `tools/blender/chibi_pieces.py` 10 种硬边平直着色 + Box-UV 像素 3D 棋子（含顶点 AO，移除厚墨描边壳），通过 `tools/pixel3d/generate_pixel_textures.py` 确定性生成 27 张 `src/godot/art/pixel3d/*.png` 最近邻纹理并由 `PixelTextures.cs` 兼容 Release `.pck` 加载；在 `Visuals.cs` / `PieceModels.cs` 升级四阶暖冷 HD-2D 像素着色器与移轴景深，同步重烘全套 10 张 3D 棋子立绘。
+- **74 个像素 3D 地形装饰与地表/坡崖/水体升级**：重写 `tools/blender/chibi_terrain.py` 全量 21 类 74 档硬边 Box-UV 像素 3D 装饰（100% MultiMesh 合批、0 回退），接入 9 种像素地表地砖、悬草斜坡 `side_slope`、层叠岩砖崖壁 `side_cliff` 与 3 FPS 离散波纹水体。
+- **三档复古像素化（设置页 → 画面）**：新增 `PixelationMode`（`Off` / `Light` 2×2 最近邻 / `Strong` 3×3 + Bayer4×4 14 级抖动），`PixelationLayer` 置于 `CanvasLayer(0)` 仅作用于 3D 世界，HUD 与小地图保持锐利。
+- **自然阶梯地貌与生态区生成**：在 `MapRandom.cs` / `LinkMapGenerator.Landscape.cs` / `LinkMapGenerator.cs` 新增纯整数确定性 FBM 地貌塑造，形成 `h=0→1→2` 自然阶梯坡地与山脊、连通古道、浅滩渡口及成片林地 / 荒漠 / 沼泽 / 岩台；同步更新 `MapValidator.cs` 与相关规格/基线测试。
 
 ### v0.15.0 手绘卡通全量视觉重制版（2026-12-11）
 
