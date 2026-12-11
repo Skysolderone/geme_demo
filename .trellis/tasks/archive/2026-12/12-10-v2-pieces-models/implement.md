@@ -1,6 +1,6 @@
 # C1：v2 棋子模型与卡通着色重做——实施清单（Implement）
 
-> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-pieces-models` · 状态：`planning`
+> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-pieces-models` · 状态：`completed`
 
 ---
 

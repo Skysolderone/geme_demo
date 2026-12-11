@@ -1,6 +1,6 @@
 # C2：v2 地形装饰与地表点缀模型重做——PRD
 
-> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-terrain-props-models` · 状态：`planning`
+> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-terrain-props-models` · 状态：`completed`
 
 ---
 

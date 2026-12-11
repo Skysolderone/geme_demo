@@ -1,6 +1,6 @@
 # C3：v2 地块崖壁水体浮岛与光照天空重做——实施清单（Implement）
 
-> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-world-terrain-lighting` · 状态：`in_progress`
+> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-world-terrain-lighting` · 状态：`completed`
 
 ---
 

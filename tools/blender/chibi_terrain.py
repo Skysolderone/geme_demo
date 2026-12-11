@@ -33,14 +33,14 @@ OUTLINE = {
     "rock": 0.022, "ruins": 0.020, "pines": 0.019, "crystal": 0.020, "brazier": 0.018, "arch": 0.020, "chest": 0.018,
     "trees": 0.015, "desert": 0.014, "marsh": 0.012, "crag": 0.013, "shallows": 0.010,
     "fence_x": 0.014, "fence_z": 0.014, "bridge": 0.013, "stele": 0.014, "rock_slab": 0.012,
-    "grass": 0.010, "pebble": 0.010, "flower": 0.007,
+    "grass": 0.010, "pebble": 0.010, "flower": 0.007, "islet": 0.018,
 }
 
 # 档数：与 TerrainParts.Kind 一一对应（脚本启动时从 C# 读出来核对）。
 VARIANTS = {
     "rock": 6, "ruins": 4, "pines": 7, "trees": 4, "desert": 6, "marsh": 6, "crag": 4, "shallows": 6,
     "fence_x": 1, "fence_z": 1, "bridge": 1, "grass": 4, "crystal": 3, "brazier": 2, "arch": 2, "chest": 2,
-    "pebble": 3, "flower": 3, "stele": 2, "rock_slab": 4,
+    "pebble": 3, "flower": 3, "stele": 2, "rock_slab": 4, "islet": 3,
 }
 
 # 放在可落子格上的装饰：格心圆内只许贴地薄片。
@@ -78,6 +78,9 @@ OLD_BOUNDS = {
     "stele_1": ((-0.390, 0.000, -0.365), (-0.210, 0.370, -0.235)),
     "trees": ((-0.426, 0.000, -0.427), (0.430, 0.254, 0.428)),
     "rock_slab": ((-0.450, -0.030, -0.450), (0.450, 0.060, 0.450)),
+    "islet_0": ((-0.420, -0.960, -0.420), (0.420, 0.005, 0.420)),
+    "islet_1": ((-0.440, -1.080, -0.440), (0.440, 0.005, 0.440)),
+    "islet_2": ((-0.460, -0.840, -0.460), (0.460, 0.005, 0.460)),
 }
 
 CORNERS = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)]
@@ -854,11 +857,62 @@ def build_stele(v):
         cone("Gold_Finial", (at.x, at.y, 0.045 + h + arch + 0.025), 0.018, 0.0, 0.030, verts=4, smooth=False)
 
 
+def tapered_polygon(name, radii, z_top, z_bot, scale_bot=0.90, rot_z=0.0, twist_bot=0.0):
+    """闭合不规则多棱台（顶 z_top、底 z_bot），法线朝外，用于浮石草冠与岩层。"""
+    n = len(radii)
+    verts = [(0.0, 0.0, z_top), (0.0, 0.0, z_bot)]
+    for i, r in enumerate(radii):
+        a = rot_z + 2 * math.pi * i / n
+        verts.append((math.cos(a) * r, math.sin(a) * r, z_top))
+    for i, r in enumerate(radii):
+        a = rot_z + twist_bot + 2 * math.pi * i / n
+        verts.append((math.cos(a) * r * scale_bot, math.sin(a) * r * scale_bot, z_bot))
+    faces = []
+    for i in range(n):
+        j = (i + 1) % n
+        t0, t1 = 2 + i, 2 + j
+        b0, b1 = 2 + n + i, 2 + n + j
+        faces.append([0, t0, t1])
+        faces.append([1, b1, b0])
+        faces.append([t0, b0, b1, t1])
+    return mesh_object(name, verts, faces, smooth=False)
+
+
+def build_islet(v):
+    """岛外浮石 v2（shore-islets，3 档）：手绘九边草皮顶帽（顶齐 z=0）+ 暖土层 + 阶梯灰岩 + 偏置主副垂岩尖。"""
+    rng = random.Random(1101 + v)
+    r = 0.36 + 0.02 * v
+    spike_depth = [0.52, 0.64, 0.40][v % 3]
+    turf_radii = [r * (0.91 + 0.14 * rng.random()) for _ in range(9)]
+    tapered_polygon("Moss_Turf", turf_radii, 0.0, -0.055, scale_bot=1.02, rot_z=rng.random() * 0.6)
+
+    soil_radii = [r * (0.87 + 0.12 * rng.random()) for _ in range(8)]
+    tapered_polygon("Wood_Soil", soil_radii, -0.048, -0.190, scale_bot=0.88, rot_z=0.18 + v * 0.25, twist_bot=0.06)
+
+    rock_radii = [r * (0.75 + 0.12 * rng.random()) for _ in range(8)]
+    tapered_polygon("Stone_Rock", rock_radii, -0.175, -0.410, scale_bot=0.66, rot_z=0.35 + v * 0.4, twist_bot=-0.08)
+
+    main_top_r = r * 0.46
+    tilt_x = (rng.random() - 0.5) * 0.12
+    tilt_y = (rng.random() - 0.5) * 0.12
+    cone("Shade_Spire", (tilt_x * 0.2, tilt_y * 0.2, -0.405 - spike_depth * 0.5), 0.0, main_top_r, spike_depth + 0.03,
+         rot=(tilt_y, tilt_x, rng.random() * math.pi), verts=6, smooth=False)
+
+    side_count = 1 + (v % 2)
+    for s in range(side_count):
+        ang = 1.1 + s * 2.5 + v * 0.7
+        off = r * 0.34
+        sub_h = spike_depth * (0.48 + 0.10 * s)
+        cone("Shade_SubSpire", (math.cos(ang) * off, math.sin(ang) * off, -0.37 - sub_h * 0.5), 0.0, r * 0.20, sub_h,
+             rot=(0.08 * math.sin(ang), -0.08 * math.cos(ang), ang), verts=5, smooth=False)
+
+
 BUILDERS = {
     "rock": build_rock, "ruins": build_ruins, "pines": build_pines, "trees": build_trees, "desert": build_desert,
     "marsh": build_marsh, "crag": build_crag, "shallows": build_shallows, "fence_x": build_fence_x, "fence_z": build_fence_z,
     "bridge": build_bridge, "grass": build_grass, "crystal": build_crystal, "brazier": build_brazier, "arch": build_arch,
     "chest": build_chest, "pebble": build_pebble, "flower": build_flower, "stele": build_stele, "rock_slab": build_rock_slab,
+    "islet": build_islet,
 }
 
 

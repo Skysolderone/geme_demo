@@ -1,6 +1,6 @@
 # 全量模型与界面重设计（精致手绘卡通战棋风 v2）——实施总纲（Implement）
 
-> 所属任务：`12-10-visual-redesign-v2`（父任务） · 状态：`planning`
+> 所属任务：`12-10-visual-redesign-v2`（父任务） · 状态：`completed`
 
 ---
 

@@ -1,6 +1,6 @@
 # 续接说明（HANDOFF）
 
-> 更新于 2026-10-22（`ai-bridge-candidate` 归档：AI 搭桥候选，AI 评价版本 11，v1.39；此前 `ai-whole-batch` 归档：AI 整批候选，AI 评价版本 10，v1.38；此前 `expert-opponent-model` 归档：专家前瞻的模拟对手改用专家本人的困难口径，AI 评价版本 9，v1.37；此前 `terrain-density` 实施：出生棋盘边长 6–8 → 6–7，v1.36，未提交 / 未归档；此前 `expert-tiebreak` 归档：专家构筑期不前瞻 + 两层加分改为容差带平局裁决，v1.35；此前 `map-elements-v2` 归档，v1.34）。 仓库：`git@github.com:Skysolderone/geme_demo.git`。
+> 更新于 2026-12-11（`12-10-visual-redesign-v2` C1–C5 全量完成并归档：手绘卡通 10 棋子 + 21 类 74 档地形/浮石 `chibi_terrain`、暖晴地表水体天空、手绘羊皮纸×深板岩木 9-slice UI 系统与 15 个界面重做，拟发 `v0.15.0`；此前 `v0.14.0` 盲盒征召与两段六阶段演出；此前 `ai-bridge-candidate` 归档：AI 搭桥候选，AI 评价版本 11，v1.39；此前 `ai-whole-batch` 归档：AI 整批候选，AI 评价版本 10，v1.38；此前 `expert-opponent-model` 归档，v1.37）。 仓库：`git@github.com:Skysolderone/geme_demo.git`。
 > 读完本文即可在新会话中继续；最近进度以 `.trellis/workspace/rubioc/journal-1.md` 最后一节为准。
 
 ## 一句话
@@ -43,7 +43,7 @@ dotnet run --project src/Siege.Sim -c Release -- map --map link:1
 - 带入带出：`--profile=<路径>` `--no-carry` `--carry-preview=supply|settlement`。
 - 无人值守：`--auto-demo` `--rounds=<N，缺省 4，0=跑到终局>` `--zone=<1–5，本机锁定的出生棋盘，缺省 1>` `--pick-check`。
 - 截图：`--screenshot=<绝对路径>[:帧]` `--overview` `--shot-cell=<坐标>` `--shot-board=<棋盘下标>` `--shot-show=placement|capture|power|banner`（`expand` / `field` 随拼接演出与战场横幅删除）`--shot-power` `--shot-groups` `--shot-ownership` `--shot-forbidden` `--shot-recruit-collapsed` `--shot-near`（配合 `--shot-cell=` 拉到最近缩放，map-elements-v2 新增；单给报错）`--perf-sample=<秒>`。
-- 其他：`--mute`（演出不发声）`--export-parts=<目录>` `--piece-gallery=<PNG>`（不建局，导完退出）。
+- 其他：`--mute`（演出不发声）`--export-parts=<目录>` `--piece-gallery=<PNG>` `--piece-portraits=<目录>`（导出 10 枚棋子透明立绘 PNG）`--terrain-gallery=<PNG>` `--terrain-gallery-variants` `--ui-gallery=<PNG>` `--palette=A` `--sky=image|toon` `--simul-recruit`（配合 `--simul --auto-demo --simul-hold= --screenshot=` 摆出盲盒翻牌截屏）。
 - 未给 `--map=`：有人值守进新局界面，无人值守取 `link:1`。无人值守（`--auto-demo` / `--pick-check` / `--screenshot=`）固定标准难度（同时给 `--difficulty=` 报错）、关闭带入带出；`--auto-demo` 缺省对局种子 20260915。
 
 **Siege.Sim**（`src/Siege.Sim/Program.cs` `PrintUsage`，与各子命令的读取一致）：

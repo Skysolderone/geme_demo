@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 4
-- **Last Active**: 2026-11-30
+- **Total Sessions**: 5
+- **Last Active**: 2026-12-11
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~579 | Active |
+| `journal-1.md` | ~612 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 5 | 2026-12-11 | v2 全量模型与界面重设计（C1–C5）收尾、验收补齐与归档 | `9243998f` | `main` |
 | 4 | 2026-11-30 | v0.1 新玩法段 C：带入、清算、奖池、档案写回 | `3eedce94`, `de009e72`, `1d9b3876`, `1835ba32`, `c50f0830` | `main` |
 | 3 | 2026-11-29 | 新玩法段 B（simul-b）局内信物实现完成，待试玩 | `4b74f621`, `2a0fe9bf`, `588a76eb`, `12395785`, `c8724b3a` | `simul-b` |
 | 2 | 2026-11-25 | 新玩法段 A（simul-a）实现完成，待实机试玩 | `93f5baff`, `06270732`, `6d272fe4`, `fb6845d4`, `4bcdd74a` | `simul-a` |

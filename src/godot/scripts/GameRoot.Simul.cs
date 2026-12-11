@@ -72,6 +72,35 @@ public sealed partial class GameRoot
     /// <summary>--simul-check 等本机拿到信物的最晚回合（E12）。</summary>
     private const int SimulCheckRelicDeadline = 12;
 
+    /// <summary>尝试在空闲地图信物格落子以完成自检前置（不改 Core AI 权重）。</summary>
+    private static bool TryStageCheckRelic(SimulSession s)
+    {
+        if (!s.CanEdit)
+        {
+            return false;
+        }
+
+        Coord? target = s.Relics.OnMap
+            .Where(r => r.Holder is null)
+            .Select(r => (Coord?)r.Cell)
+            .FirstOrDefault(c => s.DeployableCells.Contains(c!.Value));
+        if (target is not { } cell)
+        {
+            return false;
+        }
+
+        s.Clear();
+        s.SelectedType = null;
+        s.ToggleStage(cell);
+        if (s.Staged.IsEmpty)
+        {
+            return false;
+        }
+
+        s.Submit();
+        return s.MyPrepDone;
+    }
+
     /// <summary>新玩法两段六阶段结算演出控制器（2026-11-21-clash-turn-settlement-presentation-design.md）。</summary>
     private readonly SimulPresentationDirector _simulShow = new();
 
@@ -83,6 +112,9 @@ public sealed partial class GameRoot
 
     /// <summary><c>--simul-panel</c>：<c>--simul-hold</c> 停住时打开信物插槽面板（截图用）。</summary>
     private bool _simulPanelShot;
+
+    /// <summary><c>--simul-recruit</c>：<c>--simul-hold</c> 停住时打开盲盒征召面板并翻开前 2 张卡（截图用）。</summary>
+    private bool _simulRecruitShot;
 
     /// <summary>当前观察者世界：新玩法开局后取新玩法会话的，否则取现有会话的。</summary>
     private ViewerWorld CurrentWorld => _simul?.World ?? _session.World;
@@ -106,6 +138,7 @@ public sealed partial class GameRoot
         _simulHold = args.Value<int>("simul-hold", "正整数（新玩法：第几回合停在准备阶段截图）", t => int.TryParse(t, out int v) && v > 0 ? v : null) ?? 0;
         _simulCheck = args.Flag("simul-check");
         _simulPanelShot = args.Flag("simul-panel");
+        _simulRecruitShot = args.Flag("simul-recruit");
         ReadSimulCarryArgs(args);   // simul-c C3：--simul-carry= / --simul-finish（见 GameRoot.SimulCarry）
     }
 
@@ -145,6 +178,11 @@ public sealed partial class GameRoot
         if (_simulPanelShot && _simulHold == 0)
         {
             throw new System.FormatException("--simul-panel 须与 --simul --auto-demo --simul-hold= --screenshot= 同用。");
+        }
+
+        if (_simulRecruitShot && (_simulHold == 0 || _simulPanelShot))
+        {
+            throw new System.FormatException("--simul-recruit 须与 --simul --auto-demo --simul-hold= --screenshot= 同用，且不与 --simul-panel 同用。");
         }
 
         if (_shotShow == "conflict" && !(_simulMode && _autoDemo))
@@ -317,6 +355,20 @@ public sealed partial class GameRoot
                             _simul.ToggleRelicPanel();   // --simul-panel：截图那一帧把信物插槽面板打开
                         }
 
+                        if (_simulRecruitShot)
+                        {
+                            _simul.OpenRecruit();
+                            _simul.RecruitReveal.BeginRound(_simul.Round, _simul.RecruitPanel, skipBanner: true, instant: false);
+                            int cardCount = _simul.RecruitPanel?.Candidates.Length ?? 0;
+                            for (int i = 0; i < System.Math.Min(2, cardCount); i++)
+                            {
+                                _simul.RecruitReveal.ClickCard(i);
+                            }
+
+                            _simul.RecruitReveal.Advance(1000);
+                            _hud.StepSimulRecruitVisuals(_simul);
+                        }
+
                         _simulHeld = true;
                         _dirty = true;
                         GD.Print($"[simul] 第 {_simul.Round} 回合停在准备阶段：暂放 {_simul.Staged.Length} 个，可部署格 {_simul.DeployableCells.Length} 格（--simul-hold 截图）");
@@ -333,6 +385,10 @@ public sealed partial class GameRoot
                 if (_simulCheckLose)
                 {
                     _simul.SubmitEmpty();   // --simul-check-lose（S2）：本机每回合不部署，终局判负走"信物丢弃"面板
+                }
+                else if (_simulCheckStep == SimulCheckRelicStep && TryStageCheckRelic(_simul))
+                {
+                    // 等待拿信物阶段主动踩中立信物格，确保稳定覆盖后续 12 步信物插槽与终局清算自检。
                 }
                 else
                 {

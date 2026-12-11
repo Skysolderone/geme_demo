@@ -444,6 +444,10 @@ public static class TerrainParts
     {
         ("ruins" or "arch" or "stele", "Stone") => ChibiSandstone,
         ("ruins" or "arch" or "stele", "Shade") => ChibiSandstoneDark,
+        ("islet", "Moss") => TerrainPalette.Current.GrassPatchB,
+        ("islet", "Wood") => TerrainPalette.Current.IslandTiers[0],
+        ("islet", "Stone") => TerrainPalette.Current.IslandTiers[1],
+        ("islet", "Shade") => TerrainPalette.Current.IslandTiers[2],
         ("pines", "Leaf") => ChibiPine,
         ("pines", "Moss") => ChibiPineLight,
         ("desert", "Shade") => Color.Color8(204, 150, 86),       // 沙纹：比荒漠地砖深一档的砂色

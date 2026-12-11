@@ -25,16 +25,15 @@
 - **构建**：
   - `dotnet build siege.sln -v q`：0 警告、0 错误。
   - `dotnet build src/godot/Siege.Godot.csproj --no-restore -v q`：0 警告、0 错误。
-- **单元测试（`Siege.Core.Tests`）**：
-  - `VisualStyleBaseline|HandInfoPanel|MapSelection`：151/151 通过（失败 0、跳过 0）。
-  - `BatchPreview|征召翻牌与品质Tests|新玩法带入与关窗提示Tests|清算面板Tests|信物插槽面板Tests`：60/60 通过（失败 0、跳过 0）。
+- **全量快速单元测试与 OpenSpec（最终收尾后）**：
+  - `dotnet test tests/Siege.Core.Tests/Siege.Core.Tests.csproj -c Release --no-build --filter "Category!=Slow&Category!=Perf"`：**2382 通过、0 失败、1 既有跳过**（总计 2383）。
+  - `openspec validate --specs --strict`：**35/35 全部通过**（已补全 `simultaneous-round/spec.md` 中 21 处 `SHALL` 关键字）。
 - **无头探针**：
-  - 最终微调后复跑：`--headless -- --auto-demo --home-check`（退出码 0）；`--headless -- --simul --auto-demo --rounds=6 --map=link:1:4`（退出码 0，信物落位与第 6 回合未终局探针均通过）。
-  - 此前核心迁移完成后已跑通：`--auto-demo`（0）、`--auto-demo --pick-check`（0，1934/1934）、`--map-select --auto-demo`（0）；另 `--simul-check --map=link:1:4` 通过全部 12 项界面/输入/演出步，仅在第 13 回合因未改动的 `SimulSession.AutoPlayMe()` AI 时机（未在 `SimulCheckRelicDeadline = 12` 前持有信物）触发预设基线断言，按计划不在本次 UI 范围修改 `GameRoot.Simul*.cs` / `Siege.Core`。
-- **非无头验收截图（14 张，均存放在 `art/visual-redesign-v2/screens/` 并已视觉检查）**：
+  - 最终收尾后实测：`--auto-demo --pick-check`（退出 0，1934/1934，且 `[terrain-chibi]` 卡通 glb 1332 件、回退 0 件、缺 glb 档 无）；`--simul-check --map=link:1:4` 与 `--simul-check --map=link:1:2`（新增 `TryStageCheckRelic` 自检步骤后均退出 0、`失败 0 条；通过`）；此前还跑通 `--auto-demo --home-check`（0）、`--simul --auto-demo --rounds=6 --map=link:1:4`（0）、`--auto-demo`（0）、`--map-select --auto-demo`（0）。
+- **非无头验收截图（15 张，均存放在 `art/visual-redesign-v2/screens/` 并已视觉检查）**：
   - `home-large.png`、`home-small.png`、`settings.png`、`supply.png`
   - `hud-classic.png`、`hud-hand-info.png`、`hud-menu.png`、`hud-result.png`、`recruit-classic.png`、`recruit-classic-collapsed.png`
-  - `hud-simul.png`、`relic-slots.png`、`simul-endgame.png`、`settlement-show.png`
+  - `hud-simul.png`、`recruit-blindbox.png`（新增 `--simul-recruit` 实机翻牌+卡背验收）、`relic-slots.png`、`simul-endgame.png`、`settlement-show.png`
 
 ---
 

@@ -1,6 +1,6 @@
 # C2：v2 地形装饰与地表点缀模型重做——实施清单（Implement）
 
-> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-terrain-props-models` · 状态：`in_progress`
+> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-terrain-props-models` · 状态：`completed`
 
 ---
 
@@ -60,5 +60,6 @@ python -c "from PIL import Image; Image.open('art/visual-redesign-v2/terrain-pro
   - `dotnet build siege.sln --no-restore -v q` 与 `dotnet build src/godot/Siege.Godot.csproj --no-restore -v q`：0 警告、0 错误。
   - `dotnet test tests/Siege.Core.Tests --no-build --filter "FullyQualifiedName~VisualStyleBaseline|FullyQualifiedName~ViewportCamera|FullyQualifiedName~BatchPreview|FullyQualifiedName~Terrain|FullyQualifiedName~MapSelection|FullyQualifiedName~HandInfoPanel|FullyQualifiedName~Settings"`：391 passed, 0 failed, 0 skipped。
   - Godot `--headless --path src/godot -- --auto-demo --pick-check`：退出码 0。
-  - Godot `--headless --path src/godot -- --auto-demo --rounds=6 --seed=9 --map=link:9:4:l`：`[flow] 自检 5 条，失败 0 条`、`[camera] 开局对准自检 71 格整格在画面内`、`区块里未合批的装饰累计 0 格`，20 类装饰 0 缺失（仅 C3 的 `islet_0..2.glb` 尚未重建）。
+  - Godot `--headless --path src/godot -- --auto-demo --rounds=6 --seed=9 --map=link:9:4:l`：`[flow] 自检 5 条，失败 0 条`、`[camera] 开局对准自检 71 格整格在画面内`、`区块里未合批的装饰累计 0 格`，20 类装饰 0 缺失。
+- **收尾补齐（2026-12-11）**：`tools/blender/chibi_terrain.py` 补充雕塑级 `islet_0..2.glb`（3 档，最多 126 三角面、5 材质槽）并在 `TerrainParts.cs` 接入 `ChibiColor` 暖晴色板；重导后 `--auto-demo --pick-check` 确认 `[terrain-chibi] 装饰：卡通 glb 1332 件、回退旧样式 0 件；缺 glb 的档 无`。
   - 非无头图库与对局截图：`terrain-gallery.png`（卡通 glb 19 件/回退 0）、`terrain-gallery-variants.png`（卡通 glb 71 件/回退 0）、`terrain-gallery-gray-small.png`（400×225）、`terrain-board-near.png`（`AK15`）与 `terrain-board-small.png`（`J4`）均已 `read_file` 视觉验收通过。

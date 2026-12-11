@@ -1,6 +1,6 @@
 # C5：v2 全游戏界面重构——PRD
 
-> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-ui-screens-overhaul` · 状态：`planning`
+> 所属父任务：`12-10-visual-redesign-v2` · 本任务：`12-10-v2-ui-screens-overhaul` · 状态：`completed`
 
 ---
 

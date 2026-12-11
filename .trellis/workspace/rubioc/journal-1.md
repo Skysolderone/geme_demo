@@ -577,3 +577,36 @@ terrain-bonus 段 B 裁决 Q1 后续，方案 A：紧贴岛缘的虚空格放浮
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: v2 全量模型与界面重设计（C1–C5）收尾、验收补齐与归档
+
+**Date**: 2026-12-11
+**Task**: v2 全量模型与界面重设计（C1–C5）收尾、验收补齐与归档
+**Branch**: `main`
+
+### Summary
+
+完成 C1–C5 全部模型/光照/2D界面重做，补齐 islet_0..2.glb、盲盒实机截图、--simul-check 修复、OpenSpec 35/35 校验与全量快测，并归档全部任务准备发布 v0.15.0。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9243998f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
