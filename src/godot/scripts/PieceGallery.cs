@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Linq;
 using Godot;
 using Siege.Core.Board;
@@ -72,8 +74,8 @@ public sealed partial class PieceGallery : Node3D
                 BackgroundMode = global::Godot.Environment.BGMode.Color,
                 BackgroundColor = Color.Color8(206, 228, 246),
                 AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = Color.Color8(186, 200, 222),
-                AmbientLightEnergy = 0.62f,
+                AmbientLightColor = Color.Color8(182, 214, 236),
+                AmbientLightEnergy = 0.64f,
                 TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
                 TonemapWhite = 1.4f,
             },
@@ -186,5 +188,197 @@ public sealed partial class PieceGallery : Node3D
         Error error = image.SavePng(_path);
         GD.Print($"[piece-gallery] 截图 {_path}：{error}（{image.GetWidth()}×{image.GetHeight()}，第 {_frame} 帧）");
         GetTree().Quit(error == Error.Ok ? 0 : 1);
+    }
+}
+
+/// <summary>
+/// 棋子立绘烘焙入口（<c>--piece-portraits=&lt;目录&gt;</c>，不建局）：用 256×256 透明背景 SubViewport
+/// 逐颗拍摄十种棋子高角度英雄特写 PNG，供 UI 卡牌使用。
+/// </summary>
+public sealed partial class PiecePortraits : Node
+{
+    private static readonly (PieceType Type, string Key)[] Targets =
+    [
+        (PieceType.Basic, "basic"),
+        (PieceType.Fortress, "fortress"),
+        (PieceType.Line, "line"),
+        (PieceType.Multiplier, "multiplier"),
+        (PieceType.Synergy, "synergy"),
+        (PieceType.Artisan, "artisan"),
+        (PieceType.Bannerman, "bannerman"),
+        (PieceType.Chain, "chain"),
+        (PieceType.Sentry, "sentry"),
+        (PieceType.Boundary, "boundary"),
+    ];
+
+    private const float PitchDeg = 38f;
+    private const float YawDeg = 14f;
+    private const float FovDeg = 36f;
+    private readonly string _dir;
+    private SubViewport _viewport = null!;
+    private Node3D _stage = null!;
+    private int _index;
+    private int _waitFrames;
+    private bool _running;
+
+    public PiecePortraits(string dir) => _dir = dir;
+
+    public override void _Ready()
+    {
+        if (DisplayServer.GetName() == "headless")
+        {
+            GD.Print("[piece-portraits] 无头模式无法渲染 SubViewport，已跳过导出。");
+            GetTree().Quit(0);
+            return;
+        }
+
+        Directory.CreateDirectory(_dir);
+        _viewport = new SubViewport
+        {
+            Size = new Vector2I(256, 256),
+            TransparentBg = true,
+            OwnWorld3D = true,
+            Msaa3D = Viewport.Msaa.Msaa4X,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        _viewport.AddChild(new DirectionalLight3D
+        {
+            RotationDegrees = new Vector3(-50f, -36f, 0f),
+            LightColor = Color.Color8(255, 241, 208),
+            LightEnergy = 1.20f,
+            ShadowEnabled = true,
+            ShadowBlur = 1.6f,
+            ShadowOpacity = 0.45f,
+        });
+        _viewport.AddChild(new DirectionalLight3D
+        {
+            RotationDegrees = new Vector3(-20f, 140f, 0f),
+            LightColor = Color.Color8(168, 200, 234),
+            LightEnergy = 0.40f,
+        });
+        _viewport.AddChild(new WorldEnvironment
+        {
+            Environment = new global::Godot.Environment
+            {
+                AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = Color.Color8(182, 214, 236),
+                AmbientLightEnergy = 0.64f,
+                TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
+                TonemapWhite = 1.4f,
+            },
+        });
+        _stage = new Node3D { Name = "Stage" };
+        _viewport.AddChild(_stage);
+        AddChild(_viewport);
+        MountNext();
+        _running = true;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_running || ++_waitFrames < 3)
+        {
+            return;
+        }
+
+        _running = false;
+        CaptureCurrent();
+    }
+
+    private void MountNext()
+    {
+        foreach (Node child in _stage.GetChildren())
+        {
+            _stage.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        Node3D piece = BoardView.BuildPiece(new Occupant(new PlayerId(0), Targets[_index].Type), 100);
+        _stage.AddChild(piece);
+
+        Aabb bounds = MeasureBounds(piece);
+        Vector3 center = bounds.GetCenter();
+        float pitch = Mathf.DegToRad(PitchDeg);
+        float yaw = Mathf.DegToRad(YawDeg);
+        Vector3 forward = new(-Mathf.Sin(yaw) * Mathf.Cos(pitch), -Mathf.Sin(pitch), -Mathf.Cos(yaw) * Mathf.Cos(pitch));
+        Vector3 camUp = new(0f, Mathf.Cos(pitch), -Mathf.Sin(pitch));
+        float halfW = bounds.Size.X * 0.52f;
+        float halfH = (Mathf.Abs(camUp.Y) * bounds.Size.Y * 0.5f) + (Mathf.Abs(camUp.Z) * bounds.Size.Z * 0.5f);
+        float maxHalf = Mathf.Max(halfW, halfH);
+        float distance = Mathf.Max(1.2f, maxHalf / Mathf.Tan(Mathf.DegToRad(FovDeg * 0.5f)) * 1.24f);
+        _stage.AddChild(new Camera3D
+        {
+            Fov = FovDeg,
+            Position = center - (forward * distance),
+            RotationDegrees = new Vector3(-PitchDeg, YawDeg, 0f),
+            Current = true,
+        });
+        _waitFrames = 0;
+    }
+
+    private async void CaptureCurrent()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        string key = Targets[_index].Key;
+        string path = Path.Combine(_dir, $"{key}.png");
+        Image image = _viewport.GetTexture().GetImage();
+        Error error = image.SavePng(path);
+        if (error != Error.Ok)
+        {
+            GD.PushError($"[piece-portraits] 保存失败 {path}: {error}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        _index++;
+        if (_index >= Targets.Length)
+        {
+            GD.Print($"[piece-portraits] 已导出 {_index}/{Targets.Length} 张棋子立绘 → {_dir}");
+            GetTree().Quit(0);
+            return;
+        }
+
+        MountNext();
+        _running = true;
+    }
+
+    private static Aabb MeasureBounds(Node3D root)
+    {
+        bool has = false;
+        Aabb total = default;
+        void Walk(Node node, Transform3D xform)
+        {
+            Transform3D cur = node is Node3D s ? xform * s.Transform : xform;
+            if (node is MeshInstance3D { Mesh: { } mesh })
+            {
+                Aabb b = mesh.GetAabb();
+                Vector3 min = b.Position;
+                Vector3 max = min + b.Size;
+                for (int m = 0; m < 8; m++)
+                {
+                    Vector3 p = cur * new Vector3(
+                        (m & 1) == 0 ? min.X : max.X,
+                        (m & 2) == 0 ? min.Y : max.Y,
+                        (m & 4) == 0 ? min.Z : max.Z);
+                    if (!has)
+                    {
+                        total = new Aabb(p, Vector3.Zero);
+                        has = true;
+                    }
+                    else
+                    {
+                        total = total.Expand(p);
+                    }
+                }
+            }
+
+            foreach (Node child in node.GetChildren())
+            {
+                Walk(child, cur);
+            }
+        }
+
+        Walk(root, Transform3D.Identity);
+        return has ? total : new Aabb(new Vector3(-0.35f, 0f, -0.35f), new Vector3(0.7f, 0.8f, 0.7f));
     }
 }

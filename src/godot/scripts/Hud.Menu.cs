@@ -88,21 +88,26 @@ public sealed partial class Hud
 
     private void BuildMenu()
     {
-        // 整屏一层：半透明压暗并接住鼠标（菜单开着时点不到下面的对局面板与地图），面板居中。
+        // 整屏一层：暖暗褐半透明压暗并接住鼠标（菜单开着时点不到下面的对局面板与地图），面板居中。
         _menuRoot = new Control { Name = "Menu", MouseFilter = Control.MouseFilterEnum.Stop, Theme = Ui.BuildTheme(), Visible = false };
         _menuRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_menuRoot);
-        var dim = new ColorRect { Color = new Color(0f, 0f, 0f, 0.45f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        var dim = new ColorRect { Color = new Color(0.10f, 0.08f, 0.07f, 0.52f), MouseFilter = Control.MouseFilterEnum.Ignore };
         dim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _menuRoot.AddChild(dim);
 
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(14, 8);
-        Ui.Anchor(panel, 0.5f, 0.5f, -150f, -130f, 150f, -130f);
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space3);
+        Ui.Anchor(panel, 0.5f, 0.5f, -156f, -145f, 156f, -145f);
         panel.GrowVertical = Control.GrowDirection.End;
         _menuRoot.AddChild(panel);
         _menuPanel = panel;
 
-        body.AddChild(Ui.Text("菜单", Ui.PanelBorder, UiTheme.BodyFontPx + 4));
+        (PanelContainer titleBar, VBoxContainer titleBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
+        Label title = Ui.Text("菜单", Ui.PanelTop, UiTheme.Title);
+        title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        titleBody.AddChild(title);
+        body.AddChild(titleBar);
         body.AddChild(Ui.Text("对局不会暂停。", Ui.MutedText, UiTheme.BodyFontPx - 2));
         Button resume = MenuItem(body, "继续", () => MenuContinuePressed?.Invoke());
         Ui.Primary(resume);
@@ -135,7 +140,7 @@ public sealed partial class Hud
         replay.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         replay.Pressed += () => ResultReplayPressed?.Invoke();
         row.AddChild(replay);
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         body.AddChild(row);
     }
 

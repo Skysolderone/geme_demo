@@ -99,17 +99,17 @@ public sealed partial class SurfaceSwatch : Node3D
         parent.AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-52f, -38f, 0f),
-            LightColor = Color.Color8(255, 240, 208),
-            LightEnergy = 1.25f,
+            LightColor = Color.Color8(255, 242, 212),
+            LightEnergy = 1.08f,
             ShadowEnabled = true,
-            ShadowBlur = 1.6f,
-            ShadowOpacity = 0.55f,
+            ShadowBlur = 2.0f,
+            ShadowOpacity = 0.56f,
         });
         parent.AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-20f, 140f, 0f),
-            LightColor = Color.Color8(168, 190, 226),
-            LightEnergy = 0.35f,
+            LightColor = Color.Color8(152, 194, 236),
+            LightEnergy = 0.34f,
         });
         parent.AddChild(new WorldEnvironment
         {
@@ -118,8 +118,8 @@ public sealed partial class SurfaceSwatch : Node3D
                 BackgroundMode = global::Godot.Environment.BGMode.Color,
                 BackgroundColor = Color.Color8(206, 228, 246),
                 AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = Color.Color8(186, 200, 222),
-                AmbientLightEnergy = 0.62f,
+                AmbientLightColor = Color.Color8(182, 214, 236),
+                AmbientLightEnergy = 0.52f,
                 TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
                 TonemapWhite = 1.4f,
             },
@@ -130,7 +130,7 @@ public sealed partial class SurfaceSwatch : Node3D
     private void Slab(Vector3 top, Color color, bool water) => AddChild(new MeshInstance3D
     {
         Mesh = new BoxMesh { Size = new Vector3(BoardGeometry.TileSize, BoardGeometry.TileHeight, BoardGeometry.TileSize) },
-        MaterialOverride = water ? Visuals.Toon(color, specular: true) : Visuals.ToonVertex(color),
+        MaterialOverride = water ? Visuals.ToonWater(color) : Visuals.ToonSurface(color),
         Position = top - new Vector3(0f, BoardGeometry.TileHeight * 0.5f, 0f),
     });
 
@@ -142,7 +142,7 @@ public sealed partial class SurfaceSwatch : Node3D
     {
         TerrainPalette palette = TerrainPalette.Current;
         Color tile = color.Lerp(palette.HighWash, level == 1 ? palette.HighWashLow : palette.HighWashHigh);
-        StandardMaterial3D surface = Visuals.ToonVertex(tile);
+        Material surface = Visuals.ToonSurface(tile);
         float half = BoardGeometry.CellSize * 0.5f;
         float topY = level * BoardGeometry.LayerHeight;
         var cells = new[] { new Vector3(-half, 0f, -half), new Vector3(half, 0f, -half), new Vector3(-half, 0f, half), new Vector3(half, 0f, half) };
@@ -150,7 +150,7 @@ public sealed partial class SurfaceSwatch : Node3D
         AddChild(new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new Vector3(4f * BoardGeometry.CellSize, BoardGeometry.TileHeight, 4f * BoardGeometry.CellSize) },
-            MaterialOverride = Visuals.ToonVertex(color),
+            MaterialOverride = Visuals.ToonSurface(color),
             Position = center - new Vector3(0f, BoardGeometry.TileHeight * 0.5f, 0f),
         });
 

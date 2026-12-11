@@ -119,26 +119,32 @@ public sealed partial class Hud
         _carryRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_carryRoot);
 
-        // 带入面板：靠左（与选图面板同位），背景是插旗前的盘面。
-        (PanelContainer supply, VBoxContainer supplyBody) = Ui.Panel(12, 6);
-        Ui.Anchor(supply, 0f, 0f, 14f, 14f, 500f, 14f);
-        supply.GrowVertical = Control.GrowDirection.End;
+        // 带入面板：靠左上下锚定，确保 1600×900 下不溢出视口。
+        (PanelContainer supply, VBoxContainer supplyBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space2);
+        supply.AnchorLeft = 0f;
+        supply.AnchorRight = 0f;
+        supply.AnchorTop = 0f;
+        supply.AnchorBottom = 1f;
+        supply.OffsetLeft = 14f;
+        supply.OffsetRight = 500f;
+        supply.OffsetTop = 14f;
+        supply.OffsetBottom = -14f;
         supply.Visible = false;
         _carryRoot.AddChild(supply);
         _supplyPanel = supply;
         _supplyBody = supplyBody;
 
-        // 对局中的带入栏 + 弃赛按钮：左下，手牌栏之上，向上生长（暂放越多行越多）。
-        (PanelContainer bar, VBoxContainer barBody) = Ui.Panel(6, 2);
-        Ui.Anchor(bar, 0f, 1f, 14f, -250f, 420f, -194f);
+        // 对局中的带入栏 + 弃赛按钮：左下、横排手牌卡片之上，向上生长。
+        (PanelContainer bar, VBoxContainer barBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space3, UiTheme.Space1);
+        Ui.Anchor(bar, 0f, 1f, 14f, -294f, 440f, -234f);
         bar.GrowVertical = Control.GrowDirection.Begin;
         bar.Visible = false;
         _carryRoot.AddChild(bar);
         _carryBar = bar;
         _carryBarBody = barBody;
 
-        // 结算面板：居中偏上，不整块盖住棋盘。
-        (PanelContainer settlement, VBoxContainer settlementBody) = Ui.Panel(12, 6);
+        // 结算面板：居中偏上，不整块盖住中心。
+        (PanelContainer settlement, VBoxContainer settlementBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space3);
         Ui.Anchor(settlement, 0.5f, 0f, -300f, 110f, 300f, 110f);
         settlement.GrowVertical = Control.GrowDirection.End;
         settlement.Visible = false;
@@ -147,7 +153,7 @@ public sealed partial class Hud
         _settlementBody = settlementBody;
 
         // 二次确认框：居中。
-        (PanelContainer confirm, VBoxContainer confirmBody) = Ui.Panel(12, 6);
+        (PanelContainer confirm, VBoxContainer confirmBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space3);
         Ui.Anchor(confirm, 0.5f, 0.5f, -240f, -70f, 240f, -70f);
         confirm.GrowVertical = Control.GrowDirection.End;
         confirm.Visible = false;
@@ -164,10 +170,25 @@ public sealed partial class Hud
         _root.Visible = false;
         _carryBar!.Visible = false;
         _supplyPanel!.Visible = true;
-        VBoxContainer body = _supplyBody!;
-        Ui.Clear(body);
+        VBoxContainer outer = _supplyBody!;
+        Ui.Clear(outer);
 
-        body.AddChild(Ui.Text("信物带入（开局前）" + (data.Preview ? "　· 预览" : string.Empty), Ui.PanelBorder, UiTheme.BodyFontPx + 4));
+        (PanelContainer headBar, VBoxContainer headBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
+        Label supTitle = Ui.Text("信物带入（开局前）" + (data.Preview ? "　· 预览" : string.Empty), Ui.PanelTop, UiTheme.Title);
+        supTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        headBody.AddChild(supTitle);
+        outer.AddChild(headBar);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        outer.AddChild(scroll);
+        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", UiTheme.Space2);
+        scroll.AddChild(body);
+
         foreach (string notice in data.Notices)
         {
             body.AddChild(Ui.Text(notice, Ui.DangerText, UiTheme.BodyFontPx - 2, wrap: true));
@@ -178,14 +199,14 @@ public sealed partial class Hud
             + "完赛（任何名次）带出带入的与终局挂在你单位上的信物；出局 / 弃赛 / 中途退出只带回保险件。"
             + $"局终按名次带出补给点，普通信物 {RelicKinds.UncalibratedExchangePrice} 点兑换 1 件，军旗只能局内带出。",
             Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         body.AddChild(Ui.Text(CarryTexts.Stock(data.Current), Ui.InfoText, UiTheme.BodyFontPx + 1));
 
         // 库存：每种一行"名称 库存 n 已选 k　效果"，下面"带入 1 件"与普通件的"兑换"。按钮可点与否只问 Core（经 CarryPicker 的试加）。
         bool interactive = data.CarryAllowed && !data.Preview;
         foreach (RelicKind kind in RelicKinds.Order)
         {
-            body.AddChild(Ui.Separator());
+            body.AddChild(Ui.OrnateDivider(6f));
             body.AddChild(Ui.Text($"{CarryTexts.Relic(kind)}　库存 {data.Current.StockOf(kind)}　已选 {data.Picker.CountOf(kind)}", Ui.PanelBorder));
             body.AddChild(Ui.Text((data.Effect ?? CarryTexts.Effect)(kind), Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
             var row = new HBoxContainer();
@@ -208,7 +229,7 @@ public sealed partial class Hud
         }
 
         // 已选清单：新玩法显示 5 个槽位（前 2 安全槽=保险，后 3 风险槽，可交换调序）；经典模式保持原有逐件列表不变。
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         ImmutableArray<CarriedRelic> items = data.Picker.Items;
         if (data.SimulSlots is { } simulSlots)
         {
@@ -314,7 +335,7 @@ public sealed partial class Hud
             body.AddChild(Ui.Text(data.Feedback, Ui.InfoText, UiTheme.BodyFontPx - 1, wrap: true));
         }
 
-        body.AddChild(Ui.Separator());
+        outer.AddChild(Ui.OrnateDivider(8f));
         Button start = Ui.Action(!data.CarryAllowed || items.Length == 0 ? "开始（不带入）" : $"开始（带入 {items.Length} 件）");
         Ui.Primary(start);
         start.Disabled = refusal is not null || data.Preview;
@@ -329,11 +350,11 @@ public sealed partial class Hud
             actions.AddChild(back);
             start.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             actions.AddChild(start);
-            body.AddChild(actions);
+            outer.AddChild(actions);
         }
         else
         {
-            body.AddChild(start);
+            outer.AddChild(start);
         }
     }
 

@@ -1,17 +1,20 @@
 using System;
+using System.Collections.Generic;
 using Godot;
+using Siege.Core.Board;
 using Siege.Presentation.Style;
 
 namespace Siege.Godot;
 
 /// <summary>
-/// HUD 的控件工厂：深色半透明面板、克制的金色边框、高对比信息色、PC 策略游戏的信息密度（§20 / 5.5）。
-/// 全部尺寸与颜色取自 <see cref="UiTheme"/>，这里不另立一套数值，也不做亮度、对比度或"禁用盖过语义"之类的判断——
-/// 只把 <see cref="UiTheme.PanelStyleOf"/> / <see cref="UiTheme.ButtonStyleOf"/> 查到的值翻成 Godot 的样式盒，按控件类型写进 <see cref="Theme"/>（hud-theme D4）。
-/// HUD 脚本只说"这是什么"（哪一级面板、哪种语义的按钮、哪一级字号），不说"长什么样"。
+/// HUD 的控件工厂：v2 暖色手绘羊皮纸与深板岩木双材质设计系统、9-Slice 纹理边框与高对比信息色。
+/// 全部尺寸与颜色取自 <see cref="UiTheme"/>，这里不另立一套数值，只把 <see cref="UiTheme"/> 取值与
+/// <c>res://art/ui/*.png</c> 九宫格贴图组装成 Godot <see cref="Theme"/> 与控件。
 /// </summary>
 public static class Ui
 {
+    private static readonly Dictionary<string, Texture2D?> UiTextureCache = new(StringComparer.Ordinal);
+
     /// <summary>棋盘标签与 HUD 共用的中文字体。</summary>
     public static readonly SystemFont ChineseFont = new()
     {
@@ -19,8 +22,8 @@ public static class Ui
     };
 
     /// <summary>
-    /// 标题字重（chibi-world 段 ③）：同一组中文字体的粗体（字重 700），只给 HUD 的标题行（<see cref="Heading"/>）与标题级以上字号（≥ <see cref="UiTheme.Title"/>）用。
-    /// 与棋盘 3D 标注共用的 <see cref="ChineseFont"/> 不动（坐标标注的字形被测试钉住）。
+    /// 标题字重：同一组中文字体的粗体（字重 700），只给 HUD 的标题行与标题级以上字号（≥ <see cref="UiTheme.Title"/>）用。
+    /// 与棋盘 3D 标注共用的 <see cref="ChineseFont"/> 不动。
     /// </summary>
     public static readonly SystemFont ChineseBoldFont = new()
     {
@@ -28,11 +31,12 @@ public static class Ui
         FontWeight = 700,
     };
 
-    /// <summary>界面描边墨色（chibi-world 段 ③）：主 / 次面板金边外侧的一圈墨线与文字描边，与单位、地形同一墨色（取自 <see cref="UiTheme.TextOutline"/>）。</summary>
+    /// <summary>界面描边墨色：与单位、地形共用的暖咖啡卡通墨色（取自 <see cref="UiTheme.TextOutline"/>）。</summary>
     public static Color Ink => Visuals.ToColor(UiTheme.TextOutline);
 
     public static Color Accent => Visuals.ToColor(UiTheme.Accent);
-    // ---------- 主题类型名：只在这里写字符串（写错不会报错，按钮会静默落回默认样式） ----------
+
+    // ---------- 主题类型名 ----------
 
     /// <summary>默认按钮的主题类型（引擎的 <c>Button</c>）。</summary>
     public const string ButtonType = "Button";
@@ -46,6 +50,15 @@ public static class Ui
     /// <summary>选中的可切换按钮的主题变体。</summary>
     public const string SelectedButtonVariation = "SiegeSelectedButton";
 
+    /// <summary>盲盒卡背面板的主题变体。</summary>
+    public const string CardBackVariation = "SiegeCardBack";
+
+    /// <summary>安全信物木槽的主题变体。</summary>
+    public const string WoodSlotSafeVariation = "SiegeWoodSlotSafe";
+
+    /// <summary>临时信物木槽的主题变体。</summary>
+    public const string WoodSlotTempVariation = "SiegeWoodSlotTemp";
+
     /// <summary>提示条文字（带提示条样式盒与描边的 <c>Label</c>）的主题变体。</summary>
     public const string HintLabelVariation = "SiegeHintLabel";
 
@@ -58,20 +71,65 @@ public static class Ui
     private const string PanelType = "PanelContainer";
     private const string PanelVariationPrefix = "SiegePanel";
 
-    /// <summary>面板底色。</summary>
+    /// <summary>主面板底色（暖奶油羊皮纸）。</summary>
     public static Color PanelFill => Visuals.ToColor(UiTheme.PanelFill);
 
-    /// <summary>面板边框（金色）。</summary>
+    /// <summary>主面板边框与小标题点缀色（暖胡桃木/古铜）。</summary>
     public static Color PanelBorder => Visuals.ToColor(UiTheme.PanelBorder);
 
-    /// <summary>正文色。</summary>
+    /// <summary>亮黄铜点缀色（用于深板岩木标题与高亮框线）。</summary>
+    public static Color PanelTop => Visuals.ToColor(UiTheme.PanelTop);
+
+    /// <summary>次面板底色（深板岩木）。</summary>
+    public static Color SecondaryFill => Visuals.ToColor(UiTheme.SecondaryPanelFill);
+
+    /// <summary>次面板边框（黄铜）。</summary>
+    public static Color SecondaryBorder => Visuals.ToColor(UiTheme.SecondaryPanelBorder);
+
+    /// <summary>正文色（羊皮纸深咖墨）。</summary>
     public static Color InfoText => Visuals.ToColor(UiTheme.InfoText);
 
-    /// <summary>警示色。</summary>
+    /// <summary>深底面板/CTA 按钮上的浅奶油文字色。</summary>
+    public static Color SecondaryText => Visuals.ToColor(UiTheme.SecondaryText);
+
+    /// <summary>警示色（赤陶红）。</summary>
     public static Color DangerText => Visuals.ToColor(UiTheme.DangerText);
 
-    /// <summary>次要文字色：正文色乘以 <see cref="UiTheme.MutedTextAlphaPermille"/> 的透明度（board-labels D5；这里只做千分比到 0–1 的换算）。</summary>
+    /// <summary>次要文字色：正文色乘以 <see cref="UiTheme.MutedTextAlphaPermille"/> 的透明度（只做千分比到 0–1 的换算）。</summary>
     public static Color MutedText => Visuals.ToColor(UiTheme.InfoText) with { A = UiTheme.MutedTextAlphaPermille / 1000f };
+
+    /// <summary>深底次面板上的次要文字色，同取 <see cref="UiTheme.MutedTextAlphaPermille"/>。</summary>
+    public static Color SecondaryMutedText => Visuals.ToColor(UiTheme.SecondaryText) with { A = UiTheme.MutedTextAlphaPermille / 1000f };
+
+    /// <summary>浅羊皮纸底上的高对比阵营墨色。</summary>
+    public static Color FactionInk(PlayerId player) => Visuals.ToColor(UiTheme.FactionInkOnPaper(player));
+
+    /// <summary>按文件名加载并缓存 <c>res://art/ui/</c> 下的 9-slice 贴图；未导入时退回 <c>Image.LoadFromFile</c>。</summary>
+    internal static Texture2D? LoadUiTexture(string fileName)
+    {
+        if (UiTextureCache.TryGetValue(fileName, out Texture2D? cached))
+        {
+            return cached;
+        }
+
+        string resPath = $"res://art/ui/{fileName}";
+        Texture2D? loaded = ResourceLoader.Exists(resPath) ? ResourceLoader.Load<Texture2D>(resPath) : null;
+        if (loaded is null)
+        {
+            string absPath = ProjectSettings.GlobalizePath(resPath);
+            if (global::System.IO.File.Exists(absPath))
+            {
+                var image = new Image();
+                if (image.Load(absPath) == Error.Ok)
+                {
+                    loaded = ImageTexture.CreateFromImage(image);
+                }
+            }
+        }
+
+        UiTextureCache[fileName] = loaded;
+        return loaded;
+    }
 
     /// <summary>按钮某一状态在主题里的样式盒名。</summary>
     public static string StyleboxNameOf(ButtonState state) => state switch
@@ -95,7 +153,7 @@ public static class Ui
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "未知按钮状态。"),
     };
 
-    /// <summary>某种语义的按钮在主题里的类型名（默认语义即引擎的 <c>Button</c>）。</summary>
+    /// <summary>某种语义的按钮在主题里的类型名。</summary>
     public static string ButtonTypeOf(ButtonKind kind) => kind switch
     {
         ButtonKind.Default => ButtonType,
@@ -104,7 +162,7 @@ public static class Ui
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知按钮语义。"),
     };
 
-    /// <summary>某一级面板、某一档内边距在主题里的变体名。内边距逐面板不同，所以样式盒按"级别 + 内边距"生成。</summary>
+    /// <summary>某一级面板、某一档内边距在主题里的变体名。</summary>
     public static string PanelVariationOf(PanelTier tier, int padding)
     {
         RequireSpace(padding, nameof(padding));
@@ -112,78 +170,220 @@ public static class Ui
     }
 
     /// <summary>
-    /// 界面主题：系统中文字体 + 正文字号（Godot 自带字体没有中文字形，必须指定系统字体），加上按类型下发的样式——
-    /// 按钮五态与字色、三个按钮变体（主操作 / 危险 / 选中）、面板三级 × 间距阶梯、提示条与演出横幅文字、输入框、分隔线。
-    /// <c>OptionButton</c> 沿类继承链回落到 <c>Button</c> 的样式盒与字色，不另写（只补字号，保持它原来的正文字号）。
+    /// 界面主题：系统中文字体 + 9-slice 手绘贴图样式体系（羊皮纸 / 深板岩木 / 提示缎带 / 卡牌 / 木雕信物槽 / 4 语义按钮 /
+    /// 输入框 / 下拉列表与弹出菜单 / 滑条 / 进度条 / 滚动条 / 分隔线 / Tooltip）。
     /// </summary>
     public static Theme BuildTheme()
     {
         var theme = new Theme { DefaultFont = ChineseFont, DefaultFontSize = UiTheme.Body };
 
-        WriteButton(theme, ButtonType, ButtonKind.Default, selected: false);
+        WriteButton(theme, ButtonType, ButtonKind.Default, selected: false, prefix: "default");
         theme.SetTypeVariation(PrimaryButtonVariation, ButtonType);
-        WriteButton(theme, PrimaryButtonVariation, ButtonKind.Primary, selected: false);
+        WriteButton(theme, PrimaryButtonVariation, ButtonKind.Primary, selected: false, prefix: "primary");
         theme.SetTypeVariation(DangerButtonVariation, ButtonType);
-        WriteButton(theme, DangerButtonVariation, ButtonKind.Danger, selected: false);
+        WriteButton(theme, DangerButtonVariation, ButtonKind.Danger, selected: false, prefix: "danger");
         theme.SetTypeVariation(SelectedButtonVariation, ButtonType);
-        WriteButton(theme, SelectedButtonVariation, ButtonKind.Default, selected: true);
+        WriteButton(theme, SelectedButtonVariation, ButtonKind.Default, selected: true, prefix: "selected");
         theme.SetFontSize(FontSizeItem, ButtonType, UiTheme.Small);
         theme.SetFontSize(FontSizeItem, "OptionButton", UiTheme.Body);
 
-        // chibi-world 段 ③：主 / 次面板在金边外侧再描一圈墨线（InkRimBox）；提示条没有边框（钉值：提示条边框宽 0、透明），不描。
-        theme.SetStylebox("panel", PanelType, new InkRimBox(PanelBox(PanelTier.Primary, UiTheme.Space4)));
+        theme.SetStylebox("panel", PanelType, PanelTextureOrFlat(PanelTier.Primary, UiTheme.Space4));
         foreach (PanelTier tier in Enum.GetValues<PanelTier>())
         {
             foreach (int padding in UiTheme.SpaceLadder)
             {
                 string variation = PanelVariationOf(tier, padding);
                 theme.SetTypeVariation(variation, PanelType);
-                StyleBoxFlat box = PanelBox(tier, padding);
-                theme.SetStylebox("panel", variation, tier == PanelTier.Hint ? box : new InkRimBox(box));
+                theme.SetStylebox("panel", variation, PanelTextureOrFlat(tier, padding));
             }
         }
 
+        theme.SetTypeVariation(CardBackVariation, PanelType);
+        theme.SetStylebox("panel", CardBackVariation,
+            TextureBox("card_back_wood.png", 18, 18, 18, 18, UiTheme.Space4 + 6, UiTheme.Space4 + 6) ?? PanelBox(PanelTier.Secondary, UiTheme.Space4));
+        theme.SetTypeVariation(WoodSlotSafeVariation, PanelType);
+        theme.SetStylebox("panel", WoodSlotSafeVariation,
+            TextureBox("slot_wood_safe.png", 12, 12, 12, 12, UiTheme.Space2 + 5, UiTheme.Space2 + 7) ?? PanelBox(PanelTier.WoodSlot, UiTheme.Space2));
+        theme.SetTypeVariation(WoodSlotTempVariation, PanelType);
+        theme.SetStylebox("panel", WoodSlotTempVariation,
+            TextureBox("slot_wood_temp.png", 12, 12, 12, 12, UiTheme.Space2 + 5, UiTheme.Space2 + 5) ?? PanelBox(PanelTier.WoodSlot, UiTheme.Space2));
+
+        // Default Label ink is warm espresso on parchment
+        theme.SetColor("font_color", "Label", InfoText);
+
         theme.SetTypeVariation(HintLabelVariation, "Label");
-        theme.SetStylebox("normal", HintLabelVariation, HintLabelBox());
-        theme.SetColor("font_outline_color", HintLabelVariation, Visuals.ToColor(UiTheme.TextOutline));
+        theme.SetStylebox("normal", HintLabelVariation, HintLabelStyleBox());
+        theme.SetColor("font_color", HintLabelVariation, SecondaryText);
+        theme.SetColor("font_outline_color", HintLabelVariation, Ink);
         theme.SetConstant("outline_size", HintLabelVariation, UiTheme.HintOutlinePx);
+
         theme.SetTypeVariation(ShowBannerVariation, "Label");
-        theme.SetColor("font_outline_color", ShowBannerVariation, Visuals.ToColor(UiTheme.TextOutline));
+        theme.SetColor("font_color", ShowBannerVariation, SecondaryText);
+        theme.SetColor("font_outline_color", ShowBannerVariation, Ink);
         theme.SetConstant("outline_size", ShowBannerVariation, UiTheme.ShowBannerOutlinePx);
 
-        // 输入框：常态 / 焦点 / 只读取按钮常态 / 焦点 / 禁用的取值。
-        theme.SetStylebox("normal", "LineEdit", ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Normal)));
-        theme.SetStylebox("focus", "LineEdit", ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Focus)));
-        theme.SetStylebox("read_only", "LineEdit", ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Disabled)));
-        theme.SetColor("font_color", "LineEdit", Visuals.ToColor(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Normal).Text));
-        theme.SetColor("font_uneditable_color", "LineEdit", Visuals.ToColor(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Disabled).Text));
+        // LineEdit (recessed cream paper inset)
+        theme.SetStylebox("normal", "LineEdit",
+            TextureBox("input_parchment.png", 10, 8, 10, 8, UiTheme.Space3, UiTheme.Space1)
+            ?? ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Normal)));
+        theme.SetStylebox("focus", "LineEdit",
+            TextureBox("btn_focus.png", 12, 10, 12, 10, UiTheme.Space3, UiTheme.Space1)
+            ?? ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Focus)));
+        theme.SetStylebox("read_only", "LineEdit",
+            TextureBox("input_readonly.png", 10, 8, 10, 8, UiTheme.Space3, UiTheme.Space1)
+            ?? ButtonBox(UiTheme.ButtonStyleOf(ButtonKind.Default, ButtonState.Disabled)));
+        theme.SetColor("font_color", "LineEdit", InfoText);
+        theme.SetColor("font_uneditable_color", "LineEdit", Visuals.ToColor(UiTheme.ButtonDisabledText));
+        theme.SetColor("font_placeholder_color", "LineEdit", MutedText);
+        theme.SetColor("caret_color", "LineEdit", Accent);
+        theme.SetColor("selection_color", "LineEdit", Accent with { A = 0.30f });
         theme.SetFontSize(FontSizeItem, "LineEdit", UiTheme.Body);
 
-        // 分隔线：次面板的边框色。
-        theme.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = Visuals.ToColor(UiTheme.SecondaryPanelBorder), Thickness = UiTheme.BorderWidthPx });
+        // OptionButton + PopupMenu (parchment dropdown)
+        theme.SetStylebox("panel", "PopupMenu",
+            TextureBox("panel_parchment.png", 14, 14, 14, 14, UiTheme.Space3 + 4, UiTheme.Space3 + 4)
+            ?? PanelBox(PanelTier.Primary, UiTheme.Space3));
+        var menuHover = new StyleBoxFlat
+        {
+            BgColor = Visuals.ToColor(UiTheme.ActiveFill),
+            BorderColor = PanelBorder,
+        };
+        menuHover.SetBorderWidthAll(1);
+        menuHover.SetCornerRadiusAll(4);
+        SetMargins(menuHover, UiTheme.Space3, UiTheme.Space1);
+        theme.SetStylebox("hover", "PopupMenu", menuHover);
+        theme.SetStylebox("separator", "PopupMenu", new StyleBoxLine { Color = PanelBorder with { A = 0.55f }, Thickness = 1 });
+        theme.SetColor("font_color", "PopupMenu", InfoText);
+        theme.SetColor("font_hover_color", "PopupMenu", InfoText);
+        theme.SetColor("font_disabled_color", "PopupMenu", Visuals.ToColor(UiTheme.ButtonDisabledText));
+        theme.SetColor("font_accelerator_color", "PopupMenu", MutedText);
+        theme.SetFontSize(FontSizeItem, "PopupMenu", UiTheme.Body);
+
+        // HSlider
+        StyleBox sliderTrack = TextureBox("slider_track.png", 8, 4, 8, 4, 2, 4)
+            ?? new StyleBoxFlat { BgColor = SecondaryFill, ContentMarginTop = 4, ContentMarginBottom = 4 };
+        StyleBox sliderFill = TextureBox("slider_fill.png", 8, 4, 8, 4, 2, 4)
+            ?? new StyleBoxFlat { BgColor = Accent, ContentMarginTop = 4, ContentMarginBottom = 4 };
+        theme.SetStylebox("slider", "HSlider", sliderTrack);
+        theme.SetStylebox("grabber_area", "HSlider", sliderFill);
+        theme.SetStylebox("grabber_area_highlight", "HSlider", sliderFill);
+        if (LoadUiTexture("slider_grabber.png") is { } grabberTex)
+        {
+            theme.SetIcon("grabber", "HSlider", grabberTex);
+            theme.SetIcon("grabber_disabled", "HSlider", grabberTex);
+        }
+        if (LoadUiTexture("slider_grabber_hl.png") is { } grabberHlTex)
+        {
+            theme.SetIcon("grabber_highlight", "HSlider", grabberHlTex);
+        }
+
+        // ProgressBar
+        theme.SetStylebox("background", "ProgressBar",
+            TextureBox("progress_bg.png", 8, 6, 8, 6, 4, 2)
+            ?? PanelBox(PanelTier.Secondary, UiTheme.Space1));
+        theme.SetStylebox("fill", "ProgressBar",
+            TextureBox("progress_fill.png", 8, 6, 8, 6, 2, 2)
+            ?? new StyleBoxFlat { BgColor = Accent });
+        theme.SetColor("font_color", "ProgressBar", SecondaryText);
+        theme.SetColor("font_outline_color", "ProgressBar", Ink);
+        theme.SetConstant("outline_size", "ProgressBar", 3);
+        theme.SetFontSize(FontSizeItem, "ProgressBar", UiTheme.Caption);
+
+        // VScrollBar & HScrollBar
+        StyleBox scrollTrack = TextureBox("scroll_track.png", 4, 6, 4, 6, 2, 2)
+            ?? new StyleBoxFlat { BgColor = PanelBorder with { A = 0.25f } };
+        StyleBox scrollGrabber = TextureBox("scroll_grabber.png", 4, 8, 4, 8, 2, 2)
+            ?? new StyleBoxFlat { BgColor = PanelBorder };
+        StyleBox scrollGrabberHl = TextureBox("scroll_grabber_hl.png", 4, 8, 4, 8, 2, 2)
+            ?? new StyleBoxFlat { BgColor = PanelTop };
+        foreach (string barType in new[] { "VScrollBar", "HScrollBar" })
+        {
+            theme.SetStylebox("scroll", barType, scrollTrack);
+            theme.SetStylebox("grabber", barType, scrollGrabber);
+            theme.SetStylebox("grabber_highlight", barType, scrollGrabberHl);
+            theme.SetStylebox("grabber_pressed", barType, scrollGrabberHl);
+        }
+
+        // HSeparator
+        theme.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = PanelBorder with { A = 0.60f }, Thickness = UiTheme.BorderWidthPx });
         theme.SetConstant("separation", "HSeparator", UiTheme.Space2);
+
+        // TooltipPanel & TooltipLabel (warm cream slip)
+        theme.SetStylebox("panel", "TooltipPanel",
+            TextureBox("tooltip_parchment.png", 10, 8, 10, 8, 8, 5)
+            ?? PanelBox(PanelTier.Primary, UiTheme.Space3));
+        theme.SetColor("font_color", "TooltipLabel", InfoText);
+        theme.SetColor("font_shadow_color", "TooltipLabel", Colors.Transparent);
+        theme.SetFontSize(FontSizeItem, "TooltipLabel", UiTheme.Caption);
         return theme;
     }
 
-    /// <summary>一组（语义、是否选中）的五态样式盒与字色。按下且悬停沿用按下那一态。</summary>
-    private static void WriteButton(Theme theme, string type, ButtonKind kind, bool selected)
+    private static void WriteButton(Theme theme, string type, ButtonKind kind, bool selected, string prefix)
     {
         foreach (ButtonState state in Enum.GetValues<ButtonState>())
         {
             UiButtonStyle style = UiTheme.ButtonStyleOf(kind, state, selected);
-            theme.SetStylebox(StyleboxNameOf(state), type, ButtonBox(style));
+            theme.SetStylebox(StyleboxNameOf(state), type, ButtonTextureOrBox(style, prefix, state));
             theme.SetColor(FontColorNameOf(state), type, Visuals.ToColor(style.Text));
         }
 
         UiButtonStyle pressed = UiTheme.ButtonStyleOf(kind, ButtonState.Pressed, selected);
-        theme.SetStylebox("hover_pressed", type, ButtonBox(pressed));
+        theme.SetStylebox("hover_pressed", type, ButtonTextureOrBox(pressed, prefix, ButtonState.Pressed));
         theme.SetColor("font_hover_pressed_color", type, Visuals.ToColor(pressed.Text));
     }
 
-    /// <summary>
-    /// 把一组按钮样式值翻成样式盒。四边同色时就是 <see cref="StyleBoxFlat"/>（各边线宽照搬）；
-    /// 底边与其余三边不同色（选中的可切换按钮）时 <see cref="StyleBoxFlat"/> 表达不了，用 <see cref="EdgeStripBox"/>。
-    /// </summary>
+    private static StyleBox ButtonTextureOrBox(UiButtonStyle style, string prefix, ButtonState state)
+    {
+        string file = state == ButtonState.Focus
+            ? "btn_focus.png"
+            : $"btn_{prefix}_{StyleboxNameOf(state)}.png";
+        StyleBox? texBox = TextureBox(file, 12, 10, 12, 10, style.PaddingXPx, UiTheme.ButtonPaddingYPx + 2);
+        return texBox ?? ButtonBox(style);
+    }
+
+    private static StyleBox PanelTextureOrFlat(PanelTier tier, int padding)
+    {
+        StyleBox? box = tier switch
+        {
+            PanelTier.Primary => TextureBox("panel_parchment.png", 14, 14, 14, 14, padding + 6, padding + 5),
+            PanelTier.Secondary => TextureBox("panel_slate_wood.png", 14, 14, 14, 14, padding + 6, padding + 5),
+            PanelTier.Hint => TextureBox("panel_hint_ribbon.png", 18, 10, 18, 10, padding + 6, padding + 4),
+            PanelTier.Card => TextureBox("card_parchment.png", 16, 16, 16, 16, padding + 6, padding + 6),
+            PanelTier.WoodSlot => TextureBox("slot_wood_normal.png", 12, 12, 12, 12, padding + 5, padding + 5),
+            _ => throw new ArgumentOutOfRangeException(nameof(tier)),
+        };
+        return box ?? PanelBox(tier, padding);
+    }
+
+    private static StyleBox? TextureBox(
+        string fileName,
+        float texLeft,
+        float texTop,
+        float texRight,
+        float texBottom,
+        int contentX,
+        int contentY)
+    {
+        Texture2D? tex = LoadUiTexture(fileName);
+        if (tex is null)
+        {
+            return null;
+        }
+
+        var box = new StyleBoxTexture
+        {
+            Texture = tex,
+            TextureMarginLeft = texLeft,
+            TextureMarginTop = texTop,
+            TextureMarginRight = texRight,
+            TextureMarginBottom = texBottom,
+            AxisStretchHorizontal = StyleBoxTexture.AxisStretchMode.Stretch,
+            AxisStretchVertical = StyleBoxTexture.AxisStretchMode.Stretch,
+        };
+        SetMargins(box, contentX, contentY);
+        return box;
+    }
+
     private static StyleBox ButtonBox(UiButtonStyle style)
     {
         if (style.Left.Color != style.Top.Color || style.Right.Color != style.Top.Color)
@@ -194,7 +394,7 @@ public static class Ui
         return style.Bottom.Color == style.Top.Color ? FlatButtonBox(style) : new EdgeStripBox(style);
     }
 
-    /// <summary>四边同色的按钮样式盒。</summary>
+    /// <summary>四边同色的按钮样式盒（无贴图时的纯色后备）。</summary>
     internal static StyleBoxFlat FlatButtonBox(UiButtonStyle style)
     {
         var box = new StyleBoxFlat
@@ -212,7 +412,7 @@ public static class Ui
         return box;
     }
 
-    /// <summary>某一级面板、某一档内边距的样式盒。</summary>
+    /// <summary>某一级面板、某一档内边距的后备纯色样式盒。</summary>
     private static StyleBoxFlat PanelBox(PanelTier tier, int padding)
     {
         UiPanelStyle style = UiTheme.PanelStyleOf(tier);
@@ -227,9 +427,14 @@ public static class Ui
         return box;
     }
 
-    /// <summary>提示条文字的样式盒：提示条一级的底色与圆角，内边距取提示条的左右 / 上下两档。</summary>
-    private static StyleBoxFlat HintLabelBox()
+    /// <summary>提示条文字的样式盒：优先使用深板岩木缎带 9-slice。</summary>
+    private static StyleBox HintLabelStyleBox()
     {
+        if (TextureBox("panel_hint_ribbon.png", 18, 10, 18, 10, UiTheme.HintPaddingXPx + 6, UiTheme.HintPaddingYPx + 3) is { } texBox)
+        {
+            return texBox;
+        }
+
         UiPanelStyle style = UiTheme.PanelStyleOf(PanelTier.Hint);
         var box = new StyleBoxFlat
         {
@@ -258,10 +463,7 @@ public static class Ui
         }
     }
 
-    /// <summary>
-    /// 一个带边框的面板容器，内含一个纵向列表。<paramref name="padding"/> 与 <paramref name="separation"/> 只接受间距阶梯的值（传 <c>UiTheme.SpaceN</c>），
-    /// 不在阶梯上即抛异常。样式由主题按"级别 + 内边距"的变体给出，面板自己不带样式盒。
-    /// </summary>
+    /// <summary>按等级、内边距与行距创建一个主题面板容器。</summary>
     public static (PanelContainer Panel, VBoxContainer Body) Panel(PanelTier tier, int padding, int separation)
     {
         RequireSpace(separation, nameof(separation));
@@ -272,7 +474,32 @@ public static class Ui
         return (panel, body);
     }
 
-    /// <summary>一行文字。<paramref name="size"/> 传字号阶梯里的名字（<c>UiTheme.Caption</c> 等）；结算演出的放大字号由呈现层给出。</summary>
+    /// <summary>盲盒卡背木框面板容器。</summary>
+    public static (PanelContainer Panel, VBoxContainer Body) CardBackPanel(int separation = UiTheme.Space2)
+    {
+        RequireSpace(separation, nameof(separation));
+        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, ThemeTypeVariation = CardBackVariation };
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", separation);
+        panel.AddChild(body);
+        return (panel, body);
+    }
+
+    /// <summary>木雕信物槽面板容器（常规 / 安全锁 / 临时）。</summary>
+    public static (PanelContainer Panel, VBoxContainer Body) WoodSlotPanel(bool safe = false, bool temporary = false, int separation = UiTheme.Space1)
+    {
+        RequireSpace(separation, nameof(separation));
+        string variation = safe
+            ? WoodSlotSafeVariation
+            : (temporary ? WoodSlotTempVariation : PanelVariationOf(PanelTier.WoodSlot, UiTheme.Space2));
+        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, ThemeTypeVariation = variation };
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", separation);
+        panel.AddChild(body);
+        return (panel, body);
+    }
+
+    /// <summary>一行文字（默认浅羊皮纸深咖墨色）。</summary>
     public static Label Text(string text, Color? color = null, int? size = null, bool wrap = false)
     {
         var label = new Label { Text = text, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -280,7 +507,7 @@ public static class Ui
         label.AddThemeFontSizeOverride("font_size", size ?? UiTheme.Body);
         if ((size ?? UiTheme.Body) >= UiTheme.Title)
         {
-            label.AddThemeFontOverride("font", ChineseBoldFont);   // chibi-world 段 ③：标题级以上字号用粗体
+            label.AddThemeFontOverride("font", ChineseBoldFont);
         }
         if (wrap)
         {
@@ -290,7 +517,11 @@ public static class Ui
         return label;
     }
 
-    /// <summary>标题行（注释字号 + 金色 + 粗体，chibi-world 段 ③ 加粗）。</summary>
+    /// <summary>深底面板（<see cref="PanelTier.Secondary"/> / 提示带）上的高对比暖白文字。</summary>
+    public static Label TextOnDark(string text, int? size = null, bool muted = false, bool wrap = false) =>
+        Text(text, muted ? SecondaryMutedText : SecondaryText, size, wrap);
+
+    /// <summary>浅羊皮纸主面板的小标题行（胡桃棕 + 粗体）。</summary>
     public static Label Heading(string text)
     {
         Label label = Text(text, PanelBorder, UiTheme.Caption);
@@ -298,7 +529,15 @@ public static class Ui
         return label;
     }
 
-    /// <summary>压在棋盘上的一行提示（提示条一级的底、描边，横幅字号）。如回合摘要。</summary>
+    /// <summary>深板岩木次面板的小标题行（亮黄铜金 + 粗体）。</summary>
+    public static Label HeadingOnDark(string text)
+    {
+        Label label = Text(text, PanelTop, UiTheme.Caption);
+        label.AddThemeFontOverride("font", ChineseBoldFont);
+        return label;
+    }
+
+    /// <summary>压在棋盘上的一行提示（深木缎带底、描边，横幅字号）。</summary>
     public static Label HintBanner(string text, Color color)
     {
         Label label = Text(text, color, UiTheme.Banner);
@@ -314,44 +553,45 @@ public static class Ui
         return label;
     }
 
-    /// <summary>
-    /// 标准按钮。高度固定为 <see cref="UiTheme.ButtonHeightPx"/>，远低于
-    /// <see cref="UiTheme.MobileStyleButtonHeightPx"/>——默认 UI 不出现手游式大按钮（5.5）。语义（主操作 / 危险）由 <paramref name="kind"/> 给出，样式与字色都来自主题。
-    /// </summary>
+    /// <summary>标准按钮。</summary>
     public static Button Action(string text, ButtonKind kind = ButtonKind.Default, int minWidth = 0) =>
         new() { Text = text, CustomMinimumSize = new Vector2(minWidth, UiTheme.ButtonHeightPx), ThemeTypeVariation = ButtonTypeOf(kind) };
 
-    /// <summary>兼容 v0.5 以宽度为第二参数的按钮调用。</summary>
+    /// <summary>兼容以宽度为第二参数的按钮调用。</summary>
     public static Button Action(string text, int minWidth) => Action(text, ButtonKind.Default, minWidth);
 
     public static void Primary(Button button) => button.ThemeTypeVariation = PrimaryButtonVariation;
     public static void Danger(Button button) => button.ThemeTypeVariation = DangerButtonVariation;
     public static void Selected(Button button, bool active) => Select(button, active);
 
-    /// <summary>兼容现有地图和补给面板的精确边距。</summary>
+    /// <summary>
+    /// 统一旧边距签名入口：淘汰旧版深海蓝 <see cref="InkRimBox"/> 样式，统一收归羊皮纸 9-slice 主题（支持任意正内边距）。
+    /// </summary>
     public static (PanelContainer Panel, VBoxContainer Body) Panel(int margin = 8, int separation = 2)
     {
         var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop };
-        panel.AddThemeStyleboxOverride("panel", new InkRimBox(PanelStyle(margin)));
+        panel.AddThemeStyleboxOverride("panel",
+            TextureBox("panel_parchment.png", 14, 14, 14, 14, margin + 6, margin + 5)
+            ?? PanelStyle(margin));
         var body = new VBoxContainer();
         body.AddThemeConstantOverride("separation", separation);
         panel.AddChild(body);
         return (panel, body);
     }
 
+    /// <summary>后备暖羊皮纸样式盒。</summary>
     public static StyleBoxFlat PanelStyle(int margin = 8)
     {
-        var box = PanelBox(PanelTier.Primary, UiTheme.Space4);
-        box.ContentMarginLeft = margin + 3;
-        box.ContentMarginRight = margin + 2;
-        box.ContentMarginTop = margin + 2;
-        box.ContentMarginBottom = margin;
+        StyleBoxFlat box = PanelBox(PanelTier.Primary, UiTheme.Space4);
+        box.ContentMarginLeft = margin + 4;
+        box.ContentMarginRight = margin + 4;
+        box.ContentMarginTop = margin + 3;
+        box.ContentMarginBottom = margin + 2;
         box.BorderWidthLeft = UiTheme.BorderWidthPx + 1;
         box.BorderWidthTop = 2;
-        // chibi-world 段 ③：四角圆角统一取主题值（改前 2 / 6 / 2 / 4 不等）。
         box.SetCornerRadiusAll(UiTheme.CornerRadiusPx);
-        box.ShadowColor = new Color(0.015f, 0.025f, 0.035f, 0.66f);
-        box.ShadowSize = 7;
+        box.ShadowColor = new Color(0.08f, 0.05f, 0.03f, 0.35f);
+        box.ShadowSize = 6;
         box.ShadowOffset = new Vector2(0f, 3f);
         return box;
     }
@@ -364,7 +604,7 @@ public static class Ui
 
     public static void Field(OptionButton field) => field.AddThemeFontSizeOverride("font_size", UiTheme.Body);
 
-    /// <summary>可切换状态的按钮（信息层按钮等）：选中时指到"选中"变体（金色文字 + 金色宽底边）。</summary>
+    /// <summary>可切换状态的按钮。</summary>
     public static Button Toggle(string text, bool active, int minWidth = 0)
     {
         Button button = Action(text, ButtonKind.Default, minWidth);
@@ -372,24 +612,18 @@ public static class Ui
         return button;
     }
 
-    /// <summary>改一个（默认语义的）可切换按钮的选中状态：只换主题变体，不逐处改字色。</summary>
+    /// <summary>改一个（默认语义的）可切换按钮的选中状态。</summary>
     public static void Select(Button button, bool selected)
     {
         ArgumentNullException.ThrowIfNull(button);
         button.ThemeTypeVariation = selected ? SelectedButtonVariation : ButtonType;
     }
 
-    /// <summary>
-    /// 按钮里的子控件要用的字色（hud-panels D4）：子 <c>Label</c> 不跟按钮的主题字色走，按"语义 + 是否选中"取按钮常态的字色，
-    /// 与按钮自己的文字同一份取值（选中 → 金色、危险 → 警示色、否则正文色）。
-    /// </summary>
+    /// <summary>按钮里的子控件要用的字色。</summary>
     public static Color ButtonTextColor(ButtonKind kind, bool selected) =>
         Visuals.ToColor(UiTheme.ButtonStyleOf(kind, ButtonState.Normal, selected).Text);
 
-    /// <summary>
-    /// 把一组子控件铺进按钮（hud-panels D3 / D4）：按钮文字置空，<paramref name="content"/> 铺满按钮、左右各让出按钮内边距
-    /// （<see cref="UiTheme.ButtonPaddingXPx"/>），并且不接鼠标——点击仍落在按钮上。<paramref name="content"/> 之下后加的子控件须自己设 <c>MouseFilter = Ignore</c>。
-    /// </summary>
+    /// <summary>把一组子控件铺进按钮。</summary>
     public static void FillButton(Button button, Control content)
     {
         ArgumentNullException.ThrowIfNull(button);
@@ -404,9 +638,7 @@ public static class Ui
         button.AddChild(content);
     }
 
-    /// <summary>
-    /// 一块实色条（不接鼠标、纵向居中）：自家标记竖条、当前行动者的底边（hud-panels D2 / D3）。宽或高传 0 即随容器撑开。
-    /// </summary>
+    /// <summary>一块实色条。</summary>
     public static ColorRect Bar(Color color, float width, float height) => new()
     {
         Color = color,
@@ -415,7 +647,7 @@ public static class Ui
         SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
     };
 
-    /// <summary>与 <see cref="Bar"/> 同尺寸的空占位（不画任何东西、不接鼠标），让列与行在没有标记时仍对齐。</summary>
+    /// <summary>与 <see cref="Bar"/> 同尺寸的空占位。</summary>
     public static Control Spacer(float width, float height) => new()
     {
         CustomMinimumSize = new Vector2(width, height),
@@ -423,10 +655,29 @@ public static class Ui
         SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
     };
 
-    /// <summary>横向分隔（线色与上下留白来自主题）。</summary>
+    /// <summary>横向分隔（优先使用细黄铜菱花手绘分割线）。</summary>
+    public static Control OrnateDivider(float height = 10f)
+    {
+        if (LoadUiTexture("divider_ornate.png") is { } tex)
+        {
+            return new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(0f, height),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            };
+        }
+
+        return new HSeparator();
+    }
+
+    /// <summary>横向分隔。</summary>
     public static HSeparator Separator() => new();
 
-    /// <summary>用锚点 + 偏移固定某个控件，分辨率变化时位置保持。</summary>
+    /// <summary>用锚点 + 偏移固定某个控件。</summary>
     public static void Anchor(Control control, float anchorX, float anchorY, float left, float top, float right, float bottom)
     {
         control.AnchorLeft = anchorX;
@@ -451,9 +702,7 @@ public static class Ui
 }
 
 /// <summary>
-/// 底边与其余三边不同色的样式盒（hud-theme D8-1：选中的可切换按钮，三边中性色 1 像素、底边金色 2 像素）。
-/// <see cref="StyleBoxFlat"/> 只有一个边框色，这里先用一个三边样式的 <see cref="StyleBoxFlat"/> 画底与左、上、右三边，再在底部叠一条底边色的条。
-/// 取值全部来自传入的 <see cref="UiButtonStyle"/>，本类不做判断。
+/// 底边与其余三边不同色的样式盒（纯色后备时保留）。
 /// </summary>
 public sealed partial class EdgeStripBox : StyleBox
 {
@@ -484,8 +733,7 @@ public sealed partial class EdgeStripBox : StyleBox
 }
 
 /// <summary>
-/// 金边外侧再描一圈墨线的面板样式盒（chibi-world 段 ③）：先画原样式盒（底色、金边、阴影不变），再在外侧画一圈 <see cref="RimPx"/> 像素的墨色描边，
-/// 圆角随原样式盒各角加 <see cref="RimPx"/>。内容边距照抄原样式盒，所以面板里的排版、尺寸与改前相同；墨线画在面板矩形之外。
+/// 外侧描墨线的样式盒（向后兼容保留类型）。
 /// </summary>
 public sealed partial class InkRimBox : StyleBox
 {

@@ -128,6 +128,11 @@ public sealed partial class MapThumbnail : Control
         }
 
         Minimap.DrawRelicSites(this, _board.RelicSites, PixelOf, Size.X / Math.Max(1, _board.Width), _board.Width, _board.Height);
+
+        var outer = new Rect2(Vector2.Zero, Size);
+        DrawRect(outer.Grow(-1f), Ui.PanelBorder, false, 3f);
+        DrawRect(outer, Ui.Ink, false, 2f);
+
         if (!_interactive)
         {
             return;

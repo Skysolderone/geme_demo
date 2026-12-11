@@ -100,11 +100,11 @@ public sealed partial class Hud
         valueRow.AddThemeConstantOverride("separation", UiTheme.Space3);
         valueRow.AddChild(Ui.Text("势力", Ui.MutedText, UiTheme.Caption));
         _cardValue = Ui.Text("0", Ui.InfoText, CardValueFontPx);
-        _cardValue.AddThemeColorOverride("font_outline_color", Ui.Ink with { A = 0.6f });   // chibi-world 段 ③：纯黑 → 卡通墨色，透明度不变
-        _cardValue.AddThemeConstantOverride("outline_size", 4);
+        _cardValue.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         _cardValue.VerticalAlignment = VerticalAlignment.Center;
         valueRow.AddChild(_cardValue);
         _cardLive = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx + 2);
+        _cardLive.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         _cardLive.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         valueRow.AddChild(_cardLive);
         body.AddChild(valueRow);
@@ -113,10 +113,14 @@ public sealed partial class Hud
         body.AddChild(_cardBreakdown);
 
         _cardForecast = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        _cardForecast.AddThemeConstantOverride("separation", UiTheme.Space0);
-        _cardForecast.AddChild(Ui.Separator());
-        _cardForecastMain = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx + 2);
-        _cardForecast.AddChild(_cardForecastMain);
+        _cardForecast.AddThemeConstantOverride("separation", UiTheme.Space1);
+        _cardForecast.AddChild(Ui.OrnateDivider(8f));
+        (PanelContainer forecastPill, VBoxContainer forecastPillBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space0);
+        forecastPill.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _cardForecastMain = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.Body);
+        _cardForecastMain.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        forecastPillBody.AddChild(_cardForecastMain);
+        _cardForecast.AddChild(forecastPill);
         _cardForecastRange = Ui.Text(string.Empty, Ui.PanelBorder, UiTheme.Body);
         _cardForecast.AddChild(_cardForecastRange);
         _cardForecastRank = Ui.Text(string.Empty, Ui.MutedText, UiTheme.Caption);
@@ -147,16 +151,17 @@ public sealed partial class Hud
         _cardValue.Text = card.ValueText;
         _cardValue.Scale = Vector2.One;
         _cardValue.AddThemeColorOverride("font_color", Ui.InfoText);
+        _cardValue.RemoveThemeConstantOverride("outline_size");
         _cardLive.Text = card.LiveDeltaText ?? string.Empty;
-        _cardLive.AddThemeColorOverride("font_color", card.LiveDeltaNegative ? Ui.DangerText : factionColor.Lightened(0.2f));
+        _cardLive.AddThemeColorOverride("font_color", card.LiveDeltaNegative ? Ui.DangerText : Ui.FactionInk(card.Player));
         _cardBreakdown.Text = card.BreakdownText;
         _cardBreakdown.Visible = card.BreakdownText.Length > 0;
 
         _cardForecast.Visible = card.Forecast != PowerForecastKind.None;
         _cardForecastMain.Text = card.ForecastText ?? string.Empty;
-        Color forecastColor = card.Forecast == PowerForecastKind.Invalid ? Ui.MutedText
-            : card.ForecastNegative ? Ui.DangerText
-            : Visuals.ToColor(NumberTierStyle.For(card.ForecastTier).RevealColor);
+        Color forecastColor = card.Forecast == PowerForecastKind.Invalid ? Ui.SecondaryMutedText
+            : card.ForecastNegative ? new Color(1f, 0.52f, 0.46f, 1f)
+            : Visuals.ToColor(NumberTierStyle.For(card.ForecastTier).RevealColor).Lightened(0.18f);
         _cardForecastMain.AddThemeColorOverride("font_color", forecastColor);
         _cardForecastRange.Text = card.ForecastRangeText ?? string.Empty;
         _cardForecastRange.Visible = card.ForecastRangeText is not null;
@@ -484,15 +489,18 @@ public sealed partial class Hud
             float p = frame.PhasePermille / 1000f;
             Color tier = Visuals.ToColor(NumberTierStyle.For(b.Burst.Tier).RevealColor);
             _cardValue.AddThemeColorOverride("font_color", tier.Lerp(Ui.InfoText, p * p));
+            _cardValue.AddThemeColorOverride("font_outline_color", Ui.Ink);
+            _cardValue.AddThemeConstantOverride("outline_size", 4);
             _cardValue.PivotOffset = new Vector2(0f, _cardValue.Size.Y * 0.5f);
             float s = 1f + (0.35f * (1f - EaseOut(p))) + (0.05f * Mathf.Sin(p * 40f) * (1f - p));
             _cardValue.Scale = new Vector2(s, s);
             _cardLive.Text = b.Burst.Change.DeltaText;
-            _cardLive.AddThemeColorOverride("font_color", tier);
+            _cardLive.AddThemeColorOverride("font_color", Ui.FactionInk(b.Burst.Change.Player));
         }
         else
         {
             _cardValue.Scale = Vector2.One;
+            _cardValue.RemoveThemeConstantOverride("outline_size");
             _cardLive.Text = string.Empty;
         }
     }

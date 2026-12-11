@@ -76,6 +76,7 @@ public sealed partial class Hud
         RefreshPreview(world);
         RefreshLayerPanel(world, layers);
         RefreshSimulRelicLayer(session, layers);
+        RefreshSimulRelicBelt(session, layers);
         RefreshSimulCenter(session, world, handPanel, deferResult);
         RefreshShowOverlay(shown);
         _notice.Text = session.Notice;
@@ -87,6 +88,7 @@ public sealed partial class Hud
     /// </summary>
     public void RefreshSimulPickSeat()
     {
+        HideSimulRelicBelt();
         _turnSubtitle.Text = SimulTexts.PickSeat;
         Ui.Clear(_centerBody);
         _recruitBar.Visible = false;
@@ -103,48 +105,58 @@ public sealed partial class Hud
         _centerPanel.Visible = true;
     }
 
-    /// <summary>手牌：每类一个双行按钮（类型名 + 数量 / 效果一句），与现有手牌面板同一风格；选中的类型即点格暂放用的类型。</summary>
+    /// <summary>手牌：底部横向手绘插画卡牌，选中的类型即点格暂放用的类型。</summary>
     private void RefreshSimulHand(SimulSession session, ViewerWorld world)
     {
         Ui.Clear(_handBody);
         OwnHandAreaView own = world.HandPanel().Own;
-        _handBody.AddChild(Ui.Text(SimulTexts.HandHeader(own.OccupiedSlots, own.TypeSlots, own.PendingGained), Ui.MutedText, UiTheme.Caption));
+        _handBody.AddChild(Ui.Text(SimulTexts.HandHeader(own.OccupiedSlots, own.TypeSlots, own.PendingGained), Ui.SecondaryMutedText, UiTheme.Caption));
         if (own.Rows.IsDefaultOrEmpty)
         {
-            _handBody.AddChild(Ui.Text(SimulTexts.HandEmpty, Ui.MutedText));
+            _handBody.AddChild(Ui.Text(SimulTexts.HandEmpty, Ui.SecondaryMutedText));
             return;
         }
 
+        var cardsRow = new HBoxContainer();
+        cardsRow.AddThemeConstantOverride("separation", UiTheme.Space2);
         foreach (OwnHandRowView row in own.Rows)
         {
             HandRowView view = HudPanelRows.HandRow(row, false);
             bool selected = session.SelectedType == view.Type;
             Button button = view.Kind == ButtonKind.Default ? Ui.Toggle(string.Empty, selected) : Ui.Action(string.Empty, view.Kind);
-            button.CustomMinimumSize = new Vector2(0f, HandRowHeightPx);
+            button.CustomMinimumSize = new Vector2(HandCardWidthPx, HandCardHeightPx);
             button.TooltipText = view.EffectText;
             button.Disabled = !session.CanEdit;
             Color color = Ui.ButtonTextColor(view.Kind, selected);
-            var lines = new VBoxContainer();
-            lines.AddThemeConstantOverride("separation", UiTheme.Space0);
-            lines.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", UiTheme.Space1);
+            card.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
             var columns = new HBoxContainer();
-            columns.AddThemeConstantOverride("separation", UiTheme.Space3);
+            columns.AddThemeConstantOverride("separation", UiTheme.Space2);
             Label name = Ui.Text(view.NameText, color, UiTheme.Small);
+            name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             columns.AddChild(name);
             Label count = Ui.Text(view.CountText, color, UiTheme.Small);
+            count.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             count.HorizontalAlignment = HorizontalAlignment.Right;
             columns.AddChild(count);
-            lines.AddChild(columns);
+            card.AddChild(columns);
+            var artCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+            card.AddChild(artCenter);
             Label effect = Ui.Text(view.EffectText, Ui.MutedText, UiTheme.Caption);
             effect.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            lines.AddChild(effect);
-            Ui.FillButton(button, lines);
+            effect.HorizontalAlignment = HorizontalAlignment.Center;
+            card.AddChild(effect);
+            Ui.FillButton(button, card);
 
             PieceType type = view.Type;
             button.Pressed += () => SimulTypeSelected?.Invoke(type);
-            _handBody.AddChild(button);
+            cardsRow.AddChild(WrapHandCardPortrait(button, row.Type, selected));
         }
+
+        _handBody.AddChild(cardsRow);
     }
 
     /// <summary>动作区最多显示几条不通过原因（其余合并成一行）。</summary>
@@ -155,16 +167,22 @@ public sealed partial class Hud
     {
         SimulActionPanelGrowsUp();
         Ui.Clear(_actionBody);
+        _actionBody.AddChild(Ui.Heading("回合行动 · 座位状态"));
+        _actionBody.AddChild(Ui.OrnateDivider(8f));
         _actionBody.AddChild(Ui.Text(SimulTexts.SeatsTitle, Ui.MutedText, UiTheme.Caption));
         foreach ((PlayerId player, PlayerStatus status, bool submitted) in session.Seats)
         {
             FactionStyle faction = FactionTable.For(player);
             var line = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             line.AddThemeConstantOverride("separation", UiTheme.Space2);
-            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(14f, 14f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(16f, 16f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
             icon.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
             line.AddChild(icon);
-            Label name = Ui.Text(Labels.Player(player), player == session.Me ? Ui.PanelBorder : Ui.InfoText, UiTheme.Small);
+            Label name = Ui.Text(Labels.Player(player), player == session.Me ? Ui.FactionInk(player) : Ui.InfoText, UiTheme.Small);
+            if (player == session.Me)
+            {
+                name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            }
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             line.AddChild(name);
             bool active = status == PlayerStatus.Active;
@@ -187,7 +205,7 @@ public sealed partial class Hud
             return;
         }
 
-        _actionBody.AddChild(Ui.Separator());
+        _actionBody.AddChild(Ui.OrnateDivider(8f));
 
         // 失败原因只显示文字（D4）：取 Core 校验的原因，坐标用围棋记法；最多显示 SimulIssueLines 条，其余合并成一行，面板不会被撑出屏幕。
         if (session.Check is { IsValid: false } check)
@@ -332,13 +350,27 @@ public sealed partial class Hud
     {
         _centerBody.AddChild(Ui.Heading(SimulTexts.ResultTitle));
         _centerBody.AddChild(Ui.Text(SimulTexts.ResultReason(result.Reason, result.Round), Ui.InfoText));
-        _centerBody.AddChild(Ui.Text(SimulTexts.WinnerSlots(result.Winners.Length, result.Winners), Ui.PanelBorder, UiTheme.BodyFontPx + 2));
-        _centerBody.AddChild(Ui.Separator());
+        Label winners = Ui.Text(SimulTexts.WinnerSlots(result.Winners.Length, result.Winners), Ui.Accent, UiTheme.BodyFontPx + 2);
+        winners.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(winners);
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
         for (int i = 0; i < result.Placing.Length; i++)
         {
             PlayerId player = result.Placing[i];
+            FactionStyle faction = FactionTable.For(player);
             System.Numerics.BigInteger power = result.Of(player).Input.Power;
-            _centerBody.AddChild(Ui.Text(SimulTexts.PlacingRow(i + 1, player, result.Winners.Contains(player), power), player == me ? Ui.PanelBorder : Ui.InfoText));
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", UiTheme.Space2);
+            var emblem = new EmblemIcon { CustomMinimumSize = new Vector2(18f, 18f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            emblem.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
+            row.AddChild(emblem);
+            Label text = Ui.Text(SimulTexts.PlacingRow(i + 1, player, result.Winners.Contains(player), power), player == me ? Ui.FactionInk(player) : Ui.InfoText);
+            if (player == me)
+            {
+                text.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            }
+            row.AddChild(text);
+            _centerBody.AddChild(row);
         }
     }
 
@@ -347,21 +379,26 @@ public sealed partial class Hud
     {
         _centerBody.AddChild(Ui.Heading(SimulTexts.HandInfoTitle));
         OwnHandAreaView own = panel.Own;
-        _centerBody.AddChild(Ui.Text($"■ 我方 {Labels.Player(own.Player)}　类型槽 {own.OccupiedSlots} / {own.TypeSlots?.ToString() ?? "—"}　余 {own.FreeSlots?.ToString() ?? "—"}", Ui.InfoText));
+        Label ownHead = Ui.Text($"■ 我方 {Labels.Player(own.Player)}　类型槽 {own.OccupiedSlots} / {own.TypeSlots?.ToString() ?? "—"}　余 {own.FreeSlots?.ToString() ?? "—"}", Ui.FactionInk(own.Player));
+        ownHead.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(ownHead);
         foreach (OwnHandRowView row in own.Rows)
         {
             _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, Ui.InfoText));
         }
 
         AddStructure(own.Structure);
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
 
         foreach (SimulOpponentHandAreaView opponent in panel.Opponents)
         {
             string summary = opponent.Rows.IsDefaultOrEmpty ? "手牌：（无）" : $"持有 {opponent.Rows.Length} 种 · 共 {opponent.TotalCount} 枚";
             string status = opponent.StatusText is null ? string.Empty : $"　{opponent.StatusText}";
             Color ink = opponent.StatusText is null ? Ui.InfoText : Ui.MutedText;
-            _centerBody.AddChild(Ui.Text($"□ {Labels.Player(opponent.Player)}　{summary}{status}", ink));
+            Color headInk = opponent.StatusText is null ? Ui.FactionInk(opponent.Player) : Ui.MutedText;
+            Label oppHead = Ui.Text($"□ {Labels.Player(opponent.Player)}　{summary}{status}", headInk);
+            oppHead.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            _centerBody.AddChild(oppHead);
             foreach (SimulOpponentHandRowView row in opponent.Rows)
             {
                 _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, ink));

@@ -116,13 +116,16 @@ public sealed partial class Hud : CanvasLayer
         BuildCenterPanel();
         BuildRecruitBar();
 
-        _notice = Ui.Text(string.Empty, Ui.MutedText);
+        _notice = Ui.Text(string.Empty, Ui.SecondaryText);
         _notice.HorizontalAlignment = HorizontalAlignment.Center;
+        _notice.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _notice.AddThemeColorOverride("font_outline_color", Ui.Ink);
+        _notice.AddThemeConstantOverride("outline_size", 5);
         // 通知条放在顶部顺序条之下：13×13 + 60° 相机下棋盘近边的行 / 列标注已经贴到底部 HUD 上沿，放底部会压住近边字母。
         Ui.Anchor(_notice, 0.5f, 0f, -420f, 66f, 420f, 90f);
         _root.AddChild(_notice);
 
-        _turnSummary = Ui.HintBanner(string.Empty, Ui.PanelBorder);
+        _turnSummary = Ui.HintBanner(string.Empty, Ui.SecondaryText);
         _turnSummary.HorizontalAlignment = HorizontalAlignment.Center;
         _turnSummary.Visible = false;
         var summaryBox = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -134,22 +137,24 @@ public sealed partial class Hud : CanvasLayer
 
         // 结算演出的顶部合计（"提 N 子"）与中央横幅（"金方出局" / "对局结束"，settlement-show-callouts D6）：
         // 都只在演出遮罩给出文案时可见，由 RefreshShow 逐帧刷新；横幅放中央面板的位置（此时终局面板尚未显示）。
-        _showCaption = Ui.Text(string.Empty, Ui.PanelBorder, UiTheme.BodyFontPx + 4);
+        _showCaption = Ui.HintBanner(string.Empty, Ui.PanelTop);
         _showCaption.HorizontalAlignment = HorizontalAlignment.Center;
-        Ui.Anchor(_showCaption, 0.5f, 0f, -300f, 92f, 300f, 122f);
+        Ui.Anchor(_showCaption, 0.5f, 0f, -300f, 92f, 300f, 126f);
         _showCaption.Visible = false;
         _root.AddChild(_showCaption);
-        _showBanner = Ui.Text(string.Empty, Ui.PanelBorder, UiTheme.BodyFontPx * 3);
+        _showBanner = Ui.ShowBanner(string.Empty, Ui.PanelTop);
         _showBanner.HorizontalAlignment = HorizontalAlignment.Center;
         _showBanner.VerticalAlignment = VerticalAlignment.Center;
-        _showBanner.AddThemeColorOverride("font_outline_color", Ui.Ink);   // chibi-world 段 ③：纯黑 → 卡通墨色
-        _showBanner.AddThemeConstantOverride("outline_size", 8);
-        Ui.Anchor(_showBanner, 0.5f, 0.5f, -400f, -60f, 400f, 60f);
+        _showBanner.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        Ui.Anchor(_showBanner, 0.5f, 0.5f, -540f, -90f, 540f, 90f);
         _showBanner.Visible = false;
         _root.AddChild(_showBanner);
 
         // 悬停格坐标读数（viewport-camera）：固定在回合横幅右侧。需要推屏的地图上四边标注经常不在画面内，读坐标靠它。
-        _hoverReadout = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx + 2);
+        _hoverReadout = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.BodyFontPx + 2);
+        _hoverReadout.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _hoverReadout.AddThemeColorOverride("font_outline_color", Ui.Ink);
+        _hoverReadout.AddThemeConstantOverride("outline_size", 5);
         Ui.Anchor(_hoverReadout, 0f, 0f, 334f, 28f, 470f, 54f);
         _root.AddChild(_hoverReadout);
 
@@ -178,22 +183,22 @@ public sealed partial class Hud : CanvasLayer
     {
         _turnSummary.Text = text ?? string.Empty;
         _turnSummary.Visible = text is not null;
-        _turnSummary.AddThemeColorOverride("font_color", color.Lightened(0.35f));
+        _turnSummary.AddThemeColorOverride("font_color", color.Lerp(Ui.SecondaryText, 0.45f));
         _notice.Visible = text is null;
     }
 
     private void BuildTurnBanner()
     {
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space1);
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
-        _turnEmblem = new EmblemIcon { CustomMinimumSize = new Vector2(34f, 34f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", UiTheme.Space3);
+        _turnEmblem = new EmblemIcon { CustomMinimumSize = new Vector2(38f, 38f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
         row.AddChild(_turnEmblem);
-        var texts = new VBoxContainer();
-        texts.AddThemeConstantOverride("separation", 0);
-        _turnTitle = Ui.Text("—", Visuals.ToColor(UiTheme.PanelTop), UiTheme.BodyFontPx + 1);
+        var texts = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        texts.AddThemeConstantOverride("separation", 1);
+        _turnTitle = Ui.Text("—", Ui.PanelTop, UiTheme.Title);
         // 长状态说明允许在固定宽度内折行，避免把左上面板撑进中央行动顺序条。
-        _turnSubtitle = Ui.Text("—", Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
+        _turnSubtitle = Ui.Text("—", Ui.SecondaryMutedText, UiTheme.Caption, wrap: true);
         texts.AddChild(_turnTitle);
         texts.AddChild(_turnSubtitle);
         row.AddChild(texts);
@@ -208,6 +213,18 @@ public sealed partial class Hud : CanvasLayer
     {
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
         _orderButton = Ui.Action(string.Empty);
+        var emptyOrderBox = new StyleBoxEmpty();
+        var hoverOrderBox = new StyleBoxFlat { BgColor = Ui.PanelTop with { A = 0.14f }, BorderColor = Ui.SecondaryBorder };
+        hoverOrderBox.SetBorderWidthAll(1);
+        hoverOrderBox.SetCornerRadiusAll(4);
+        var pressedOrderBox = new StyleBoxFlat { BgColor = Ui.PanelTop with { A = 0.24f }, BorderColor = Ui.PanelTop };
+        pressedOrderBox.SetBorderWidthAll(1);
+        pressedOrderBox.SetCornerRadiusAll(4);
+        _orderButton.AddThemeStyleboxOverride("normal", emptyOrderBox);
+        _orderButton.AddThemeStyleboxOverride("hover", hoverOrderBox);
+        _orderButton.AddThemeStyleboxOverride("pressed", pressedOrderBox);
+        _orderButton.AddThemeStyleboxOverride("hover_pressed", pressedOrderBox);
+        _orderButton.AddThemeStyleboxOverride("focus", emptyOrderBox);
         _orderButton.Pressed += () => LayerPressed?.Invoke(TacticalLayer.Order);
         // 按钮里放一条居中的徽记条（hud-panels D3）：整条仍是这一个按钮，点了切换顺序层；子控件一律不接鼠标。
         var center = new CenterContainer();
@@ -222,8 +239,8 @@ public sealed partial class Hud : CanvasLayer
 
     private void BuildRankPanel()
     {
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space1);
-        body.AddChild(Ui.Heading("势力排名"));
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        body.AddChild(Ui.HeadingOnDark("势力排名"));
         _rankBody = new VBoxContainer();
         _rankBody.AddThemeConstantOverride("separation", UiTheme.Space1);
         body.AddChild(_rankBody);
@@ -236,22 +253,23 @@ public sealed partial class Hud : CanvasLayer
 
     private void BuildHandBar()
     {
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space1);
-        body.AddChild(Ui.Heading("手牌（点选后再点格子落子）"));
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        body.AddChild(Ui.HeadingOnDark("手牌（点选后再点格子落子）"));
         _handBody = new VBoxContainer();
         _handBody.AddThemeConstantOverride("separation", UiTheme.Space1);
         body.AddChild(_handBody);
-        Ui.Anchor(panel, 0f, 1f, 14f, -186f, 378f, -58f);
-        // 贴左下角：每类一个双行按钮（hand-effects），类型多时比锚定的高度高，向上长（缺省 End 会向下压进底部的信息层按钮条）。
+        Ui.Anchor(panel, 0f, 1f, 14f, -214f, 14f, -56f);
+        // 贴左下角横向排开插画手牌：类型多时向右扩展、顶部向上留空间。
+        panel.GrowHorizontal = Control.GrowDirection.End;
         panel.GrowVertical = Control.GrowDirection.Begin;
         _root.AddChild(panel);
     }
 
     private void BuildLayerButtons()
     {
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space1);
         _layerButtons = new HBoxContainer();
-        _layerButtons.AddThemeConstantOverride("separation", 4);
+        _layerButtons.AddThemeConstantOverride("separation", UiTheme.Space1);
         body.AddChild(_layerButtons);
         Ui.Anchor(panel, 0.5f, 1f, -366f, -50f, 366f, -10f);
         _root.AddChild(panel);
@@ -261,7 +279,8 @@ public sealed partial class Hud : CanvasLayer
     {
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space1);
         _actionBody = body;
-        Ui.Anchor(panel, 1f, 1f, -300f, -186f, -14f, -58f);
+        Ui.Anchor(panel, 1f, 1f, -316f, -196f, -14f, -56f);
+        panel.GrowVertical = Control.GrowDirection.Begin;
         _root.AddChild(panel);
     }
 
@@ -273,13 +292,16 @@ public sealed partial class Hud : CanvasLayer
         _previewBody = new VBoxContainer();
         _previewBody.AddThemeConstantOverride("separation", 2);
         body.AddChild(_previewBody);
-        Ui.Anchor(panel, 1f, 0f, -340f, 158f, -14f, 560f);
+        panel.CustomMinimumSize = new Vector2(306f, 0f);
+        panel.GrowHorizontal = Control.GrowDirection.Begin;
+        panel.GrowVertical = Control.GrowDirection.End;
+        Ui.Anchor(panel, 1f, 0f, -320f, 168f, -14f, 168f);
         _root.AddChild(panel);
     }
 
     private void BuildLayerPanel()
     {
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space4, UiTheme.Space1);
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space1);
         _layerPanel = panel;
         _layerBody = new VBoxContainer();
         _layerBody.AddThemeConstantOverride("separation", 2);
@@ -310,6 +332,7 @@ public sealed partial class Hud : CanvasLayer
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space1);
         _recruitBar = panel;
         _recruitBarButton = Ui.Action(string.Empty);
+        Ui.Primary(_recruitBarButton);
         _recruitBarButton.Pressed += () => RecruitCollapsePressed?.Invoke();
         body.AddChild(_recruitBarButton);
         Ui.Anchor(_recruitBar, 0.5f, 0f, -260f, 96f, 260f, 134f);
@@ -349,6 +372,7 @@ public sealed partial class Hud : CanvasLayer
         ArgumentNullException.ThrowIfNull(recruitCollapse);
         ViewerWorld world = session.World;
 
+        HideSimulRelicBelt();
         RefreshTurnBanner(session, world, layers);
         RefreshOrderBar(world);
         RefreshRank(world, mask ?? ShowMask.Empty);
@@ -423,11 +447,11 @@ public sealed partial class Hud : CanvasLayer
     {
         OrderBarView bar = HudPanelRows.OrderBar(world.Public.View);
         Ui.Clear(_orderContent);
-        _orderContent.AddChild(Ui.Text(HudPanelRows.OrderTitleText, Ui.MutedText, UiTheme.Caption));
+        _orderContent.AddChild(Ui.Text(HudPanelRows.OrderTitleText, Ui.SecondaryMutedText, UiTheme.Caption));
         _orderContent.AddChild(Ui.Spacer(UiTheme.Space3, 0f));
         if (bar.EmptyText is { } empty)
         {
-            _orderContent.AddChild(Ui.Text(empty, Ui.InfoText, UiTheme.Small));
+            _orderContent.AddChild(Ui.Text(empty, Ui.SecondaryText, UiTheme.Small));
         }
 
         for (int i = 0; i < bar.Entries.Length; i++)
@@ -435,7 +459,7 @@ public sealed partial class Hud : CanvasLayer
             OrderBarEntry entry = bar.Entries[i];
             if (i > 0)
             {
-                _orderContent.AddChild(Ui.Text("›", Ui.MutedText, UiTheme.Small));
+                _orderContent.AddChild(Ui.Text("›", Ui.PanelTop, UiTheme.Small));
             }
 
             FactionStyle faction = FactionTable.For(entry.Player);
@@ -443,17 +467,17 @@ public sealed partial class Hud : CanvasLayer
             item.AddThemeConstantOverride("separation", UiTheme.Space0);
             var line = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             line.AddThemeConstantOverride("separation", UiTheme.Space1);
-            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(14f, 14f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(18f, 18f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
             icon.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
             line.AddChild(icon);
-            line.AddChild(Ui.Text(entry.NameText, entry.IsCurrent ? Ui.PanelBorder : Ui.InfoText, UiTheme.Small));
+            line.AddChild(Ui.Text(entry.NameText, entry.IsCurrent ? Ui.PanelTop : Ui.SecondaryText, UiTheme.Small));
             item.AddChild(line);
-            item.AddChild(entry.IsCurrent ? Ui.Bar(Ui.PanelBorder, 0f, UiTheme.SelectedEdgeWidthPx) : Ui.Spacer(0f, UiTheme.SelectedEdgeWidthPx));
+            item.AddChild(entry.IsCurrent ? Ui.Bar(Ui.PanelTop, 0f, UiTheme.SelectedEdgeWidthPx) : Ui.Spacer(0f, UiTheme.SelectedEdgeWidthPx));
             _orderContent.AddChild(item);
         }
 
         _orderContent.AddChild(Ui.Spacer(UiTheme.Space3, 0f));
-        _orderContent.AddChild(Ui.Text(bar.HintText, Ui.MutedText, UiTheme.Caption));
+        _orderContent.AddChild(Ui.Text(bar.HintText, Ui.SecondaryMutedText, UiTheme.Caption));
     }
 
     /// <summary>
@@ -469,7 +493,7 @@ public sealed partial class Hud : CanvasLayer
         var power = (PowerLayerContent)world.Layer(TacticalLayer.Power);
         if (power.Players.IsDefaultOrEmpty)
         {
-            _rankBody.AddChild(Ui.Text("尚未产生势力快照", Ui.MutedText));
+            _rankBody.AddChild(Ui.Text("尚未产生势力快照", Ui.SecondaryMutedText));
             return;
         }
 
@@ -487,14 +511,14 @@ public sealed partial class Hud : CanvasLayer
             PowerDisplay? display = mask.Power.TryGetValue(row.Player, out PowerDisplay? shown) ? shown : null;
             RankRowView view = HudPanelRows.RankRow(row, display, world.Viewer);
             FactionStyle faction = FactionTable.For(view.Player);
-            Color textColor = view.IsMuted ? Ui.MutedText : Ui.InfoText;
+            Color textColor = view.IsMuted ? Ui.SecondaryMutedText : Ui.SecondaryText;
 
             // 自家标记：本机玩家一条金色竖条，其他行同尺寸空占位（不靠文字颜色区分，D2）。
             grid.AddChild(view.IsViewer
-                ? Ui.Bar(Ui.PanelBorder, UiTheme.ViewerMarkWidthPx, 16f)
-                : Ui.Spacer(UiTheme.ViewerMarkWidthPx, 16f));
+                ? Ui.Bar(Ui.PanelTop, UiTheme.ViewerMarkWidthPx, 18f)
+                : Ui.Spacer(UiTheme.ViewerMarkWidthPx, 18f));
 
-            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(16f, 16f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(18f, 18f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
             icon.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
             grid.AddChild(icon);
             // 一行里势力列放大时行变高，其余各格纵向居中（下同）。
@@ -503,18 +527,19 @@ public sealed partial class Hud : CanvasLayer
 
             // 势力列：演出中按段首放大的字号（呈现层给档位、RankFontPx 折算），其余时候正文字号；放大时这一格变宽，整列跟着变宽。
             Label powerLabel = Ui.Text(view.PowerText, textColor, display is null ? UiTheme.Body : RankFontPx(display));
+            powerLabel.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             powerLabel.HorizontalAlignment = HorizontalAlignment.Right;
             grid.AddChild(Centered(powerLabel));
 
-            // 明细列：状态部分恒为次要色（D9-6），其余部分演出增量取增量色（负数警示色、否则阵营色），平时次要色。不截断（D9-1）。
+            // 明细列：状态部分恒为次要色（D9-6），其余部分演出增量取增量色（负数警示色、否则亮阵营色），平时次要色。不截断（D9-1）。
             var detail = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             detail.AddThemeConstantOverride("separation", UiTheme.Space3);
             if (view.DetailStatusText is { } status)
             {
-                detail.AddChild(Centered(Ui.Text(status, Ui.MutedText, UiTheme.Caption)));
+                detail.AddChild(Centered(Ui.Text(status, Ui.SecondaryMutedText, UiTheme.Caption)));
             }
 
-            Color restColor = !view.DetailIsDelta ? Ui.MutedText : view.DeltaIsNegative ? Ui.DangerText : Visuals.ToColor(faction.Primary);
+            Color restColor = !view.DetailIsDelta ? Ui.SecondaryMutedText : view.DeltaIsNegative ? new Color(1f, 0.50f, 0.44f, 1f) : Visuals.ToColor(faction.Primary).Lightened(0.32f);
             if (view.DetailRestText.Length > 0)
             {
                 // 领地段 / 军势段：本段增量与段首数字一起弹（tiered-number-show），字号同势力列；定格与平时仍是注释字号。
@@ -557,8 +582,21 @@ public sealed partial class Hud : CanvasLayer
         return UiTheme.BodyFontPx + (UiTheme.BodyFontPx * extraPercent * (1000 - display.StagePermille) / 100000);
     }
 
-    /// <summary>手牌面板一个双行按钮的高度：类型名（小字号）+ 效果一句（注释字号）+ 按钮上下内边距。</summary>
-    private const float HandRowHeightPx = 44f;
+    /// <summary>底部横排手牌卡片尺寸与选中上浮高度。</summary>
+    private const float HandCardWidthPx = 128f;
+    private const float HandCardHeightPx = 132f;
+    private const int HandCardLiftPx = 8;
+
+    private static MarginContainer WrapHandCardPortrait(Button button, PieceType type, bool selected)
+    {
+        var iconBar = button.GetChild(0).GetChild<CenterContainer>(1);
+        iconBar.AddChild(PieceIcon.Portrait(type, 54f, framed: true));
+        var lift = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        lift.AddThemeConstantOverride("margin_top", selected ? 0 : HandCardLiftPx);
+        lift.AddThemeConstantOverride("margin_bottom", selected ? HandCardLiftPx : 0);
+        lift.AddChild(button);
+        return lift;
+    }
 
     private void RefreshHand(MatchSession session, ViewerWorld world)
     {
@@ -566,40 +604,50 @@ public sealed partial class Hud : CanvasLayer
         OwnHandAreaView own = world.HandPanel().Own;
         bool mustDiscard = session.IsMyTurn && session.Match.Stage == TurnStage.OrganizeHand;
         string slots = own.TypeSlots is int s ? $"{own.OccupiedSlots} / {s}" : $"{own.OccupiedSlots} / —";
-        _handBody.AddChild(Ui.Text($"类型槽 {slots}　本轮新征募 {own.PendingGained} 枚", Ui.MutedText, UiTheme.Caption));
+        _handBody.AddChild(Ui.Text($"类型槽 {slots}　本轮新征募 {own.PendingGained} 枚", Ui.SecondaryMutedText, UiTheme.Caption));
 
         if (own.Rows.IsDefaultOrEmpty)
         {
-            _handBody.AddChild(Ui.Text("手牌为空", Ui.MutedText));
+            _handBody.AddChild(Ui.Text("手牌为空", Ui.SecondaryMutedText));
             return;
         }
 
-        // 每类一个双行按钮（hud-panels D4 + hand-effects）：首行类型名靠左、数量靠右，次行是该类棋子的效果一句（注释字号、超宽省略，悬停看全文），
-        // 文字全取自 HudPanelRows.HandRow。选中仍由按钮主题画金色底边；子 Label 不随按钮状态变色，字色按"语义 + 是否选中"取按钮常态的字色。
+        var cardsRow = new HBoxContainer();
+        cardsRow.AddThemeConstantOverride("separation", UiTheme.Space2);
         foreach (OwnHandRowView row in own.Rows)
         {
             HandRowView view = HudPanelRows.HandRow(row, mustDiscard);
             bool selected = !mustDiscard && session.SelectedType == view.Type;
             Button button = view.Kind == ButtonKind.Default ? Ui.Toggle(string.Empty, selected) : Ui.Action(string.Empty, view.Kind);
-            button.CustomMinimumSize = new Vector2(0f, HandRowHeightPx);
+            button.CustomMinimumSize = new Vector2(HandCardWidthPx, HandCardHeightPx);
             button.TooltipText = view.EffectText;
             Color color = Ui.ButtonTextColor(view.Kind, selected);
-            var lines = new VBoxContainer();
-            lines.AddThemeConstantOverride("separation", UiTheme.Space0);
-            lines.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            var card = new VBoxContainer();
+            card.AddThemeConstantOverride("separation", UiTheme.Space1);
+            card.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
             var columns = new HBoxContainer();
-            columns.AddThemeConstantOverride("separation", UiTheme.Space3);
+            columns.AddThemeConstantOverride("separation", UiTheme.Space2);
             Label name = Ui.Text(view.NameText, color, UiTheme.Small);
+            name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             columns.AddChild(name);
             Label count = Ui.Text(view.CountText, color, UiTheme.Small);
+            count.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             count.HorizontalAlignment = HorizontalAlignment.Right;
             columns.AddChild(count);
-            lines.AddChild(columns);
+            card.AddChild(columns);
+            var artCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+            card.AddChild(artCenter);
             Label effect = Ui.Text(view.EffectText, Ui.MutedText, UiTheme.Caption);
+            if (view.Kind == ButtonKind.Danger)
+            {
+                effect.AddThemeColorOverride("font_color", Ui.SecondaryMutedText);
+            }
             effect.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            lines.AddChild(effect);
-            Ui.FillButton(button, lines);
+            effect.HorizontalAlignment = HorizontalAlignment.Center;
+            card.AddChild(effect);
+            Ui.FillButton(button, card);
 
             PieceType type = view.Type;
             if (mustDiscard)
@@ -611,8 +659,10 @@ public sealed partial class Hud : CanvasLayer
                 button.Pressed += () => HandTypeSelected?.Invoke(type);
             }
 
-            _handBody.AddChild(button);
+            cardsRow.AddChild(WrapHandCardPortrait(button, row.Type, selected));
         }
+
+        _handBody.AddChild(cardsRow);
     }
 
     private void RefreshLayerButtons(TacticalLayerState layers, HandPanelState handPanel)
@@ -626,7 +676,7 @@ public sealed partial class Hud : CanvasLayer
         ];
         foreach ((TacticalLayer layer, string key) in entries)
         {
-            Button button = Ui.Toggle($"{Names.Layer(layer)} [{key}]", layers.Active == layer, 104);
+            Button button = Ui.Toggle($"{Names.Layer(layer)} [{key}]", layers.Active == layer, 92);
             TacticalLayer captured = layer;
             button.Pressed += () => LayerPressed?.Invoke(captured);
             _layerButtons.AddChild(button);
@@ -635,27 +685,27 @@ public sealed partial class Hud : CanvasLayer
         // 盘面层显示期间给出读法切换入口：按住显示模式下键正被按住，没有"再按一次"可言（merge-board-layer D3）。
         if (layers.Active == TacticalLayer.Board)
         {
-            Button reading = Ui.Toggle($"{Names.Reading(layers.Reading)} [Tab]", false, 104);
+            Button reading = Ui.Toggle($"{Names.Reading(layers.Reading)} [Tab]", false, 96);
             reading.Pressed += () => ReadingPressed?.Invoke();
             _layerButtons.AddChild(reading);
         }
 
-        Button hand = Ui.Toggle("手牌 [H]", handPanel.IsOpen, 104);
+        Button hand = Ui.Toggle("手牌 [H]", handPanel.IsOpen, 88);
         hand.Pressed += () => HandPanelPressed?.Invoke();
         _layerButtons.AddChild(hand);
 
-        Button mode = Ui.Toggle(layers.Mode == LayerInputMode.HoldToShow ? "按住 [T]" : "点击 [T]", false, 76);
+        Button mode = Ui.Toggle(layers.Mode == LayerInputMode.HoldToShow ? "按住 [T]" : "点击 [T]", false, 74);
         mode.Pressed += () => LayerModePressed?.Invoke();
         _layerButtons.AddChild(mode);
 
-        Button follow = Ui.Toggle("跟随 [F]", FollowActive, 92);
+        Button follow = Ui.Toggle("跟随 [F]", FollowActive, 84);
         follow.Pressed += () => FollowPressed?.Invoke();
         _layerButtons.AddChild(follow);
 
         // 全局预览：只在当前战场一屏看不全时给（v4 整盘本来就看得全、链接模式构筑期只有一块棋盘：按钮没有意义，画面也保持不变）。
         if (OverviewAvailable)
         {
-            Button overview = Ui.Toggle("全局 [M]", OverviewActive, 92);
+            Button overview = Ui.Toggle("全局 [M]", OverviewActive, 84);
             overview.Pressed += () => OverviewPressed?.Invoke();
             _layerButtons.AddChild(overview);
         }
@@ -664,6 +714,8 @@ public sealed partial class Hud : CanvasLayer
     private void RefreshActions(MatchSession session, ViewerWorld world)
     {
         Ui.Clear(_actionBody);
+        _actionBody.AddChild(Ui.Heading("部署行动"));
+        _actionBody.AddChild(Ui.OrnateDivider(8f));
         PreviewPresentation? preview = world.Preview();
         if (preview is null)
         {
@@ -678,13 +730,13 @@ public sealed partial class Hud : CanvasLayer
         }
 
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 4);
-        Button confirm = Ui.Action("确认落子 [Enter]", 132);
+        row.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Button confirm = Ui.Action("确认落子 [Enter]", 142);
         Ui.Primary(confirm);
         confirm.Disabled = !preview.CanConfirm;
         confirm.Pressed += () => ConfirmPressed?.Invoke();
         row.AddChild(confirm);
-        Button pass = Ui.Action("Pass [P]", 78);
+        Button pass = Ui.Action("Pass [P]", 84);
         pass.Pressed += () => PassPressed?.Invoke();
         row.AddChild(pass);
         _actionBody.AddChild(row);
@@ -896,18 +948,18 @@ public sealed partial class Hud : CanvasLayer
 
     // ---------- 征募面板（recruit-panel-redesign 裁决 1–7）----------
 
-    private const float RecruitPanelWidthPx = 600f;
-    private const float RecruitRowHeightPx = 56f;
-    private const float RecruitBlockedRowHeightPx = 74f;
-    private const float RecruitChromeHeightPx = 126f;
+    private const float RecruitPanelWidthPx = 620f;
+    private const float RecruitRowHeightPx = 62f;
+    private const float RecruitBlockedRowHeightPx = 78f;
+    private const float RecruitChromeHeightPx = 132f;
 
     /// <summary>面板高度按行数与行高定：不可选行第二行是引擎原因原文，会折成两行，给它更高的行。</summary>
     private static float RecruitPanelHeightOf(RecruitPanelView panel) =>
         RecruitChromeHeightPx + panel.Candidates.Sum(c => c.IsPicked || c.IsSelectable ? RecruitRowHeightPx : RecruitBlockedRowHeightPx) + (panel.Candidates.Length * UiTheme.Space2);
 
     /// <summary>
-    /// 征募面板：头部三行（标题 / 剩余免费选取数单独放大 / 结构参数小字），每个候选一个双行按钮（序号 + 名字 | 手牌情况；效果一句话），
-    /// 已选为确认态（金字 + 金底边，不接鼠标），不可选为禁用态并把引擎原因原文放在第二行。文字全来自 <see cref="HudPanelRows"/>，本方法只摆放。
+    /// 征募面板：头部三行（标题 / 剩余免费选取数单独放大 / 结构参数小字），每个候选一个双行按钮（3D 立绘 + 名字 | 手牌情况；效果一句话），
+    /// 已选为确认态（金底选中态，不接鼠标），不可选为禁用态并把引擎原因原文放在第二行。文字全来自 <see cref="HudPanelRows"/>，本方法只摆放。
     /// </summary>
     private void BuildRecruit(RecruitPanelView panel, HandPrivateView ownHand)
     {
@@ -920,7 +972,7 @@ public sealed partial class Hud : CanvasLayer
         head.AddChild(Ui.Text(header.MetaText, Ui.MutedText, UiTheme.Caption));
         _centerBody.AddChild(head);
         _centerBody.AddChild(Ui.Text(header.PicksText, header.PicksExhausted ? Ui.MutedText : Ui.Accent, UiTheme.Title));
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
 
         foreach (RecruitCandidateView candidate in panel.Candidates)
         {
@@ -928,7 +980,7 @@ public sealed partial class Hud : CanvasLayer
             _centerBody.AddChild(RecruitRowButton(row));
         }
 
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
         var actions = new HBoxContainer();
         actions.AddThemeConstantOverride("separation", UiTheme.Space4);
         Button done = Ui.Action("完成征募，进入部署", 300);
@@ -942,7 +994,7 @@ public sealed partial class Hud : CanvasLayer
         _centerBody.AddChild(actions);
     }
 
-    /// <summary>一个候选行按钮：图标 | 两行文字（名字 + 手牌情况 / 效果或原因） | 状态角标。</summary>
+    /// <summary>一个候选行按钮：3D 棋子立绘 | 两行文字（名字 + 手牌情况 / 效果或原因） | 状态角标。</summary>
     private Button RecruitRowButton(RecruitRowView row)
     {
         bool picked = row.State == RecruitRowState.Picked;
@@ -952,7 +1004,7 @@ public sealed partial class Hud : CanvasLayer
         button.Disabled = blocked;
         if (picked)
         {
-            // 选了不能退回：已选行是确认态，不再接鼠标（没有悬停反馈），但保留选中变体的金字与金底边。
+            // 选了不能退回：已选行是确认态，不再接鼠标（没有悬停反馈），但保留选中变体的金底与边条。
             button.MouseFilter = Control.MouseFilterEnum.Ignore;
         }
 
@@ -960,8 +1012,8 @@ public sealed partial class Hud : CanvasLayer
         Color detail = Ui.MutedText;
 
         var columns = new HBoxContainer();
-        columns.AddThemeConstantOverride("separation", UiTheme.Space4);
-        columns.AddChild(PieceIcon.Create(row.Type, ink));
+        columns.AddThemeConstantOverride("separation", UiTheme.Space3);
+        columns.AddChild(PieceIcon.Portrait(row.Type, 44f, framed: true, modulate: blocked ? new Color(1f, 1f, 1f, 0.45f) : null));
 
         var lines = new VBoxContainer();
         lines.AddThemeConstantOverride("separation", UiTheme.Space1);
@@ -970,6 +1022,7 @@ public sealed partial class Hud : CanvasLayer
         var first = new HBoxContainer();
         first.AddThemeConstantOverride("separation", UiTheme.Space4);
         Label name = Ui.Text(row.NameText, ink, UiTheme.Body);
+        name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         first.AddChild(name);
         Label hand = Ui.Text(row.HandText, blocked ? Ui.MutedText : Ui.InfoText, UiTheme.Caption);
@@ -1002,7 +1055,7 @@ public sealed partial class Hud : CanvasLayer
     private const float HandInfoWidthPx = 760f;
     private const float HandInfoLeadWidthPx = 230f;
     private const float HandInfoRowHeightPx = 26f;
-    private const float HandInfoChromeHeightPx = 150f;
+    private const float HandInfoChromeHeightPx = 156f;
     private const float HandInfoOpponentChromeHeightPx = 52f;
 
     /// <summary>面板高度按行数定：标题 / 我方头行与结构参数 / 分隔线 / 尾注是固定开销，每个对手一行头 + 一行结构参数，我方与对手每类棋子各一行。</summary>
@@ -1015,21 +1068,26 @@ public sealed partial class Hud : CanvasLayer
     {
         _centerBody.AddChild(Ui.Heading("全玩家手牌信息面板（再点一次「手牌」或按 H / Esc 关闭）"));
         OwnHandAreaView own = panel.Own;
-        _centerBody.AddChild(Ui.Text($"■ 我方 {Labels.Player(own.Player)}　类型槽 {own.OccupiedSlots} / {own.TypeSlots?.ToString() ?? "—"}　余 {own.FreeSlots?.ToString() ?? "—"}", Ui.InfoText));
+        Label ownHead = Ui.Text($"■ 我方 {Labels.Player(own.Player)}　类型槽 {own.OccupiedSlots} / {own.TypeSlots?.ToString() ?? "—"}　余 {own.FreeSlots?.ToString() ?? "—"}", Ui.FactionInk(own.Player));
+        ownHead.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(ownHead);
         foreach (OwnHandRowView row in own.Rows)
         {
             _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, Ui.InfoText));
         }
 
         AddStructure(own.Structure);
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
 
         foreach (OpponentHandAreaView opponent in panel.Opponents)
         {
             string types = opponent.Rows.IsDefaultOrEmpty ? "持有类型：（无）" : $"持有类型 {opponent.Rows.Length} 种";
             string status = opponent.StatusText is null ? (opponent.IsActing ? "　行动中" : string.Empty) : $"　{opponent.StatusText}";
             Color ink = opponent.StatusText is null ? Ui.InfoText : Ui.MutedText;
-            _centerBody.AddChild(Ui.Text($"□ {Labels.Player(opponent.Player)}　{types}{status}", ink));
+            Color headInk = opponent.StatusText is null ? Ui.FactionInk(opponent.Player) : Ui.MutedText;
+            Label oppHead = Ui.Text($"□ {Labels.Player(opponent.Player)}　{types}{status}", headInk);
+            oppHead.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            _centerBody.AddChild(oppHead);
             foreach (OpponentHandRowView row in opponent.Rows)
             {
                 _centerBody.AddChild(HandInfoRow(row.Name, row.EffectText, ink));
@@ -1071,13 +1129,27 @@ public sealed partial class Hud : CanvasLayer
     private void BuildResult(MatchResult result, PlayerId me)
     {
         _centerBody.AddChild(Ui.Heading($"对局结束：第 {result.MajorRound} 大回合，{Names.End(result.Reason)}"));
-        _centerBody.AddChild(Ui.Text(Names.Outcome(result, me), Ui.PanelBorder, UiTheme.BodyFontPx + 4));
-        _centerBody.AddChild(Ui.Separator());
+        Label outcome = Ui.Text(Names.Outcome(result, me), Ui.Accent, UiTheme.BodyFontPx + 4);
+        outcome.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(outcome);
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
         foreach (Standing standing in result.Standings)
         {
-            _centerBody.AddChild(Ui.Text(
+            FactionStyle faction = FactionTable.For(standing.Player);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", UiTheme.Space2);
+            var emblem = new EmblemIcon { CustomMinimumSize = new Vector2(18f, 18f), MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            emblem.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
+            row.AddChild(emblem);
+            Label line = Ui.Text(
                 $"第 {standing.Rank} 名　{Labels.Player(standing.Player)}　势力 {standing.Input.Power}　信物 {standing.Input.HeldRelics}　独占空格 {standing.Input.ExclusiveCells}",
-                standing.Player == me ? Ui.PanelBorder : Ui.InfoText));
+                standing.Player == me ? Ui.FactionInk(standing.Player) : Ui.InfoText);
+            if (standing.Player == me)
+            {
+                line.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            }
+            row.AddChild(line);
+            _centerBody.AddChild(row);
         }
 
         AddResultButtons(_centerBody);   // home-settings 裁决 12：回到首页 / 再来一局
@@ -1091,7 +1163,7 @@ public sealed partial class Hud : CanvasLayer
             return;
         }
 
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         body.AddChild(Ui.Heading(title));
         foreach (string line in items)
         {

@@ -53,11 +53,11 @@ public static class CardQualityStyles
         RevealMs: 180,
         ScalePeakPermille: 1000,
         ExtraRevealPauseMs: 0,
-        BorderHex: "#7a8499",
-        BadgeBgHex: "#2c3242",
-        BadgeFgHex: "#c7d0e2",
-        GlowHex: "#7a8499",
-        FlashHex: "#ffffff");
+        BorderHex: "#7A7065",
+        BadgeBgHex: "#4E4742",
+        BadgeFgHex: "#EFE6D4",
+        GlowHex: "#9A8F80",
+        FlashHex: "#FFF9EE");
 
     public static readonly CardQualityStyle Uncommon = new(
         CardQualityTier.Uncommon,
@@ -68,11 +68,11 @@ public static class CardQualityStyles
         RevealMs: 200,
         ScalePeakPermille: 1050,
         ExtraRevealPauseMs: 0,
-        BorderHex: "#52c47c",
-        BadgeBgHex: "#1b3d2b",
-        BadgeFgHex: "#9ef0be",
-        GlowHex: "#52c47c",
-        FlashHex: "#b6ffd2");
+        BorderHex: "#2F8A57",
+        BadgeBgHex: "#20593B",
+        BadgeFgHex: "#D8F7E3",
+        GlowHex: "#47B575",
+        FlashHex: "#DCFFE8");
 
     public static readonly CardQualityStyle Rare = new(
         CardQualityTier.Rare,
@@ -83,11 +83,11 @@ public static class CardQualityStyles
         RevealMs: 220,
         ScalePeakPermille: 1110,
         ExtraRevealPauseMs: 180,
-        BorderHex: "#4b9cff",
-        BadgeBgHex: "#173259",
-        BadgeFgHex: "#a8d4ff",
-        GlowHex: "#4b9cff",
-        FlashHex: "#cce6ff");
+        BorderHex: "#2D6FB3",
+        BadgeBgHex: "#1E4775",
+        BadgeFgHex: "#D9ECFF",
+        GlowHex: "#4A94DE",
+        FlashHex: "#DCEEFF");
 
     public static readonly CardQualityStyle Epic = new(
         CardQualityTier.Epic,
@@ -98,11 +98,11 @@ public static class CardQualityStyles
         RevealMs: 240,
         ScalePeakPermille: 1150,
         ExtraRevealPauseMs: 240,
-        BorderHex: "#f5b841",
-        BadgeBgHex: "#4a3210",
-        BadgeFgHex: "#ffe299",
-        GlowHex: "#f5b841",
-        FlashHex: "#fff2c2");
+        BorderHex: "#C9851A",
+        BadgeBgHex: "#6B410B",
+        BadgeFgHex: "#FFEAB3",
+        GlowHex: "#E6A632",
+        FlashHex: "#FFF3CC");
 
     /// <summary>按档位取样式表。</summary>
     public static CardQualityStyle For(CardQualityTier tier) => tier switch

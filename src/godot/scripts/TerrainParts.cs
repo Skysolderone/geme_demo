@@ -232,7 +232,7 @@ public static class TerrainParts
         if (SceneOf(kind, variant)?.Instantiate() is Node3D node)
         {
             LoadedCount++;
-            return node;
+            return kind == Islet ? ToonifyIslet(node) : node;
         }
 
         GeneratedCount++;
@@ -243,8 +243,17 @@ public static class TerrainParts
     /// 合批用的模板（board-render-perf D2）：该档资源的一份实例（卡通 glb 优先），<b>不计数</b>；没有资源时返回 <c>null</c>——
     /// 程序生成的松树 / 遗迹随 <paramref name="variant"/> 连续变化（朝向不按档数取模），归并不成有限几种，调用方应退回 <see cref="Create"/> 逐件画。
     /// </summary>
-    public static Node3D? Template(Kind kind, int variant) =>
-        ChibiOf(kind, variant)?.Instantiate() ?? SceneOf(kind, variant)?.Instantiate() as Node3D;
+    public static Node3D? Template(Kind kind, int variant)
+    {
+        if (ChibiOf(kind, variant)?.Instantiate() is { } chibi)
+        {
+            return chibi;
+        }
+
+        return SceneOf(kind, variant)?.Instantiate() is Node3D node
+            ? (kind == Islet ? ToonifyIslet(node) : node)
+            : null;
+    }
 
     /// <summary>合批放置了一件来自资源的部件（实例由 MultiMesh 画，不再各建节点）：只记数，让启动日志的"资源 N 件"仍是放置件数，并分出其中卡通 glb 的件数。</summary>
     public static void CountLoaded(Kind kind, int variant)
@@ -270,8 +279,8 @@ public static class TerrainParts
 
     private static readonly Dictionary<string, ChibiTemplate?> ChibiTemplates = [];
     private static readonly HashSet<string> ChibiMissed = [];
-    private static readonly Dictionary<(string Slot, Color Color), StandardMaterial3D> ChibiMaterials = [];
-    private static StandardMaterial3D? _chibiOutline;
+    private static readonly Dictionary<(string Slot, Color Color), Material> ChibiMaterials = [];
+    private static Material? _chibiOutline;
 
     /// <summary>一件卡通装饰的合并结果：每个槽一个网格（描边那个名为 <see cref="PieceModels.OutlineName"/>），网格与材质在实例之间共用。</summary>
     private sealed record ChibiTemplate(string Name, (string Node, Mesh Mesh, Material Material, bool Shadow)[] Parts)
@@ -349,7 +358,7 @@ public static class TerrainParts
 
             ArrayMesh mesh = tool.Commit();
             parts.Add(slot == ChibiLineSlot
-                ? (PieceModels.OutlineName, mesh, _chibiOutline ??= Visuals.Outline(Visuals.OutlineInk), false)
+                ? (PieceModels.OutlineName, mesh, _chibiOutline ??= Visuals.OutlineTerrain(Visuals.OutlineInk), false)
                 : (slot, mesh, ChibiMaterial(slot, ChibiColor(kind.Name, Wrap(variant, kind.Variants), slot)), slot is not ("Flame" or "Glow")));
         }
 
@@ -389,54 +398,46 @@ public static class TerrainParts
         }
     }
 
-    /// <summary>卡通装饰的槽材质（按槽与颜色全图共用一份，合批时各档同槽同色的子网格材质相同）：火焰不受光，晶体微微自发光，水 / 金 / 晶体开卡通高光，其余为卡通分阶。</summary>
-    private static StandardMaterial3D ChibiMaterial(string slot, Color color)
+    /// <summary>卡通装饰的槽材质（按槽与颜色全图共用一份，合批时各档同槽同色的子网格材质相同）：火焰不受光，晶体微微自发光，水 / 金 / 晶体开卡通高光，其余为三阶卡通分阶并消费顶点 AO 与风动。</summary>
+    private static Material ChibiMaterial(string slot, Color color)
     {
-        if (ChibiMaterials.TryGetValue((slot, color), out StandardMaterial3D? cached))
+        if (ChibiMaterials.TryGetValue((slot, color), out Material? cached))
         {
             return cached;
         }
 
-        StandardMaterial3D material;
-        if (slot is "Flame" or "Glow")
-        {
-            material = new StandardMaterial3D { AlbedoColor = color, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-        }
-        else
-        {
-            material = Visuals.Toon(color, specular: slot is "Water" or "Gold" or "Crystal");
-            if (slot == "Crystal")
-            {
-                material.EmissionEnabled = true;
-                material.Emission = color;
-                material.EmissionEnergyMultiplier = 0.22f;
-            }
-        }
+        Material material = slot is "Flame" or "Glow"
+            ? Visuals.UnshadedTerrain(color)
+            : Visuals.ToonTerrain(
+                color,
+                specular: slot is "Water" or "Gold" or "Crystal",
+                emission: slot == "Crystal" ? color : null,
+                emissionEnergy: slot == "Crystal" ? 0.24f : 0f);
 
         ChibiMaterials[(slot, color)] = material;
         return material;
     }
 
-    // 卡通装饰色板（chibi-world 裁决 5：放弃粉彩，改用与单位协调的饱和色）。先按槽给底色，再按种类 / 档覆盖。
-    private static readonly Color ChibiSlate = Color.Color8(128, 142, 186);        // 巨石、晶簇座、火盆：冷石板蓝灰
-    private static readonly Color ChibiSlateDark = Color.Color8(74, 80, 124);
-    private static readonly Color ChibiSandstone = Color.Color8(232, 208, 160);    // 遗迹、拱门、石碑：暖砂岩
-    private static readonly Color ChibiSandstoneDark = Color.Color8(156, 118, 92);
-    private static readonly Color ChibiWood = Color.Color8(166, 104, 56);           // 同单位 Cloth 槽的木色一系
-    private static readonly Color ChibiWoodDark = Color.Color8(108, 66, 42);
-    private static readonly Color ChibiLeaf = Color.Color8(68, 168, 64);
-    private static readonly Color ChibiMoss = Color.Color8(142, 206, 72);
-    private static readonly Color ChibiPine = Color.Color8(30, 128, 86);
-    private static readonly Color ChibiPineLight = Color.Color8(64, 166, 92);
-    private static readonly Color ChibiWater = Color.Color8(58, 164, 232);
-    private static readonly Color ChibiCrystal = Color.Color8(168, 84, 238);
-    private static readonly Color ChibiGold = Color.Color8(250, 194, 48);
-    private static readonly Color ChibiFlame = Color.Color8(255, 138, 32);
-    private static readonly Color ChibiGlow = Color.Color8(255, 222, 72);   // 用户裁决 6：火盆黄色内焰（不受光）
-    private static readonly Color ChibiBloomPink = Color.Color8(248, 104, 158);
-    private static readonly Color ChibiBloomYellow = Color.Color8(255, 212, 46);
-    private static readonly Color ChibiBloomWhite = Color.Color8(250, 248, 240);
-    private static readonly Color ChibiBone = Color.Color8(246, 238, 216);
+    // 卡通装饰色板（v2 重设计：绘本暖晴色调，与 C1 棋子及参考图协调一致）。先按槽给底色，再按种类 / 档覆盖。
+    private static readonly Color ChibiSlate = Color.Color8(146, 158, 178);        // 巨石、晶簇座、火盆：冷石板蓝灰
+    private static readonly Color ChibiSlateDark = Color.Color8(84, 92, 114);
+    private static readonly Color ChibiSandstone = Color.Color8(232, 212, 172);    // 遗迹、拱门、石碑：暖砂岩
+    private static readonly Color ChibiSandstoneDark = Color.Color8(154, 126, 98);
+    private static readonly Color ChibiWood = Color.Color8(168, 108, 62);           // 同单位 Cloth / 木料色系
+    private static readonly Color ChibiWoodDark = Color.Color8(102, 64, 42);
+    private static readonly Color ChibiLeaf = Color.Color8(66, 166, 70);
+    private static readonly Color ChibiMoss = Color.Color8(146, 206, 74);
+    private static readonly Color ChibiPine = Color.Color8(34, 132, 82);
+    private static readonly Color ChibiPineLight = Color.Color8(74, 174, 88);
+    private static readonly Color ChibiWater = Color.Color8(64, 166, 214);
+    private static readonly Color ChibiCrystal = Color.Color8(166, 92, 236);
+    private static readonly Color ChibiGold = Color.Color8(248, 198, 56);
+    private static readonly Color ChibiFlame = Color.Color8(255, 134, 34);
+    private static readonly Color ChibiGlow = Color.Color8(255, 228, 84);
+    private static readonly Color ChibiBloomPink = Color.Color8(246, 108, 154);
+    private static readonly Color ChibiBloomYellow = Color.Color8(254, 216, 56);
+    private static readonly Color ChibiBloomWhite = Color.Color8(252, 248, 236);
+    private static readonly Color ChibiBone = Color.Color8(244, 236, 212);
 
     /// <summary>卡通装饰某档某槽的颜色。</summary>
     private static Color ChibiColor(string kind, int variant, string slot) => (kind, slot) switch
@@ -446,7 +447,7 @@ public static class TerrainParts
         ("pines", "Leaf") => ChibiPine,
         ("pines", "Moss") => ChibiPineLight,
         ("desert", "Shade") => Color.Color8(204, 150, 86),       // 沙纹：比荒漠地砖深一档的砂色
-        ("rock_slab", "Stone") => TerrainPalette.Current.Rock.Lightened(0.10f),   // terrain-bonus 段 B：岩片比岩石地砖亮一档
+        ("rock_slab", "Stone") => TerrainPalette.Current.Rock.Lightened(0.16f),   // v2 精修：岩片在暗玄武岩上清晰勾勒
         ("rock_slab", "Shade") => TerrainPalette.Current.RockShade,
         ("crag", "Stone") => Color.Color8(188, 170, 150),
         ("crag", "Shade") => Color.Color8(78, 70, 82),
@@ -509,17 +510,18 @@ public static class TerrainParts
 
     // —— 段 ②（chibi-world）：地块卡通材质与高差描边。网格不重建（.tscn 快照照用），只把部件自带的哑光材质换成按色板取色的卡通材质，顶点色色带保留。
 
-    /// <summary>崖壁 / 缓坡 / 台面外框的描边宽（世界单位）：与单位描边（0.03）同一量级，近景约 3–4 像素。</summary>
-    public const float ReliefOutlineWidth = 0.035f;
+    /// <summary>崖壁 / 缓坡 / 台面外框的描边宽（世界单位）：与 C1/C2 墨线一致，近景干净不过重。</summary>
+    public const float ReliefOutlineWidth = 0.026f;
 
-    /// <summary>浮岛外轮廓（阶梯断崖、垂岩）的描边宽：岛是远景里的大件，按远景每格约 25 像素定，远景约 2 像素。</summary>
-    public const float IslandOutlineWidth = 0.08f;
+    /// <summary>浮岛外轮廓（阶梯断崖、垂岩）的描边宽：岛是远景里的大件，按远景约 1.5–2 像素勾边。</summary>
+    public const float IslandOutlineWidth = 0.055f;
 
     /// <summary>描边顶沿（朝下的那条压边）高出棱线的量：盖在棱线外侧、低于一切贴地标记（最低 +0.008）。</summary>
     public const float OutlineLift = 0.004f;
 
-    private static readonly Dictionary<(string Kind, int Tier), StandardMaterial3D> ToonPieces = [];
+    private static readonly Dictionary<(string Kind, int Tier), Material> ToonPieces = [];
     private static readonly Dictionary<Mesh, ArrayMesh> Hulls = [];
+    private static readonly Dictionary<(TerrainPalette Palette, int Tier), Material> IsletMaterials = [];
     private static StandardMaterial3D? _reliefOutline;
     private static ArrayMesh? _edgeOutline;
     private static ArrayMesh? _cornerOutline;
@@ -528,7 +530,7 @@ public static class TerrainParts
     public static StandardMaterial3D ReliefOutline => _reliefOutline ??= Visuals.Outline(Visuals.OutlineInk);
 
     /// <summary>
-    /// 自带材质的地块部件换成卡通材质（按 <see cref="TerrainPalette.Current"/> 取色，同种类同档共用一份，合批键不变）；由 BoardView 覆盖材质的部件
+    /// 自带材质的地块部件换成世界空间卡通材质（按 <see cref="TerrainPalette.Current"/> 取色，同种类同档共用一份，合批键不变）；由 BoardView 覆盖材质的部件
     /// （地砖、衬底、亮条、台面边框）原样返回。
     /// </summary>
     private static Piece Toonify(Kind kind, int variant, Piece piece)
@@ -550,20 +552,71 @@ public static class TerrainParts
             return piece;
         }
 
-        if (!ToonPieces.TryGetValue((kind.Name, s.Tier), out StandardMaterial3D? material))
+        if (!ToonPieces.TryGetValue((kind.Name, s.Tier), out Material? material))
         {
-            material = Visuals.ToonVertex(s.Color);
             if (kind == Cloud)
             {
                 // 云团：卡通分阶、半透明（α 取色板），不接收阴影（它们挂在岛底下，接收阴影会整片发黑）、不投影由 BoardView 设。
-                material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-                material.DisableReceiveShadows = true;
+                StandardMaterial3D cloud = Visuals.ToonVertex(s.Color);
+                cloud.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                cloud.DisableReceiveShadows = true;
+                material = cloud;
+            }
+            else if (kind == BankLip)
+            {
+                material = Visuals.ToonSurface(s.Color, brushStrength: 0.022f);
+            }
+            else
+            {
+                material = Visuals.ToonCliff(s.Color);
             }
 
             ToonPieces[(kind.Name, s.Tier)] = material;
         }
 
         return piece with { Material = material };
+    }
+
+    private static Material IsletMaterial(int tier)
+    {
+        TerrainPalette palette = TerrainPalette.Current;
+        if (!IsletMaterials.TryGetValue((palette, tier), out Material? material))
+        {
+            material = tier switch
+            {
+                0 => Visuals.ToonSurface(palette.GrassPatchB),
+                1 => Visuals.ToonCliff(palette.IslandTiers[0]),
+                2 => Visuals.ToonCliff(palette.IslandTiers[1]),
+                _ => Visuals.ToonCliff(palette.IslandTiers[2]),
+            };
+            IsletMaterials[(palette, tier)] = material;
+        }
+
+        return material;
+    }
+
+    private static Node3D ToonifyIslet(Node3D root)
+    {
+        int index = 0;
+        foreach (Node child in root.GetChildren())
+        {
+            if (child is MeshInstance3D mesh)
+            {
+                string name = mesh.Name.ToString();
+                int tier = name switch
+                {
+                    "Turf" => 0,
+                    "Soil" => 1,
+                    "Stone" => 2,
+                    "Spike" => 3,
+                    _ => Math.Min(index, 3),
+                };
+                mesh.MaterialOverride = IsletMaterial(tier);
+                index++;
+            }
+        }
+
+        return root;
     }
 
     /// <summary>
@@ -1126,28 +1179,28 @@ public static class TerrainParts
             Name = "Turf",
             // 九边形不规则草皮（不是方砖）：半径按散列错开 ±10%。
             Mesh = LowPolyMesh.Patch(width * 0.5f, 9, 0.05f, 1101 + v, 0.10f),
-            MaterialOverride = VertexMaterial(Visuals.TilePlayableGreen, 1f),
+            MaterialOverride = IsletMaterial(0),
             Position = new Vector3(0f, -0.05f, 0f),
         });
         root.AddChild(new MeshInstance3D
         {
             Name = "Soil",
             Mesh = IslandLayerMesh(0),
-            MaterialOverride = VertexMaterial(IslandColor(0), 1f),
+            MaterialOverride = IsletMaterial(1),
             Transform = new Transform3D(Basis.Identity.Scaled(new Vector3(width * 0.98f, 0.14f, width * 0.98f)), new Vector3(0f, -0.05f, 0f)),
         });
         root.AddChild(new MeshInstance3D
         {
             Name = "Stone",
             Mesh = IslandLayerMesh(1),
-            MaterialOverride = VertexMaterial(IslandColor(1), 1f),
+            MaterialOverride = IsletMaterial(2),
             Transform = new Transform3D(Basis.Identity.Scaled(new Vector3(width * 0.84f, 0.22f, width * 0.84f)), new Vector3(0f, -0.19f, 0f)),
         });
         root.AddChild(new MeshInstance3D
         {
             Name = "Spike",
             Mesh = IslandSpikeMesh(v),
-            MaterialOverride = VertexMaterial(IslandColor(2), 1f),
+            MaterialOverride = IsletMaterial(3),
             Transform = new Transform3D(Basis.Identity.Scaled(new Vector3(width * 0.30f, spike, width * 0.30f)), new Vector3(0f, -0.41f - spike, 0f)),
         });
         return root;

@@ -202,8 +202,494 @@ public static class Visuals
         Metallic = 0f,
     };
 
-    /// <summary>卡通描边墨色（chibi-pieces / chibi-world 共用）：棋子与地形装饰的反向外壳都用这一色。</summary>
-    public static readonly Color OutlineInk = Color.Color8(28, 24, 30);
+    /// <summary>暖深墨描边（v2 重设计 D2）：棋子与地形装饰的反向外壳共用这一暖墨色。</summary>
+    public static readonly Color OutlineInk = Color.Color8(36, 26, 28);
+
+    /// <summary>非不透明 ShaderMaterial 的元数据标记：BoardView.Picking 据此排除半透明水波 / 透明褪色材质，不误排不透明着色器棋子与地形。</summary>
+    internal const string TransparentMeta = "siege_transparent";
+
+    /// <summary>拾取遮挡判断：不透明的 StandardMaterial3D 或未标透明的 ShaderMaterial 均视作不透明遮挡体。</summary>
+    internal static bool IsOpaqueMaterial(Material? material) => material switch
+    {
+        ShaderMaterial shader => !shader.GetMeta(TransparentMeta, false).AsBool(),
+        BaseMaterial3D baseMaterial => baseMaterial.Transparency == BaseMaterial3D.TransparencyEnum.Disabled && baseMaterial.AlbedoColor.A >= 0.999f,
+        _ => true,
+    };
+
+    private static Shader? _pieceToonShader;
+    private static Shader? _pieceTranslucentShader;
+    private static Shader? _outlineOpaqueShader;
+    private static Shader? _outlineAlphaShader;
+
+    private static Shader PieceToonShader => _pieceToonShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_back, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            uniform float u_specular = 0.0;
+            uniform float u_rim = 0.16;
+            uniform vec4 u_emission : source_color = vec4(0.0);
+            uniform float u_emission_energy = 0.0;
+            uniform float u_ghost = 0.0;
+
+            void fragment() {
+                vec3 base = u_albedo.rgb * COLOR.rgb;
+                base = mix(base, vec3(0.953, 0.863, 0.749), 0.14 * u_ghost);
+                ALBEDO = base;
+                ROUGHNESS = 0.35;
+                METALLIC = 0.0;
+                EMISSION = (u_emission.rgb * u_emission_energy) + (base * (0.14 * u_ghost));
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.11, lit);
+                float s2 = smoothstep(0.46, 0.56, lit);
+                vec3 shade = mix(vec3(0.46, 0.50, 0.64), vec3(0.93, 0.91, 0.88), s1);
+                shade = mix(shade, vec3(1.10, 1.07, 1.00), s2);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                vec3 h = normalize(LIGHT + VIEW);
+                float spec = smoothstep(0.84, 0.89, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+                SPECULAR_LIGHT += (spec + rim) * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    private static Shader PieceTranslucentShader => _pieceTranslucentShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_back, blend_mix, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            uniform float u_alpha = 1.0;
+            uniform float u_specular = 0.0;
+            uniform float u_rim = 0.16;
+
+            void fragment() {
+                vec3 base = u_albedo.rgb * COLOR.rgb;
+                ALBEDO = base;
+                ALPHA = u_alpha;
+                ROUGHNESS = 0.35;
+                METALLIC = 0.0;
+                EMISSION = base * 0.42;
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.11, lit);
+                float s2 = smoothstep(0.46, 0.56, lit);
+                vec3 shade = mix(vec3(0.46, 0.50, 0.64), vec3(0.93, 0.91, 0.88), s1);
+                shade = mix(shade, vec3(1.10, 1.07, 1.00), s2);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                vec3 h = normalize(LIGHT + VIEW);
+                float spec = smoothstep(0.84, 0.89, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+                SPECULAR_LIGHT += (spec + rim) * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    private static Shader OutlineOpaqueShader => _outlineOpaqueShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_front, depth_draw_opaque;
+            uniform vec4 u_ink : source_color = vec4(0.141, 0.102, 0.110, 1.0);
+            void fragment() {
+                ALBEDO = u_ink.rgb;
+            }
+            """,
+    };
+
+    private static Shader OutlineAlphaShader => _outlineAlphaShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_front, blend_mix;
+            uniform vec4 u_ink : source_color = vec4(0.141, 0.102, 0.110, 1.0);
+            uniform float u_alpha = 0.4;
+            void fragment() {
+                ALBEDO = u_ink.rgb;
+                ALPHA = u_alpha;
+            }
+            """,
+    };
+
+    /// <summary>手绘卡通三阶棋子着色器材质：冷暖分层漫反射、顶部柔光边缘、金属/水晶高光及顶点 AO 乘算。</summary>
+    public static ShaderMaterial ToonPiece(Color albedo, bool specular = false, Color? emission = null, float emissionEnergy = 0f)
+    {
+        var material = new ShaderMaterial { Shader = PieceToonShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_specular", specular ? 0.42f : 0f);
+        material.SetShaderParameter("u_rim", 0.16f);
+        material.SetShaderParameter("u_emission", emission ?? Colors.Black);
+        material.SetShaderParameter("u_emission_energy", emissionEnergy);
+        material.SetShaderParameter("u_ghost", 0f);
+        return material;
+    }
+
+    /// <summary>半透明渐变棋子材质（用于结算淡出 / 临时透明演出）。</summary>
+    public static ShaderMaterial ToonPieceTranslucent(Color albedo, float alpha, bool specular = false)
+    {
+        var material = new ShaderMaterial { Shader = PieceTranslucentShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_alpha", alpha);
+        material.SetShaderParameter("u_specular", specular ? 0.42f : 0f);
+        material.SetShaderParameter("u_rim", 0.16f);
+        material.SetMeta(TransparentMeta, true);
+        return material;
+    }
+
+    /// <summary>棋子卡通描边外壳着色器材质。</summary>
+    public static ShaderMaterial OutlinePiece(Color ink, float alpha = 1f)
+    {
+        bool opaque = alpha >= 0.999f;
+        var material = new ShaderMaterial { Shader = opaque ? OutlineOpaqueShader : OutlineAlphaShader };
+        material.SetShaderParameter("u_ink", ink);
+        if (!opaque)
+        {
+            material.SetShaderParameter("u_alpha", alpha);
+        }
+
+        material.SetMeta(TransparentMeta, true);
+        return material;
+    }
+
+    private static Shader? _terrainToonShader;
+    private static Shader? _terrainUnshadedShader;
+    private static Shader? _terrainOutlineShader;
+
+    private static Shader ToonTerrainShader => _terrainToonShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_back, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            uniform float u_specular = 0.0;
+            uniform float u_rim = 0.12;
+            uniform vec4 u_emission : source_color = vec4(0.0);
+            uniform float u_emission_energy = 0.0;
+            uniform float u_wind = 0.014;
+
+            void vertex() {
+                float w = COLOR.a * u_wind;
+                if (w > 0.0001) {
+                    vec3 inst = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+                    float phase = TIME * 1.85 + inst.x * 0.9 + inst.z * 1.15;
+                    VERTEX.x += sin(phase) * w;
+                    VERTEX.z += cos(phase * 0.83 + 1.1) * w * 0.65;
+                }
+            }
+
+            void fragment() {
+                vec3 base = u_albedo.rgb * COLOR.rgb;
+                ALBEDO = base;
+                ROUGHNESS = 0.38;
+                METALLIC = 0.0;
+                EMISSION = u_emission.rgb * u_emission_energy;
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.12, lit);
+                float s2 = smoothstep(0.48, 0.60, lit);
+                vec3 shade = mix(vec3(0.50, 0.54, 0.66), vec3(0.94, 0.92, 0.89), s1);
+                shade = mix(shade, vec3(1.08, 1.05, 0.99), s2);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.2) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                vec3 h = normalize(LIGHT + VIEW);
+                float spec = smoothstep(0.84, 0.90, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+                SPECULAR_LIGHT += (spec + rim) * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    private static Shader UnshadedTerrainShader => _terrainUnshadedShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_back, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            uniform float u_wind = 0.014;
+
+            void vertex() {
+                float w = COLOR.a * u_wind;
+                if (w > 0.0001) {
+                    vec3 inst = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+                    float phase = TIME * 1.85 + inst.x * 0.9 + inst.z * 1.15;
+                    VERTEX.x += sin(phase) * w;
+                    VERTEX.z += cos(phase * 0.83 + 1.1) * w * 0.65;
+                }
+            }
+
+            void fragment() {
+                ALBEDO = u_albedo.rgb;
+            }
+            """,
+    };
+
+    private static Shader OutlineTerrainShader => _terrainOutlineShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_front, depth_draw_opaque;
+            uniform vec4 u_ink : source_color = vec4(0.141, 0.102, 0.110, 1.0);
+            uniform float u_wind = 0.014;
+
+            void vertex() {
+                float w = COLOR.a * u_wind;
+                if (w > 0.0001) {
+                    vec3 inst = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+                    float phase = TIME * 1.85 + inst.x * 0.9 + inst.z * 1.15;
+                    VERTEX.x += sin(phase) * w;
+                    VERTEX.z += cos(phase * 0.83 + 1.1) * w * 0.65;
+                }
+            }
+
+            void fragment() {
+                ALBEDO = u_ink.rgb;
+            }
+            """,
+    };
+
+    /// <summary>地形装饰卡通着色器材质：冷暖三阶漫反射、边缘柔光、晶体/水/金卡通高光，消费顶点色 RGB（AO）与 Alpha（微风权重）。</summary>
+    public static ShaderMaterial ToonTerrain(Color albedo, bool specular = false, Color? emission = null, float emissionEnergy = 0f)
+    {
+        var material = new ShaderMaterial { Shader = ToonTerrainShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_specular", specular ? 0.38f : 0f);
+        material.SetShaderParameter("u_rim", 0.12f);
+        material.SetShaderParameter("u_emission", emission ?? Colors.Black);
+        material.SetShaderParameter("u_emission_energy", emissionEnergy);
+        material.SetShaderParameter("u_wind", 0.014f);
+        return material;
+    }
+
+    /// <summary>地形装饰无光照着色器材质（火焰/发光内芯用，与实体及描边共用风动公式）。</summary>
+    public static ShaderMaterial UnshadedTerrain(Color albedo)
+    {
+        var material = new ShaderMaterial { Shader = UnshadedTerrainShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_wind", 0.014f);
+        return material;
+    }
+
+    /// <summary>地形装饰卡通描边外壳材质（共用风动公式并标记透明元数据以跳过拾取遮挡）。</summary>
+    public static ShaderMaterial OutlineTerrain(Color ink)
+    {
+        var material = new ShaderMaterial { Shader = OutlineTerrainShader };
+        material.SetShaderParameter("u_ink", ink);
+        material.SetShaderParameter("u_wind", 0.014f);
+        material.SetMeta(TransparentMeta, true);
+        return material;
+    }
+
+    /// <summary>同步设置材质主色：兼容信息层降饱和与衬底切换的 <see cref="ShaderMaterial"/> 与 <see cref="BaseMaterial3D"/>。</summary>
+    public static void SetAlbedo(Material material, Color color)
+    {
+        if (material is ShaderMaterial shader)
+        {
+            shader.SetShaderParameter("u_albedo", color);
+        }
+        else if (material is BaseMaterial3D baseMaterial)
+        {
+            baseMaterial.AlbedoColor = color;
+        }
+    }
+
+    private static Shader? _surfaceToonShader;
+    private static Shader? _cliffToonShader;
+    private static Shader? _cliffToonDoubleShader;
+    private static Shader? _waterToonShader;
+
+    private static Shader ToonSurfaceShader => _surfaceToonShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_back, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            uniform float u_brush = 0.042;
+            varying vec3 v_world;
+
+            float hash21(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+
+            float vnoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            void vertex() {
+                v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+            }
+
+            void fragment() {
+                float n1 = vnoise(v_world.xz * 0.65);
+                float n2 = vnoise(vec2(v_world.x * 2.1 + v_world.z * 0.9, v_world.z * 3.4 - v_world.x * 1.1) + n1 * 0.8);
+                float n3 = vnoise(v_world.xz * 6.5);
+                float brush = (n1 * 0.50 + n2 * 0.35 + n3 * 0.15 - 0.5) * 2.0;
+                vec3 warm_shift = vec3(
+                    1.0 + brush * u_brush,
+                    1.0 + brush * u_brush * 0.92,
+                    1.0 + brush * u_brush * 0.68
+                );
+                ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * warm_shift, 0.0, 1.0);
+                ROUGHNESS = 0.48;
+                METALLIC = 0.0;
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.12, lit);
+                float s2 = smoothstep(0.46, 0.60, lit);
+                vec3 shade = mix(vec3(0.49, 0.55, 0.69), vec3(0.88, 0.87, 0.85), s1);
+                shade = mix(shade, vec3(1.06, 1.04, 1.00), s2);
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    private static Shader BuildCliffShader(bool doubleSided) => new()
+    {
+        Code = $$"""
+            shader_type spatial;
+            render_mode {{(doubleSided ? "cull_disabled" : "cull_back")}}, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(1.0);
+            varying vec3 v_world;
+            varying vec3 v_wnorm;
+
+            float hash21(vec2 p) {
+                p = fract(p * vec2(127.1, 311.7));
+                p += dot(p, p + 34.17);
+                return fract(p.x * p.y);
+            }
+
+            float vnoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            void vertex() {
+                v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                v_wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+            }
+
+            void fragment() {
+                float steep = 1.0 - smoothstep(0.55, 0.80, abs(v_wnorm.y));
+                float top_ledge = smoothstep(0.55, 0.82, v_wnorm.y);
+                float n_strata = vnoise(v_world.xz * 0.85);
+                float strata = sin(v_world.y * 9.5 + n_strata * 2.6);
+                float hcoord = abs(v_wnorm.x) > abs(v_wnorm.z) ? v_world.z : v_world.x;
+                float cleft_noise = vnoise(vec2(hcoord * 2.8, v_world.y * 1.1));
+                float cleft = smoothstep(0.74, 0.88, cleft_noise) * -0.08 + smoothstep(0.18, 0.32, cleft_noise) * 0.05;
+                float cliff_mod = (strata * 0.045 + cleft) * steep + top_ledge * 0.04;
+                vec3 mod_tint = vec3(1.0 + cliff_mod, 1.0 + cliff_mod * 0.96, 1.0 + cliff_mod * 0.88);
+                ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * mod_tint, 0.0, 1.0);
+                ROUGHNESS = 0.44;
+                METALLIC = 0.0;
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.12, lit);
+                float s2 = smoothstep(0.46, 0.58, lit);
+                vec3 shade = mix(vec3(0.46, 0.52, 0.66), vec3(0.86, 0.84, 0.82), s1);
+                shade = mix(shade, vec3(1.00, 0.97, 0.92), s2);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.4) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * 0.08;
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+                SPECULAR_LIGHT += rim * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    private static Shader ToonCliffShader => _cliffToonShader ??= BuildCliffShader(doubleSided: false);
+    private static Shader ToonCliffDoubleSidedShader => _cliffToonDoubleShader ??= BuildCliffShader(doubleSided: true);
+
+    private static Shader ToonWaterShader => _waterToonShader ??= new Shader
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_back, depth_draw_opaque;
+            uniform vec4 u_albedo : source_color = vec4(0.125, 0.522, 0.780, 1.0);
+            varying vec3 v_world;
+
+            void vertex() {
+                v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+            }
+
+            void fragment() {
+                float t = TIME * 0.45;
+                float w1 = sin(v_world.x * 1.45 + v_world.z * 0.95 + t);
+                float w2 = cos(v_world.z * 1.85 - v_world.x * 1.15 - t * 0.8);
+                float wave = (w1 + w2) * 0.5;
+                vec3 turquoise = u_albedo.rgb + vec3(-0.03, 0.08, 0.06);
+                vec3 deep_cerulean = u_albedo.rgb * vec3(0.86, 0.92, 1.05);
+                ALBEDO = clamp(mix(deep_cerulean, turquoise, 0.5 + wave * 0.42), 0.0, 1.0);
+                ROUGHNESS = 0.24;
+                METALLIC = 0.0;
+            }
+
+            void light() {
+                float ndl = dot(NORMAL, LIGHT);
+                float lit = ndl * ATTENUATION;
+                float s1 = smoothstep(0.02, 0.12, lit);
+                float s2 = smoothstep(0.48, 0.62, lit);
+                vec3 shade = mix(vec3(0.46, 0.56, 0.72), vec3(0.86, 0.88, 0.90), s1);
+                shade = mix(shade, vec3(0.98, 0.98, 0.96), s2);
+                vec3 h = normalize(LIGHT + VIEW);
+                float spec = smoothstep(0.85, 0.91, max(dot(NORMAL, h), 0.0)) * ATTENUATION * 0.28;
+                DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
+                SPECULAR_LIGHT += spec * LIGHT_COLOR / PI;
+            }
+            """,
+    };
+
+    /// <summary>地面/地砖/台框专用手绘厚涂卡通着色器（零均值暖冷笔触 + 三阶暖阳天青暗部）。</summary>
+    public static ShaderMaterial ToonSurface(Color albedo, float brushStrength = 0.042f)
+    {
+        var material = new ShaderMaterial { Shader = ToonSurfaceShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_brush", brushStrength);
+        return material;
+    }
+
+    /// <summary>缓坡/崖壁/浮岛岩层专用层理卡通着色器（岩缝明暗层理 + 顶沿柔亮）。</summary>
+    public static ShaderMaterial ToonCliff(Color albedo, bool doubleSided = false)
+    {
+        var material = new ShaderMaterial { Shader = doubleSided ? ToonCliffDoubleSidedShader : ToonCliffShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        return material;
+    }
+
+    /// <summary>深水体卡通水色着色器（碧蓝-浅青波光渐变 + 卡通高光）。</summary>
+    public static ShaderMaterial ToonWater(Color albedo)
+    {
+        var material = new ShaderMaterial { Shader = ToonWaterShader };
+        material.SetShaderParameter("u_albedo", albedo);
+        return material;
+    }
 
     /// <summary>
     /// 卡通分阶材质（chibi-pieces 起的单位风格，chibi-world 段 ① 起地形装饰共用）：<c>DiffuseMode = Toon</c>、粗糙度 0.22、无金属；
@@ -265,56 +751,75 @@ public static class Visuals
     /// 水面流动（纯装饰）：一张贴在水面上的透明层，按<b>世界坐标</b>画两组漂移的浅色波纹与细碎闪光——相邻水格的纹路自然接上，
     /// 整条河读作一体在流。全图水格共用这一份材质；打开信息层时由 <c>dim</c> 压淡（与装饰对比同步）。不参与拾取、不投影。
     /// </summary>
-    public static ShaderMaterial WaterFlow => _waterFlow ??= new ShaderMaterial
-    {
-        Shader = new Shader
-        {
-            Code = """
-                shader_type spatial;
-                render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
-                uniform vec4 foam : source_color = vec4(0.84, 0.98, 0.96, 0.62);
-                uniform float speed = 0.55;
-                uniform float dim = 1.0;
-                varying vec3 world;
-                void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-                void fragment() {
-                    float t = TIME * speed;
-                    float a = sin(world.x * 3.1 + sin(world.z * 1.7 + t * 0.8) * 1.3 + t);
-                    float b = sin(world.z * 4.3 - t * 1.6 + sin(world.x * 2.3 + t * 0.5) * 1.1);
-                    float c = sin((world.x + world.z) * 7.0 + t * 2.4) * sin((world.x - world.z) * 5.0 - t * 1.3);
-                    float bands = smoothstep(0.90, 1.0, a * 0.5 + 0.5) + 0.7 * smoothstep(0.93, 1.0, b * 0.5 + 0.5);
-                    float glint = 0.35 * smoothstep(0.80, 1.0, c);
-                    float swell = 0.07 * (0.5 + 0.5 * sin(world.x * 0.9 + world.z * 1.1 + t * 0.7));
-                    ALBEDO = foam.rgb;
-                    ALPHA = clamp(bands + glint + swell, 0.0, 1.0) * foam.a * dim;
-                }
-                """,
-        },
-    };
+    public static ShaderMaterial WaterFlow => _waterFlow ??= CreateWaterFlow();
 
-    /// <summary>瀑布水帘（纯装饰）：沿世界 Y 向下滚动的亮暗条纹，全图共用一份材质。</summary>
-    public static ShaderMaterial Waterfall => _waterfall ??= new ShaderMaterial
+    private static ShaderMaterial CreateWaterFlow()
     {
-        Shader = new Shader
+        var material = new ShaderMaterial
         {
-            Code = """
-                shader_type spatial;
-                render_mode unshaded, blend_mix, cull_disabled, shadows_disabled;
-                uniform vec4 water : source_color = vec4(0.30, 0.74, 0.76, 0.90);
-                uniform float speed = 3.2;
-                varying vec3 world;
-                void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-                void fragment() {
-                    float across = world.x * 9.0 + world.z * 9.0;
-                    float fall = sin(world.y * 2.2 + TIME * speed + sin(across) * 2.0);
-                    float streak = smoothstep(0.55, 1.0, fall * 0.5 + 0.5);
-                    float fade = clamp((world.y + 9.5) / 3.0, 0.0, 1.0);
-                    ALBEDO = mix(water.rgb, vec3(1.0), streak * 0.75);
-                    ALPHA = water.a * fade;
-                }
-                """,
-        },
-    };
+            Shader = new Shader
+            {
+                Code = """
+                    shader_type spatial;
+                    render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+                    uniform vec4 foam : source_color = vec4(0.88, 0.99, 0.98, 0.72);
+                    uniform float speed = 0.55;
+                    uniform float dim = 1.0;
+                    varying vec3 world;
+                    void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+                    void fragment() {
+                        float t = TIME * speed;
+                        float a = sin(world.x * 2.9 + sin(world.z * 1.6 + t * 0.8) * 1.35 + t);
+                        float b = sin(world.z * 3.9 - t * 1.4 + sin(world.x * 2.1 + t * 0.5) * 1.15);
+                        float c = sin((world.x + world.z) * 6.4 + t * 2.1) * sin((world.x - world.z) * 4.6 - t * 1.2);
+                        float ribbonA = smoothstep(0.84, 0.90, a * 0.5 + 0.5);
+                        float ribbonB = 0.78 * smoothstep(0.86, 0.92, b * 0.5 + 0.5);
+                        float core = 0.45 * smoothstep(0.95, 0.98, max(a, b) * 0.5 + 0.5);
+                        float glint = 0.42 * smoothstep(0.76, 0.96, c);
+                        float shimmer = 0.10 * (0.5 + 0.5 * sin(world.x * 1.1 + world.z * 1.3 + t * 0.7));
+                        ALBEDO = mix(vec3(0.56, 0.92, 0.95), vec3(0.99, 1.00, 0.98), clamp(ribbonA + core + glint, 0.0, 1.0));
+                        ALPHA = clamp(ribbonA + ribbonB + glint + shimmer, 0.0, 1.0) * foam.a * dim;
+                    }
+                    """,
+            },
+        };
+        material.SetMeta(TransparentMeta, true);
+        return material;
+    }
+
+    /// <summary>瀑布水帘（纯装饰）：顶部白沫浪冠 + 沿世界 Y 向下滚动的手绘水花条纹，全图共用一份材质。</summary>
+    public static ShaderMaterial Waterfall => _waterfall ??= CreateWaterfall();
+
+    private static ShaderMaterial CreateWaterfall()
+    {
+        var material = new ShaderMaterial
+        {
+            Shader = new Shader
+            {
+                Code = """
+                    shader_type spatial;
+                    render_mode unshaded, blend_mix, cull_disabled, shadows_disabled;
+                    uniform vec4 water : source_color = vec4(0.25, 0.67, 0.93, 0.92);
+                    uniform float speed = 3.2;
+                    varying vec3 world;
+                    void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+                    void fragment() {
+                        float across = world.x * 8.5 + world.z * 8.5;
+                        float fall = sin(world.y * 2.4 + TIME * speed + sin(across) * 2.2);
+                        float sub = sin(world.y * 5.2 + TIME * speed * 1.3 + across * 0.6);
+                        float streak = smoothstep(0.48, 0.86, fall * 0.5 + 0.5) + 0.35 * smoothstep(0.68, 0.92, sub * 0.5 + 0.5);
+                        float crest_foam = smoothstep(-0.75, -0.05, world.y) * (0.55 + 0.45 * sin(across * 1.4 - TIME * 1.8));
+                        float fade = clamp((world.y + 9.4) / 2.8, 0.0, 1.0);
+                        vec3 top_col = mix(water.rgb, vec3(0.96, 0.99, 1.0), clamp(crest_foam * 0.85, 0.0, 1.0));
+                        ALBEDO = mix(top_col, vec3(0.98, 1.0, 0.99), clamp(streak * 0.72, 0.0, 1.0));
+                        ALPHA = water.a * fade;
+                    }
+                    """,
+            },
+        };
+        material.SetMeta(TransparentMeta, true);
+        return material;
+    }
 
     /// <summary>无光照的扁平材质：贴在地砖上的标记用，避免被光照吃掉判读性。</summary>
     public static StandardMaterial3D Flat(Color albedo)

@@ -109,27 +109,32 @@ public sealed partial class Hud
 
     private void BuildSettings()
     {
-        // 整屏一层：半透明压暗并接住鼠标（设置页开着时点不到下面的首页 / 对局面板），面板居中。
+        // 整屏一层：暖暗褐半透明压暗并接住鼠标（设置页开着时点不到下面的首页 / 对局面板），面板居中。
         _settingsRoot = new Control { Name = "Settings", MouseFilter = Control.MouseFilterEnum.Stop, Theme = Ui.BuildTheme(), Visible = false };
         _settingsRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_settingsRoot);
-        var dim = new ColorRect { Color = new Color(0f, 0f, 0f, 0.45f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        var dim = new ColorRect { Color = new Color(0.10f, 0.08f, 0.07f, 0.52f), MouseFilter = Control.MouseFilterEnum.Ignore };
         dim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _settingsRoot.AddChild(dim);
 
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(14, 6);
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space3);
         panel.AnchorLeft = 0.5f;
         panel.AnchorRight = 0.5f;
         panel.AnchorTop = 0f;
         panel.AnchorBottom = 1f;
-        panel.OffsetLeft = -300f;
-        panel.OffsetRight = 300f;
-        panel.OffsetTop = 40f;
-        panel.OffsetBottom = -40f;
+        panel.OffsetLeft = -310f;
+        panel.OffsetRight = 310f;
+        panel.OffsetTop = 36f;
+        panel.OffsetBottom = -36f;
         _settingsRoot.AddChild(panel);
         _settingsPanel = panel;
 
-        body.AddChild(Ui.Text("设置", Ui.PanelBorder, UiTheme.BodyFontPx + 4));
+        (PanelContainer titleBar, VBoxContainer titleBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
+        Label setTitle = Ui.Text("设置", Ui.PanelTop, UiTheme.Title);
+        setTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        setTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        titleBody.AddChild(setTitle);
+        body.AddChild(titleBar);
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
@@ -167,12 +172,12 @@ public sealed partial class Hud
         content.AddChild(volumeRow);
 
         // 画面：窗口 / 全屏（即时生效）。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("画面"));
         (_windowed, _fullscreen) = PairRow(content, "显示", "窗口", "全屏", windowed => SettingsFullscreenPicked?.Invoke(!windowed));
 
         // 档案：带入带出开关（下一次点「开始」起生效）+ 档案位置只读。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("档案"));
         (_carryOn, _carryOff) = PairRow(content, "带入带出", "开", "关", on => SettingsCarryPicked?.Invoke(on));
         _carryNote = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
@@ -181,7 +186,7 @@ public sealed partial class Hud
         content.AddChild(_profileLocation);
 
         // 关于：版本、按键一览、命令行用法（原首页两条命令行提示移到这里）。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("关于"));
         _versionText = Ui.Text(string.Empty, Ui.InfoText);
         content.AddChild(_versionText);
@@ -195,7 +200,7 @@ public sealed partial class Hud
         content.AddChild(_aboutCommands);
 
         // 底部固定：保存位置 + 关闭。
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         _storageNote = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 3, wrap: true);
         body.AddChild(_storageNote);
         Button close = Ui.Action("关闭");

@@ -46,7 +46,7 @@ public sealed partial class BoardView
                         Vector3 depth = toward * (bandWidth * 0.5f);
                         Quad(edge - along - depth, edge + along - depth,
                             edge + along + depth, edge - along + depth,
-                            new Color(0.26f, 0.20f, 0.32f, 0.34f));
+                            new Color(0.16f, 0.20f, 0.32f, 0.28f));
                     }
                 }
 
@@ -77,7 +77,7 @@ public sealed partial class BoardView
                     Vector3 inner = edge - (toward * (BoardGeometry.CellSize * 0.3f));
                     Vector3 along = across * (BoardGeometry.TileSize * 0.5f);
                     Quad(inner - along, inner + along, edge + along, edge - along,
-                        new Color(0.24f, 0.18f, 0.30f, 0f), new Color(0.24f, 0.18f, 0.30f, 0.62f));
+                        new Color(0.16f, 0.18f, 0.28f, 0f), new Color(0.16f, 0.18f, 0.28f, 0.42f));
                 }
             }
             else if (cell.Height == 1)
@@ -157,19 +157,18 @@ public sealed partial class BoardView
         {
             // 边角纹与贴地纹都合入此网格；它们低于棋子和玩法标记，且不参与拾取。
             Vector3 top = center + new Vector3(0f, 0.003f, 0f);
-            Color light = new(0.87f, 0.89f, 0.80f, 0.92f);
-            Color dark = new(0.28f, 0.31f, 0.29f, 0.84f);
-            const float edge = 0.405f, corner = 0.34f, width = 0.07f, length = 0.14f;
+            Color light = new(0.92f, 0.93f, 0.84f, 0.34f);
+            Color dark = new(0.24f, 0.22f, 0.20f, 0.32f);
+            const float edge = 0.405f, corner = 0.34f, width = 0.055f, length = 0.13f;
             switch (HintForSurface(surface))
             {
                 case SurfaceHint.Road:
-                    // 断续的双车辙。
+                    // 柔和的磨损车辙，避免生硬贴纸感。
                     foreach (float x in new[] { -edge, edge })
                         foreach (float z in new[] { -corner, corner })
                             Mark(top, x, z, width, length, dark);
-                    // 两条较宽的贴地车辙让土路在灰度全图中与石面区分。
-                    Mark(top, -0.22f, 0f, 0.08f, 0.52f, dark);
-                    Mark(top, 0.22f, 0f, 0.08f, 0.52f, dark);
+                    Mark(top, -0.22f, 0f, 0.06f, 0.50f, new Color(0.24f, 0.22f, 0.20f, 0.36f));
+                    Mark(top, 0.22f, 0f, 0.06f, 0.50f, new Color(0.24f, 0.22f, 0.20f, 0.36f));
                     break;
                 case SurfaceHint.Forest:
                     // 两组枝叶形：短竖纹与朝格角的横纹。
@@ -204,12 +203,11 @@ public sealed partial class BoardView
                             Mark(top, x, z, width, width, dark);
                     break;
                 case SurfaceHint.Shallows:
-                    // 错位的两段水纹，区别于荒漠的四段沙纹。
+                    // 错位的两段浅水纹与柔和浪光条纹，替代生硬黑条。
                     Mark(top, -corner, -edge, length, width, dark);
                     Mark(top, corner, edge, length, width, dark);
-                    // 两行错开的深色短波纹贴在浅水面，不遮挡棋子。
                     Vector3 wave = top + Vector3.Up * 0.001f;
-                    Color waveInk = new(0.12f, 0.30f, 0.32f, 0.84f);
+                    Color waveInk = new(0.90f, 0.98f, 0.98f, 0.55f);
                     Mark(wave, -0.17f, -0.20f, 0.20f, 0.012f, waveInk);
                     Mark(wave, 0.18f, -0.20f, 0.18f, 0.012f, waveInk);
                     Mark(wave, -0.18f, 0.20f, 0.18f, 0.012f, waveInk);
@@ -242,9 +240,9 @@ public sealed partial class BoardView
                 Vector3 inner = edge + (toward * (step * treadDepth));
                 Vector3 outer = edge + (toward * ((step + 1) * treadDepth));
                 Quad(new Vector3(inner.X - left.X, y, inner.Z - left.Z), new Vector3(inner.X + left.X, y, inner.Z + left.Z),
-                    new Vector3(outer.X + left.X, y, outer.Z + left.Z), new Vector3(outer.X - left.X, y, outer.Z - left.Z), new Color(0.82f, 0.76f, 0.70f, 0.96f));
+                    new Vector3(outer.X + left.X, y, outer.Z + left.Z), new Vector3(outer.X - left.X, y, outer.Z - left.Z), new Color(0.90f, 0.84f, 0.72f, 0.96f));
                 Quad(new Vector3(outer.X - left.X, y, outer.Z - left.Z), new Vector3(outer.X + left.X, y, outer.Z + left.Z),
-                    new Vector3(outer.X + left.X, nextY, outer.Z + left.Z), new Vector3(outer.X - left.X, nextY, outer.Z - left.Z), new Color(0.58f, 0.50f, 0.52f, 0.96f));
+                    new Vector3(outer.X + left.X, nextY, outer.Z + left.Z), new Vector3(outer.X - left.X, nextY, outer.Z - left.Z), new Color(0.58f, 0.48f, 0.44f, 0.96f));
 
             }
         }

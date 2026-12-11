@@ -268,8 +268,9 @@ public sealed partial class Hud
         _mapThumbnailFrame.AddChild(_mapThumbnailOverlay);
         _selectRoot.AddChild(_mapThumbnailFrame);
 
-        // 缩略下方一行：悬停格的坐标与合规 / 不合规原因（或"先在地图上点一格插旗"），文案全部来自视图模型（relic-sites 裁决 2）。
-        _mapHoverText = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx, wrap: true);
+        // 缩略下方一行：悬停格的坐标与合规 / 不合规原因（或"先在地图上点一格插旗"），深木缎带背景确保亮空或浅图之上高对比可读。
+        _mapHoverText = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.BodyFontPx, wrap: true);
+        _mapHoverText.ThemeTypeVariation = Ui.HintLabelVariation;
         _mapHoverText.HorizontalAlignment = HorizontalAlignment.Center;
         _mapHoverText.MouseFilter = Control.MouseFilterEnum.Ignore;
         _mapHoverText.AnchorLeft = 0f;
@@ -283,8 +284,8 @@ public sealed partial class Hud
         _mapHoverText.Visible = false;
         _selectRoot.AddChild(_mapHoverText);
 
-        // 面板靠左、上下锚定（home-settings R1：1600×900 下底边 = 886，「开始」不出视口）：背景是当前地图，地图主体在画面中央，不去挡它。
-        (PanelContainer panel, VBoxContainer body) = Ui.Panel(12, 6);
+        // 面板靠左、上下锚定（home-settings R1：1600×900 下底边 = 886，「开始」不出视口）：羊皮纸主面板配深板岩木顶栏。
+        (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space2);
         panel.AnchorLeft = 0f;
         panel.AnchorRight = 0f;
         panel.AnchorTop = 0f;
@@ -296,19 +297,21 @@ public sealed partial class Hud
         _selectRoot.AddChild(panel);
         _selectPanel = panel;
 
-        // 顶栏：标题 + 设置（裁决 2 / 7）。
+        // 顶栏（深板岩木头带）：标题 + 设置（裁决 2 / 7）。
+        (PanelContainer headerBox, VBoxContainer headerBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
         var top = new HBoxContainer();
-        Label title = Ui.Text(HomePanelText.Title, Ui.PanelBorder, UiTheme.BodyFontPx + 4);
+        Label title = Ui.Text(HomePanelText.Title, Ui.PanelTop, UiTheme.BodyFontPx + 4);
+        title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         title.VerticalAlignment = VerticalAlignment.Center;
         top.AddChild(title);
         Button settings = Ui.Action("设置", 72);
         settings.Pressed += () => SettingsPressed?.Invoke();
         top.AddChild(settings);
-        body.AddChild(top);
-        _mapIntroText = Ui.Text(string.Empty, Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true);
-        body.AddChild(_mapIntroText);
-        body.AddChild(Ui.Separator());
+        headerBody.AddChild(top);
+        _mapIntroText = Ui.Text(string.Empty, Ui.SecondaryMutedText, UiTheme.BodyFontPx - 2, wrap: true);
+        headerBody.AddChild(_mapIntroText);
+        body.AddChild(headerBox);
 
         // 中间滚动区：放不下时只有这里滚动（横向不滚，换行文字按面板宽度折行）。
         var scroll = new ScrollContainer
@@ -342,7 +345,7 @@ public sealed partial class Hud
         }
 
         // 对局：人数（map-expand-25 D1：2 / 3 / 4，缺省 4）与 AI 难度（expert-lookahead D10：四档，缺省标准）。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("对局 · 人数与 AI 难度"));
         var playersRow = new HBoxContainer();
         foreach (int players in MapSelectModel.PlayerOptions)
@@ -366,7 +369,7 @@ public sealed partial class Hud
         content.AddChild(difficultyRow);
 
         // 地图：尺寸（big-map 裁决 11 / large-default 裁决 1–2：缺省大，按钮顺序跟随 TierOptions）→ 种子 → 标识 → 一行摘要（悬停看全文，裁决 4）。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("地图"));
         var tierRow = new HBoxContainer();
         foreach (MapTier tier in MapSelectModel.TierOptions)
@@ -412,13 +415,13 @@ public sealed partial class Hud
         content.AddChild(_mapInfoText);
 
         // 档案条（裁决 5）：只读，文案由主场景经 HomePanelText 投影（只读预览，不新建、不迁移、不备份）。
-        content.AddChild(Ui.Separator());
+        content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("档案"));
         _homeProfileText = Ui.Text(string.Empty, Ui.InfoText, UiTheme.BodyFontPx - 1, wrap: true);
         content.AddChild(_homeProfileText);
 
         // 底部固定：提示 + 开始。
-        body.AddChild(Ui.Separator());
+        body.AddChild(Ui.OrnateDivider(8f));
         _mapStartHint = Ui.Text(string.Empty, Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true);
         _mapStartHint.Visible = false;
         body.AddChild(_mapStartHint);

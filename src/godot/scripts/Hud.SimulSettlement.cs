@@ -37,7 +37,7 @@ public sealed partial class Hud
         };
         layer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-        var phaseBanner = Ui.HintBanner(string.Empty, Ui.PanelBorder);
+        var phaseBanner = Ui.HintBanner(string.Empty, Ui.PanelTop);
         phaseBanner.HorizontalAlignment = HorizontalAlignment.Center;
         var phaseWrap = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         Ui.Anchor(phaseWrap, 0.5f, 0f, -240f, 94f, 240f, 128f);
@@ -53,23 +53,27 @@ public sealed partial class Hud
             Visible = false,
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        var summaryStyle = new StyleBoxFlat
+        StyleBox summaryStyle;
+        if (Ui.LoadUiTexture("panel_parchment.png") is { } paperTex)
         {
-            BgColor = new Color(0.08f, 0.10f, 0.17f, 0.94f),
-            BorderColor = Ui.PanelBorder,
-            BorderWidthTop = 2,
-            BorderWidthBottom = 2,
-            BorderWidthLeft = 2,
-            BorderWidthRight = 2,
-            CornerRadiusTopLeft = 10,
-            CornerRadiusTopRight = 10,
-            CornerRadiusBottomLeft = 10,
-            CornerRadiusBottomRight = 10,
-            ContentMarginLeft = 22,
-            ContentMarginRight = 22,
-            ContentMarginTop = 18,
-            ContentMarginBottom = 16,
-        };
+            summaryStyle = new StyleBoxTexture
+            {
+                Texture = paperTex,
+                TextureMarginLeft = 14,
+                TextureMarginTop = 14,
+                TextureMarginRight = 14,
+                TextureMarginBottom = 14,
+                ContentMarginLeft = 22,
+                ContentMarginRight = 22,
+                ContentMarginTop = 18,
+                ContentMarginBottom = 16,
+            };
+        }
+        else
+        {
+            StyleBoxFlat fb = Ui.PanelStyle(14);
+            summaryStyle = fb;
+        }
         summaryPanel.AddThemeStyleboxOverride("normal", summaryStyle);
         summaryPanel.AddThemeStyleboxOverride("hover", summaryStyle);
         summaryPanel.AddThemeStyleboxOverride("pressed", summaryStyle);
@@ -191,28 +195,25 @@ public sealed partial class Hud
                 var pill = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
                 var st = new StyleBoxFlat
                 {
-                    BgColor = new Color(0.08f, 0.10f, 0.16f, 0.90f),
+                    BgColor = Ui.SecondaryFill,
                     BorderColor = col,
                     BorderWidthBottom = 2,
                     BorderWidthTop = 1,
                     BorderWidthLeft = 1,
                     BorderWidthRight = 1,
-                    CornerRadiusTopLeft = 5,
-                    CornerRadiusTopRight = 5,
-                    CornerRadiusBottomLeft = 5,
-                    CornerRadiusBottomRight = 5,
                     ContentMarginLeft = 8,
                     ContentMarginRight = 8,
-                    ContentMarginTop = 3,
-                    ContentMarginBottom = 3,
+                    ContentMarginTop = 4,
+                    ContentMarginBottom = 4,
                 };
+                st.SetCornerRadiusAll(5);
                 pill.AddThemeStyleboxOverride("panel", st);
                 var pv = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
                 pv.AddThemeConstantOverride("separation", 1);
-                pv.AddChild(Ui.Text($"{Labels.Player(entrant.Player)} {entrant.DisplayedPower}", col, UiTheme.Small));
+                pv.AddChild(Ui.Text($"{Labels.Player(entrant.Player)} {entrant.DisplayedPower}", col.Lerp(Ui.SecondaryText, 0.35f), UiTheme.Small));
                 if (entrant.ActiveStepLabel is { } step)
                 {
-                    pv.AddChild(Ui.Text(step, new Color(1f, 0.90f, 0.56f, 1f), UiTheme.Caption));
+                    pv.AddChild(Ui.Text(step, Ui.PanelTop, UiTheme.Caption));
                 }
 
                 pill.AddChild(pv);
@@ -268,7 +269,7 @@ public sealed partial class Hud
         Label title = Ui.Heading(SimulTexts.RoundSummaryTitle(round));
         title.HorizontalAlignment = HorizontalAlignment.Center;
         _simulSummaryBody.AddChild(title);
-        _simulSummaryBody.AddChild(Ui.Separator());
+        _simulSummaryBody.AddChild(Ui.OrnateDivider(8f));
 
         var grid = new GridContainer { Columns = 4, MouseFilter = Control.MouseFilterEnum.Ignore };
         grid.AddThemeConstantOverride("h_separation", 24);
@@ -284,10 +285,12 @@ public sealed partial class Hud
             FactionStyle f = FactionTable.For(row.Player);
             var factionBox = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             factionBox.AddThemeConstantOverride("separation", 6);
-            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(16f, 16f), MouseFilter = Control.MouseFilterEnum.Ignore };
+            var icon = new EmblemIcon { CustomMinimumSize = new Vector2(18f, 18f), MouseFilter = Control.MouseFilterEnum.Ignore };
             icon.Set(f.Emblem, Visuals.ToColor(f.Primary));
             factionBox.AddChild(icon);
-            factionBox.AddChild(Ui.Text(Labels.Player(row.Player), Visuals.ToColor(f.Primary), UiTheme.Small));
+            Label pName = Ui.Text(Labels.Player(row.Player), Ui.FactionInk(row.Player), UiTheme.Small);
+            pName.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            factionBox.AddChild(pName);
             grid.AddChild(factionBox);
 
             string landText = sum.ShowDeltas && row.TerritoryDelta != 0

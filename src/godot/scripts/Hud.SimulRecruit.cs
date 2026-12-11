@@ -13,10 +13,10 @@ namespace Siege.Godot;
 
 public sealed partial class Hud
 {
-    private const float SimulBlindRecruitWidthPx = 740f;
-    private const float SimulCardWidthPx = 130f;
-    private const float SimulCardHeightPx = 198f;
-    private const float SimulRecruitFooterHeightPx = 40f;
+    private const float SimulBlindRecruitWidthPx = 780f;
+    private const float SimulCardWidthPx = 138f;
+    private const float SimulCardHeightPx = 216f;
+    private const float SimulRecruitFooterHeightPx = 42f;
 
     /// <summary>点击了一张盲盒征召卡（背面只翻开，正面可选时拾取）。</summary>
     public event Action<int>? SimulRecruitCardClicked;
@@ -38,7 +38,8 @@ public sealed partial class Hud
     {
         public required int Index;
         public required Button Button;
-        public required StyleBoxFlat BorderStyle;
+        public required StyleBox BackStyle;
+        public required StyleBoxFlat FrontStyle;
         public required Control BackFace;
         public required Control FrontFace;
         public required ColorRect FlashOverlay;
@@ -57,7 +58,7 @@ public sealed partial class Hud
 
         var backdrop = new ColorRect
         {
-            Color = new Color(0.086f, 0.110f, 0.180f, 0.78f),
+            Color = new Color(0.11f, 0.08f, 0.07f, 0.72f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
         backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -66,38 +67,17 @@ public sealed partial class Hud
         var center = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-        var ribbon = new PanelContainer
-        {
-            CustomMinimumSize = new Vector2(680f, 132f),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        var ribbonStyle = new StyleBoxFlat
-        {
-            BgColor = new Color(0.11f, 0.14f, 0.23f, 0.94f),
-            BorderColor = new Color(0.96f, 0.72f, 0.25f, 1f),
-            BorderWidthTop = 3,
-            BorderWidthBottom = 3,
-            BorderWidthLeft = 2,
-            BorderWidthRight = 2,
-            CornerRadiusTopLeft = 10,
-            CornerRadiusTopRight = 10,
-            CornerRadiusBottomLeft = 10,
-            CornerRadiusBottomRight = 10,
-            ContentMarginLeft = 28,
-            ContentMarginRight = 28,
-            ContentMarginTop = 18,
-            ContentMarginBottom = 18,
-        };
-        ribbon.AddThemeStyleboxOverride("panel", ribbonStyle);
+        (PanelContainer ribbon, VBoxContainer vbox) = Ui.Panel(PanelTier.Secondary, UiTheme.Space5, UiTheme.Space2);
+        ribbon.CustomMinimumSize = new Vector2(680f, 136f);
+        ribbon.MouseFilter = Control.MouseFilterEnum.Ignore;
+        vbox.Alignment = BoxContainer.AlignmentMode.Center;
 
-        var vbox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
-        vbox.AddThemeConstantOverride("separation", UiTheme.Space2);
-        Label title = Ui.Text(SimulTexts.RecruitBannerTitle(1), new Color(1f, 0.89f, 0.56f, 1f), UiTheme.Title + 8);
+        Label title = Ui.Text(SimulTexts.RecruitBannerTitle(1), Ui.PanelTop, UiTheme.Title + 8);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         vbox.AddChild(title);
 
-        Label subtitle = Ui.Text(SimulTexts.RecruitBannerSubtitle, new Color(0.84f, 0.89f, 0.98f, 0.92f), UiTheme.Body);
+        Label subtitle = Ui.Text(SimulTexts.RecruitBannerSubtitle, Ui.SecondaryText, UiTheme.Body);
         subtitle.HorizontalAlignment = HorizontalAlignment.Center;
         vbox.AddChild(subtitle);
 
@@ -109,7 +89,7 @@ public sealed partial class Hud
             var spark = new ColorRect
             {
                 CustomMinimumSize = new Vector2(6f, 6f),
-                Color = new Color(0.98f, 0.80f, 0.34f, 0.85f),
+                Color = Ui.PanelTop with { A = 0.88f },
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             _simulBannerSparks.Add(spark);
@@ -117,7 +97,6 @@ public sealed partial class Hud
         }
 
         vbox.AddChild(sparkRow);
-        ribbon.AddChild(vbox);
         center.AddChild(ribbon);
         overlay.AddChild(center);
 
@@ -133,7 +112,7 @@ public sealed partial class Hud
     {
         int cols = Math.Clamp(panel.Candidates.Length, 1, 5);
         int rows = Math.Max(1, (panel.Candidates.Length + cols - 1) / cols);
-        return 146f + (rows * (SimulCardHeightPx + UiTheme.Space3)) + SimulRecruitFooterHeightPx;
+        return 152f + (rows * (SimulCardHeightPx + UiTheme.Space3)) + SimulRecruitFooterHeightPx;
     }
 
     private void BuildSimulRecruitBlind(SimulSession session, RecruitPanelView panel, HandPrivateView ownHand)
@@ -151,7 +130,7 @@ public sealed partial class Hud
         head.AddChild(Ui.Text(header.MetaText, Ui.MutedText, UiTheme.Caption));
         _centerBody.AddChild(head);
         _centerBody.AddChild(Ui.Text(header.PicksText, header.PicksExhausted ? Ui.MutedText : Ui.Accent, UiTheme.Title));
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
 
         int cols = Math.Clamp(panel.Candidates.Length, 1, 5);
         var grid = new GridContainer { Columns = cols };
@@ -170,7 +149,7 @@ public sealed partial class Hud
         }
 
         _centerBody.AddChild(grid);
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
 
         var footer = new HBoxContainer();
         footer.AddThemeConstantOverride("separation", UiTheme.Space3);
@@ -200,44 +179,72 @@ public sealed partial class Hud
         button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         button.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
 
-        var borderStyle = new StyleBoxFlat
+        StyleBox backStyle;
+        if (Ui.LoadUiTexture("card_back_wood.png") is { } backTex)
         {
-            BgColor = new Color(0.11f, 0.14f, 0.22f, 0.96f),
-            BorderColor = new Color(0.32f, 0.38f, 0.52f, 0.9f),
-            BorderWidthTop = 2,
-            BorderWidthBottom = 2,
-            BorderWidthLeft = 2,
-            BorderWidthRight = 2,
-            CornerRadiusTopLeft = 8,
-            CornerRadiusTopRight = 8,
-            CornerRadiusBottomLeft = 8,
-            CornerRadiusBottomRight = 8,
-            ContentMarginLeft = 8,
-            ContentMarginRight = 8,
-            ContentMarginTop = 8,
-            ContentMarginBottom = 8,
+            backStyle = new StyleBoxTexture
+            {
+                Texture = backTex,
+                TextureMarginLeft = 18,
+                TextureMarginTop = 18,
+                TextureMarginRight = 18,
+                TextureMarginBottom = 18,
+                ContentMarginLeft = 10,
+                ContentMarginRight = 10,
+                ContentMarginTop = 10,
+                ContentMarginBottom = 10,
+            };
+        }
+        else
+        {
+            var fb = new StyleBoxFlat { BgColor = Ui.SecondaryFill, BorderColor = Ui.SecondaryBorder };
+            fb.SetBorderWidthAll(2);
+            fb.SetCornerRadiusAll(8);
+            backStyle = fb;
+        }
+
+        var frontStyle = new StyleBoxFlat
+        {
+            BgColor = Visuals.ToColor(UiTheme.CardPanelFill),
+            BorderColor = Color.FromHtml(q.BorderHex),
+            ContentMarginLeft = 10,
+            ContentMarginRight = 10,
+            ContentMarginTop = 10,
+            ContentMarginBottom = 10,
         };
-        button.AddThemeStyleboxOverride("normal", borderStyle);
-        button.AddThemeStyleboxOverride("hover", borderStyle);
-        button.AddThemeStyleboxOverride("pressed", borderStyle);
-        button.AddThemeStyleboxOverride("disabled", borderStyle);
+        frontStyle.SetBorderWidthAll(3);
+        frontStyle.SetCornerRadiusAll(8);
+
+        foreach (string sbName in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+        {
+            button.AddThemeStyleboxOverride(sbName, backStyle);
+        }
 
         var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-        // 盲盒卡背：统一中性深蓝样式，完全不剧透兵种或品质色。
+        // 盲盒卡背：深板岩木雕纹 + 火漆徽章，完全不剧透兵种或品质色。
         var backFace = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         backFace.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         backFace.AddThemeConstantOverride("separation", UiTheme.Space2);
-        Label backGlyph = Ui.Text("◈", new Color(0.75f, 0.80f, 0.92f, 0.85f), UiTheme.Title + 10);
-        backGlyph.HorizontalAlignment = HorizontalAlignment.Center;
-        backFace.AddChild(backGlyph);
-        Label backHint = Ui.Text(SimulTexts.RecruitCardBackHint, new Color(0.82f, 0.86f, 0.95f, 0.9f), UiTheme.Small);
+        if (Ui.LoadUiTexture("card_wax_seal.png") is { } sealTex)
+        {
+            backFace.AddChild(new TextureRect
+            {
+                Texture = sealTex,
+                CustomMinimumSize = new Vector2(44f, 44f),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            });
+        }
+        Label backHint = Ui.Text(SimulTexts.RecruitCardBackHint, Ui.SecondaryText, UiTheme.Small);
         backHint.HorizontalAlignment = HorizontalAlignment.Center;
         backFace.AddChild(backHint);
         root.AddChild(backFace);
 
-        // 卡牌正面：翻过半后才显示。
+        // 卡牌正面：翻过半后才显示（暖羊皮纸卡面 + 火漆品质徽章 + 3D 烘焙棋子立绘）。
         var frontFace = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         frontFace.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         frontFace.AddThemeConstantOverride("separation", UiTheme.Space1);
@@ -247,15 +254,12 @@ public sealed partial class Hud
         var badgeStyle = new StyleBoxFlat
         {
             BgColor = Color.FromHtml(q.BadgeBgHex),
-            CornerRadiusTopLeft = 4,
-            CornerRadiusTopRight = 4,
-            CornerRadiusBottomLeft = 4,
-            CornerRadiusBottomRight = 4,
             ContentMarginLeft = 6,
             ContentMarginRight = 6,
             ContentMarginTop = 1,
             ContentMarginBottom = 1,
         };
+        badgeStyle.SetCornerRadiusAll(4);
         badgePanel.AddThemeStyleboxOverride("panel", badgeStyle);
         badgePanel.AddChild(Ui.Text(q.Name, Color.FromHtml(q.BadgeFgHex), UiTheme.Caption));
         topRow.AddChild(badgePanel);
@@ -267,8 +271,8 @@ public sealed partial class Hud
         frontFace.AddChild(topRow);
 
         Color ink = blocked ? Ui.MutedText : picked ? Ui.Accent : Ui.InfoText;
-        var iconCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0f, 40f) };
-        iconCenter.AddChild(PieceIcon.Create(row.Type, ink, 34f));
+        var iconCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0f, 56f) };
+        iconCenter.AddChild(PieceIcon.Portrait(row.Type, 52f, framed: true, modulate: blocked ? new Color(1f, 1f, 1f, 0.55f) : null));
         frontFace.AddChild(iconCenter);
 
         Label nameLabel = Ui.Text(row.NameText, ink, UiTheme.Small);
@@ -304,7 +308,8 @@ public sealed partial class Hud
         {
             Index = cardIndex,
             Button = button,
-            BorderStyle = borderStyle,
+            BackStyle = backStyle,
+            FrontStyle = frontStyle,
             BackFace = backFace,
             FrontFace = frontFace,
             FlashOverlay = flashOverlay,
@@ -356,18 +361,26 @@ public sealed partial class Hud
 
             if (state.CanShowCardPreview)
             {
-                Color border = state.IsPicked ? Ui.PanelBorder
+                Color border = state.IsPicked ? Ui.PanelTop
                     : state.IsBlocked ? Ui.MutedText
                     : Color.FromHtml(q.BorderHex);
-                card.BorderStyle.BorderColor = border;
-                card.BorderStyle.BgColor = state.IsPicked
-                    ? new Color(0.18f, 0.16f, 0.11f, 0.96f)
-                    : new Color(0.11f, 0.14f, 0.22f, 0.96f);
+                card.FrontStyle.BorderColor = border;
+                card.FrontStyle.BgColor = state.IsPicked
+                    ? new Color(0.969f, 0.922f, 0.792f, 0.99f)
+                    : state.IsBlocked
+                        ? new Color(0.898f, 0.871f, 0.788f, 0.96f)
+                        : Visuals.ToColor(UiTheme.CardPanelFill);
+                foreach (string sbName in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+                {
+                    card.Button.AddThemeStyleboxOverride(sbName, card.FrontStyle);
+                }
             }
             else
             {
-                card.BorderStyle.BorderColor = new Color(0.32f, 0.38f, 0.52f, 0.9f);
-                card.BorderStyle.BgColor = new Color(0.11f, 0.14f, 0.22f, 0.96f);
+                foreach (string sbName in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+                {
+                    card.Button.AddThemeStyleboxOverride(sbName, card.BackStyle);
+                }
             }
 
             // 正面且已拾取不再重复点；背面即便是 Blocked 也允许点击翻开查看。
@@ -419,7 +432,7 @@ public sealed partial class Hud
 
         if (_simulBannerBackdrop is not null)
         {
-            _simulBannerBackdrop.Color = new Color(0.086f, 0.110f, 0.180f, 0.78f * alpha);
+            _simulBannerBackdrop.Color = new Color(0.11f, 0.08f, 0.07f, 0.72f * alpha);
         }
 
         if (_simulBannerRibbon is not null)
@@ -435,7 +448,7 @@ public sealed partial class Hud
         for (int i = 0; i < _simulBannerSparks.Count; i++)
         {
             float wave = Mathf.Sin((p * Mathf.Pi * 2f) + (i * 0.9f)) * 0.5f + 0.5f;
-            _simulBannerSparks[i].Color = new Color(0.98f, 0.80f, 0.34f, alpha * (0.35f + (0.65f * wave)));
+            _simulBannerSparks[i].Color = Ui.PanelTop with { A = alpha * (0.35f + (0.65f * wave)) };
         }
     }
 }

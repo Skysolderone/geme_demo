@@ -476,34 +476,44 @@ public static class LayerVisuals
 }
 
 /// <summary>
-/// 默认 UI 的风格基准（§20：深色半透明面板、克制金色边框、高对比信息色、PC 策略游戏信息密度）。
+/// 默认 UI 的风格基准（v2：暖色手绘羊皮纸主面板、深色板岩木次面板/顶条、胡桃木与黄铜边框、高对比深墨/暖白信息色、PC 策略游戏信息密度）。
 /// 尺寸以 1080p 参考分辨率计，Godot 层按实际分辨率缩放。
 /// </summary>
 public static partial class UiTheme
 {
-    public static readonly Rgba PanelFill = new(16, 25, 34, 222);
+    public static readonly Rgba PanelFill = new(242, 232, 208, 245);
 
-    public static readonly Rgba PanelBorder = new(198, 163, 98);
+    public static readonly Rgba PanelBorder = new(124, 92, 54);
 
-    public static readonly Rgba PanelTop = new(228, 195, 126);
+    public static readonly Rgba PanelTop = new(196, 152, 74);
 
-    public static readonly Rgba PanelInset = new(48, 67, 76);
+    public static readonly Rgba PanelInset = new(154, 126, 88);
 
-    public static readonly Rgba ButtonFill = new(32, 49, 60, 238);
+    public static readonly Rgba ButtonFill = new(226, 212, 182, 248);
 
-    public static readonly Rgba ButtonHover = new(44, 69, 77, 246);
+    public static readonly Rgba ButtonHover = new(238, 226, 198, 252);
 
-    public static readonly Rgba ButtonPressed = new(73, 61, 44, 250);
+    public static readonly Rgba ButtonPressed = new(198, 180, 146, 252);
 
-    public static readonly Rgba ButtonDisabled = new(28, 36, 43, 192);
+    public static readonly Rgba ButtonDisabled = new(196, 188, 172, 210);
 
-    public static readonly Rgba ActiveFill = new(60, 64, 55, 246);
+    public static readonly Rgba ActiveFill = new(244, 224, 162, 252);
 
-    public static readonly Rgba Accent = new(126, 216, 213);
+    public static readonly Rgba Accent = new(52, 114, 136);
 
-    public static readonly Rgba InfoText = new(239, 239, 226);
+    public static readonly Rgba InfoText = new(44, 32, 26);
 
-    public static readonly Rgba DangerText = new(236, 96, 80);
+    public static readonly Rgba DangerText = new(178, 48, 36);
+
+    /// <summary>浅羊皮纸底上的高对比阵营墨色（红/蓝/金/紫），纯整数映射。</summary>
+    public static Rgba FactionInkOnPaper(PlayerId player) => player.Value switch
+    {
+        0 => new Rgba(168, 46, 38),
+        1 => new Rgba(36, 84, 158),
+        2 => new Rgba(140, 96, 8),
+        3 => new Rgba(104, 52, 150),
+        _ => throw new ArgumentOutOfRangeException(nameof(player), player, "阵营墨色只定义 P0–P3。"),
+    };
 
     /// <summary>边框线宽（px）。</summary>
     public const int BorderWidthPx = 1;

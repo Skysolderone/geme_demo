@@ -226,6 +226,8 @@ public sealed partial class GameRoot : Node3D
             string? pieceGallery = args.Text("piece-gallery", "PNG 输出路径");
             // --piece-gallery-factions：与 --piece-gallery 同用，改拍四阵营并排的对照图（chibi-pieces）。
             bool pieceGalleryFactions = args.Flag("piece-gallery-factions");
+            // --piece-portraits=<目录>：不建局，烘焙十张 256×256 透明背景棋子立绘 PNG 供卡牌使用（visual-redesign-v2 C1）。
+            string? piecePortraits = args.Text("piece-portraits", "立绘输出目录");
             string? uiGallery = args.Text("ui-gallery", "PNG 输出路径");
             // --terrain-gallery=<PNG 路径>：不建局，拍一张 18 类地形装饰对照图后退出（chibi-world 段 ① 人工检查清单用，见 TerrainGallery）；
             // --terrain-gallery-variants：与之同用，改拍全部档。
@@ -339,6 +341,15 @@ public sealed partial class GameRoot : Node3D
                 SetProcessInput(false);
                 SetProcessUnhandledInput(false);
                 AddChild(new PieceGallery(pieceGallery, pieceGalleryFactions) { Name = "PieceGallery" });
+                return;
+            }
+
+            if (piecePortraits is not null)
+            {
+                SetProcess(false);
+                SetProcessInput(false);
+                SetProcessUnhandledInput(false);
+                AddChild(new PiecePortraits(piecePortraits) { Name = "PiecePortraits" });
                 return;
             }
 

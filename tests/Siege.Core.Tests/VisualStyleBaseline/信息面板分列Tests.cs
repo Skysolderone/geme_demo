@@ -451,10 +451,10 @@ public class 信息面板分列Tests
         Assert.Matches(@"view\.DetailStatusText", rank);
         Assert.Matches(@"view\.DetailRestText", rank);
         Assert.DoesNotMatch(@"\.DetailText(?!\w)", rank);
-        // 演出中领地段 / 军势段，明细其余部分（本段增量）与势力列同字号（主会话裁决：保留 tiered-number-show 的"段首数字与本段增量一起弹"）；状态部分恒为注释字号。
+        // 演出中领地段 / 军势段，明细其余部分（本段增量）与势力列同字号（主会话裁决：保留 tiered-number-show 的"段首数字与本段增量一起弹"）；状态部分恒为次要浅墨色。
         Assert.Matches(@"int restSize = display is \{ Stage: PowerStage\.Territory or PowerStage\.Group \} \? RankFontPx\(display\) : UiTheme\.Caption;", rank);
         Assert.Matches(@"Ui\.Text\(view\.DetailRestText, restColor, restSize\)", rank);
-        Assert.Matches(@"Ui\.Text\(status, Ui\.MutedText, UiTheme\.Caption\)", rank);
+        Assert.Matches(@"Ui\.Text\(status, Ui\.SecondaryMutedText, UiTheme\.Caption\)", rank);
         // 名次提示单独一个标签、恒为正文字号（不随段首放大），颜色与增量相同。
         Assert.Matches(@"view\.DetailRankHintText is \{ \} rankHint", rank);
         Assert.Matches(@"Ui\.Text\(rankHint, restColor, UiTheme\.Body\)", rank);
@@ -516,12 +516,12 @@ public class 信息面板分列Tests
             Assert.False(directText.IsMatch(body), $"{name} 直接写控件文字");
         }
 
-        // 取色：手牌子 Label 一律用按语义取的 color；当前行动者金字 + 金色底边；本机竖条用主题宽度。
+        // 取色：手牌子 Label 一律用按语义取的 color；当前行动者亮黄铜字 + 黄铜底边；本机竖条用主题宽度。
         Assert.Matches(@"Color color = Ui\.ButtonTextColor\(view\.Kind, selected\);", hand);
         Assert.Equal(2, Regex.Matches(hand, @"Ui\.Text\(view\.\w+, color, UiTheme\.Small\)").Count);
-        Assert.Matches(@"Ui\.Text\(entry\.NameText, entry\.IsCurrent \? Ui\.PanelBorder : Ui\.InfoText,", order);
-        Assert.Matches(@"entry\.IsCurrent \? Ui\.Bar\(Ui\.PanelBorder, 0f, UiTheme\.SelectedEdgeWidthPx\) : Ui\.Spacer\(0f, UiTheme\.SelectedEdgeWidthPx\)", order);
-        Assert.Matches(@"view\.IsViewer\s*\?\s*Ui\.Bar\(Ui\.PanelBorder, UiTheme\.ViewerMarkWidthPx,", rank);
+        Assert.Matches(@"Ui\.Text\(entry\.NameText, entry\.IsCurrent \? Ui\.PanelTop : Ui\.SecondaryText,", order);
+        Assert.Matches(@"entry\.IsCurrent \? Ui\.Bar\(Ui\.PanelTop, 0f, UiTheme\.SelectedEdgeWidthPx\) : Ui\.Spacer\(0f, UiTheme\.SelectedEdgeWidthPx\)", order);
+        Assert.Matches(@"view\.IsViewer\s*\?\s*Ui\.Bar\(Ui\.PanelTop, UiTheme\.ViewerMarkWidthPx,", rank);
 
         // 旧写法扫全部 Hud*.cs（含新起的 partial 文件）。
         Dictionary<string, string> scripts = HudScriptScan.Read(HudScriptScan.HudScripts, 50_000);

@@ -63,8 +63,10 @@ public sealed partial class Hud
     private void BuildSimulEndgameStep(SimulEndgameStepView step)
     {
         SimulEndgameStepShown = true;
-        _centerBody.AddChild(Ui.Separator());
-        _centerBody.AddChild(Ui.Text(step.TitleText, Ui.PanelBorder, UiTheme.BodyFontPx + 1, wrap: true));
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
+        Label stepTitle = Ui.Text(step.TitleText, Ui.PanelBorder, UiTheme.BodyFontPx + 1, wrap: true);
+        stepTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(stepTitle);
         _centerBody.AddChild(Ui.Text(step.HintText, Ui.MutedText, UiTheme.Small, wrap: true));
         if (step.PoolText is { } pool)
         {
@@ -127,8 +129,10 @@ public sealed partial class Hud
     private void BuildSimulEndgameSummary(SimulEndgameSummaryView summary, bool dismissible)
     {
         SimulEndgameSummaryShown = true;
-        _centerBody.AddChild(Ui.Separator());
-        _centerBody.AddChild(Ui.Text(summary.TitleText, Ui.PanelBorder, UiTheme.BodyFontPx + 1));
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
+        Label sumTitle = Ui.Text(summary.TitleText, Ui.PanelBorder, UiTheme.BodyFontPx + 1);
+        sumTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        _centerBody.AddChild(sumTitle);
         for (int i = 0; i < summary.Rows.Length; i++)
         {
             _centerBody.AddChild(Ui.Text(summary.Rows[i], i == 0 ? Ui.PanelBorder : Ui.InfoText, UiTheme.Small, wrap: true));

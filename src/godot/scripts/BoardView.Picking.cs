@@ -343,11 +343,14 @@ public sealed partial class BoardView
 
         static bool IsOpaque(MeshInstance3D instance, Mesh mesh)
         {
+            if (PieceModels.IsOutline(instance))
+            {
+                return false;
+            }
+
             for (int surface = 0; surface < mesh.GetSurfaceCount(); surface++)
             {
-                Material? material = instance.GetActiveMaterial(surface);
-                if (material is ShaderMaterial || material is BaseMaterial3D baseMaterial
-                    && (baseMaterial.Transparency != BaseMaterial3D.TransparencyEnum.Disabled || baseMaterial.AlbedoColor.A < 0.999f))
+                if (!Visuals.IsOpaqueMaterial(instance.GetActiveMaterial(surface)))
                 {
                     return false;
                 }
@@ -358,11 +361,15 @@ public sealed partial class BoardView
 
         static bool IsOpaqueMultiMesh(MultiMeshInstance3D instance, Mesh mesh)
         {
+            if (instance.Name == PieceModels.OutlineName)
+            {
+                return false;
+            }
+
             for (int surface = 0; surface < mesh.GetSurfaceCount(); surface++)
             {
                 Material? material = instance.MaterialOverride ?? mesh.SurfaceGetMaterial(surface);
-                if (material is ShaderMaterial || material is BaseMaterial3D baseMaterial
-                    && (baseMaterial.Transparency != BaseMaterial3D.TransparencyEnum.Disabled || baseMaterial.AlbedoColor.A < 0.999f))
+                if (!Visuals.IsOpaqueMaterial(material))
                 {
                     return false;
                 }

@@ -298,7 +298,7 @@ public partial class 盘面标注避让与对比Tests
     public void 次要文字透明度()
     {
         // 规格：次要文字的透明度定义在 UiTheme（千分比）；引擎层脚本里没有另写的透明度数值（源码扫描见 MutedText只由UiTheme的千分比换算，段 B）。
-        Assert.Equal(620, UiTheme.MutedTextAlphaPermille);
+        Assert.Equal(720, UiTheme.MutedTextAlphaPermille);
     }
 
     private static GroupScoreView View(PlayerId owner, params string[] cells)

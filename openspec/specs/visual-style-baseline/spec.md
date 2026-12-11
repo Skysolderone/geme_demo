@@ -77,7 +77,9 @@ TBD - created by archiving change add-tactical-ui. Update Purpose after archive.
 
 ### Requirement: UI 风格约束
 
-默认 UI SHALL 使用深色半透明面板、克制的金色边框与高对比信息色，保持 PC 策略游戏的信息密度。
+默认 UI SHALL 采用暖色手绘羊皮纸主面板、深色板岩木次面板/顶条、胡桃木与黄铜边框以及高对比深墨/暖白信息色，保持 PC 策略游戏的信息密度。
+
+浅色羊皮纸与深色板岩木界面均 MUST 保持清晰的明暗文字对比（包含四方阵营色在浅底上的可读性）。
 
 系统 MUST NOT 采用手游广告式的大按钮与夸张弹窗。
 

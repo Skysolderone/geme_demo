@@ -103,10 +103,61 @@ internal static class PieceModels
     /// <summary>Staged pieces: fade the outline with the ghosted body (semi-transparent, lighter ink).</summary>
     internal static void GhostOutline(MeshInstance3D outline)
     {
-        if (outline.MaterialOverride is StandardMaterial3D material)
+        if (outline.MaterialOverride is ShaderMaterial shader)
+        {
+            Color ink = shader.GetShaderParameter("u_ink").AsColor();
+            outline.MaterialOverride = Visuals.OutlinePiece(ink.Lerp(Color.Color8(243, 220, 191), 0.35f), 0.4f);
+        }
+        else if (outline.MaterialOverride is StandardMaterial3D material)
         {
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
             material.AlbedoColor = new Color(material.AlbedoColor.Lerp(Color.Color8(243, 220, 191), 0.35f), 0.4f);
+        }
+    }
+
+    /// <summary>Staged pieces: activate glowing warm ghost tint on body slots.</summary>
+    internal static void GhostBody(MeshInstance3D instance)
+    {
+        if (instance.MaterialOverride is ShaderMaterial shader)
+        {
+            shader.SetShaderParameter("u_ghost", 1f);
+            instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+        else if (instance.MaterialOverride is StandardMaterial3D material)
+        {
+            material.AlbedoColor = material.AlbedoColor.Lerp(Color.Color8(243, 220, 191), 0.12f);
+            material.EmissionEnabled = true;
+            material.Emission = material.AlbedoColor;
+            material.EmissionEnergyMultiplier = 0.12f;
+            instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+    }
+
+    /// <summary>Fade a piece or ring mesh cleanly whether backed by ShaderMaterial or StandardMaterial3D.</summary>
+    internal static void FadeBody(MeshInstance3D instance, float alpha)
+    {
+        if (IsOutline(instance))
+        {
+            Color ink = instance.MaterialOverride is ShaderMaterial os
+                ? os.GetShaderParameter("u_ink").AsColor()
+                : Visuals.OutlineInk;
+            instance.MaterialOverride = Visuals.OutlinePiece(ink, alpha);
+            return;
+        }
+
+        if (instance.MaterialOverride is ShaderMaterial shader)
+        {
+            Color albedo = shader.GetShaderParameter("u_albedo").AsColor();
+            bool specular = shader.GetShaderParameter("u_specular").AsSingle() > 0f;
+            instance.MaterialOverride = Visuals.ToonPieceTranslucent(albedo, alpha, specular);
+        }
+        else if (instance.MaterialOverride is StandardMaterial3D material)
+        {
+            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+            material.AlbedoColor = new Color(material.AlbedoColor, alpha);
+            material.EmissionEnabled = true;
+            material.Emission = material.AlbedoColor;
+            material.EmissionEnergyMultiplier = 0.45f;
         }
     }
 
@@ -202,7 +253,7 @@ internal static class PieceModels
                 Name = slot,
                 Mesh = mesh,
                 MaterialOverride = template.Cartoon
-                    ? ToonMaterialFor(slot, faction, body, ink, emphasisPercent)
+                    ? (Material)ToonMaterialFor(slot, faction, body, ink, emphasisPercent)
                     : MaterialFor(slot, faction, body, ink, emphasisPercent),
             });
         }
@@ -368,18 +419,22 @@ internal static class PieceModels
     }
 
     /// <summary>
-    /// One surface holding <paramref name="body"/> (vertex color white) followed by <paramref name="extra"/>
-    /// (vertex color <paramref name="tint"/>); the toon enamel material multiplies albedo by vertex color.
+    /// One surface holding <paramref name="body"/> (preserving any existing vertex AO color / UV) followed by <paramref name="extra"/>
+    /// (vertex color <paramref name="tint"/>); the toon material multiplies albedo by vertex color.
     /// </summary>
     private static ArrayMesh WithTintedPart(ArrayMesh? body, Mesh extra, Color tint)
     {
         var vertices = new List<Vector3>();
         var normals = new List<Vector3>();
         var colors = new List<Color>();
+        var uvs = new List<Vector2>();
         var indices = new List<int>();
+        bool hasUv = false;
         if (body is not null)
         {
-            Add(body.SurfaceGetArrays(0), Colors.White);
+            global::Godot.Collections.Array bodySurf = body.SurfaceGetArrays(0);
+            hasUv = bodySurf[(int)Mesh.ArrayType.TexUV].AsVector2Array().Length > 0;
+            Add(bodySurf, Colors.White);
         }
 
         Add(extra.SurfaceGetArrays(0), tint);
@@ -388,6 +443,11 @@ internal static class PieceModels
         arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
+        if (hasUv)
+        {
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+        }
+
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
@@ -398,10 +458,28 @@ internal static class PieceModels
             int start = vertices.Count;
             Vector3[] v = surface[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             Vector3[] n = surface[(int)Mesh.ArrayType.Normal].AsVector3Array();
+            Color[] c = surface[(int)Mesh.ArrayType.Color].AsColorArray();
+            Vector2[] uv = surface[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             int[] i = surface[(int)Mesh.ArrayType.Index].AsInt32Array();
             vertices.AddRange(v);
             normals.AddRange(n.Length == v.Length ? n : Enumerable.Repeat(Vector3.Up, v.Length));
-            colors.AddRange(Enumerable.Repeat(color, v.Length));
+            if (c.Length == v.Length)
+            {
+                for (int k = 0; k < c.Length; k++)
+                {
+                    colors.Add(c[k] * color);
+                }
+            }
+            else
+            {
+                colors.AddRange(Enumerable.Repeat(color, v.Length));
+            }
+
+            if (hasUv)
+            {
+                uvs.AddRange(uv.Length == v.Length ? uv : Enumerable.Repeat(Vector2.Zero, v.Length));
+            }
+
             indices.AddRange(i.Length > 0 ? i.Select(k => start + k) : Enumerable.Range(start, v.Length));
         }
     }
@@ -507,40 +585,26 @@ internal static class PieceModels
     }
 
     /// <summary>
-    /// Cartoon palette for glb pieces: two-step toon diffuse, saturated faction color, dark blue-grey steel
-    /// (one step darker than v2's first pass so it never washes out to white next to the gold faction's
-    /// crests in strong light), wood / leather for Cloth, faction-tinted crystal.
+    /// Stylized storybook cartoon palette for v2 glb pieces: 3-step warm/cool toon shader, saturated faction enamel,
+    /// brushed slate-steel Metal, warm saddle-leather/oak Cloth, carved limestone Stone, glowing Crystal.
     /// </summary>
-    private static StandardMaterial3D ToonMaterialFor(
+    private static ShaderMaterial ToonMaterialFor(
         string slot, Color faction, Color body, Color ink, int emphasisPercent)
     {
         Color color = slot switch
         {
-            "Stone" => Visuals.Damp(Color.Color8(204, 194, 180), emphasisPercent).Lerp(faction, 0.10f),
-            "Shade" => Visuals.Damp(Color.Color8(70, 62, 76), emphasisPercent),
-            "Metal" => Visuals.Damp(Color.Color8(128, 140, 160), emphasisPercent),
+            "Stone" => Visuals.Damp(Color.Color8(220, 210, 192), emphasisPercent).Lerp(faction, 0.08f),
+            "Shade" => Visuals.Damp(Color.Color8(62, 52, 60), emphasisPercent),
+            "Metal" => Visuals.Damp(Color.Color8(136, 150, 172), emphasisPercent),
             "Enamel" => Vivid(faction),
-            "Cloth" => Visuals.Damp(Color.Color8(160, 106, 64), emphasisPercent),
-            "Crystal" => Vivid(faction).Lerp(Colors.White, 0.42f),
+            "Cloth" => Visuals.Damp(Color.Color8(166, 108, 62), emphasisPercent),
+            "Crystal" => Vivid(faction).Lerp(Colors.White, 0.36f),
             "Ink" => ink,
             _ => throw new System.ArgumentOutOfRangeException(nameof(slot), slot, "Unknown piece material slot."),
         };
-        StandardMaterial3D material = Visuals.Toon(color, specular: slot is "Metal" or "Crystal");
-        if (slot == "Enamel")
-        {
-            // Foot ring darkening (see FootTint); every other enamel vertex is white.
-            material.VertexColorUseAsAlbedo = true;
-            material.VertexColorIsSrgb = true;
-        }
-
-        if (slot == "Crystal")
-        {
-            material.EmissionEnabled = true;
-            material.Emission = color;
-            material.EmissionEnergyMultiplier = 0.18f;
-        }
-
-        return material;
+        return slot == "Crystal"
+            ? Visuals.ToonPiece(color, specular: true, emission: color, emissionEnergy: 0.24f)
+            : Visuals.ToonPiece(color, specular: slot == "Metal");
     }
 
     private static Color Vivid(Color color)
@@ -549,6 +613,6 @@ internal static class PieceModels
         return Color.FromHsv(h, Mathf.Min(1f, s * 1.12f), Mathf.Min(1f, v * 1.06f), color.A);
     }
 
-    private static StandardMaterial3D OutlineMaterial(int emphasisPercent) =>
-        Visuals.Outline(Visuals.Damp(Visuals.OutlineInk, Mathf.Max(emphasisPercent, 60)));
+    private static ShaderMaterial OutlineMaterial(int emphasisPercent) =>
+        Visuals.OutlinePiece(Visuals.Damp(Visuals.OutlineInk, Mathf.Max(emphasisPercent, 60)));
 }

@@ -56,9 +56,9 @@ public sealed partial class BoardView : Node3D
 {
     // 地面材质的归并（board-render-perf 2.3）：同基色的面砖共用一份材质、同尺寸的盒子共用一份网格，节点照旧逐格各建——
     // 渲染器把"同网格 + 同材质"的节点合成一次绘制。全部随 Build 重建，不跨 Build 复用（材质的颜色会被压暗改写）。
-    private readonly List<(StandardMaterial3D Material, Color Base)> _tileMaterials = [];
-    private readonly Dictionary<Color, StandardMaterial3D> _surfaceMaterials = [];
-    private readonly Dictionary<Color, StandardMaterial3D> _linerMaterials = [];
+    private readonly List<(Material Material, Color Base)> _tileMaterials = [];
+    private readonly Dictionary<Color, Material> _surfaceMaterials = [];
+    private readonly Dictionary<Color, Material> _linerMaterials = [];
     private readonly Dictionary<Color, StandardMaterial3D> _flatMaterials = [];
     private readonly Dictionary<Color, StandardMaterial3D> _inlayMaterials = [];
     private readonly Dictionary<Vector3, BoxMesh> _boxMeshes = [];
@@ -67,7 +67,7 @@ public sealed partial class BoardView : Node3D
 
     // chibi-world 段 ②：岛面格（含障碍 / 深水）的层数——高差描边按邻格层数判外缘，虚空格不在表里（按 0 层算）；台面边框的卡通材质按色共用。
     private readonly Dictionary<Coord, int> _groundLevels = [];
-    private readonly Dictionary<Color, StandardMaterial3D> _frameMaterials = [];
+    private readonly Dictionary<Color, Material> _frameMaterials = [];
     private int _reliefEdges;
     private int _reliefCorners;
     private Node3D _decoration = null!;
@@ -129,8 +129,8 @@ public sealed partial class BoardView : Node3D
     private int _chunkUnbatched;
     private int _pickVersion;
     private PartBatchSet _parts = null!;
-    private StandardMaterial3D? _slabMaterial;
-    private StandardMaterial3D? _waterMaterial;
+    private Material? _slabMaterial;
+    private Material? _waterMaterial;
 
     /// <summary>视图模型里的全部格；<see cref="_visible"/> 是其中已加载区块里的格（常驻模式二者相同）。</summary>
     private HashSet<Coord> _viewCells = [];
@@ -577,7 +577,7 @@ public sealed partial class BoardView : Node3D
             // 场景格只作装饰：铺满整格、不留缝也不垫衬底，相邻场景格连成一片——不出现会被读成"可落子"的格线。
             // 场景格同色（障碍格不参与明暗交替），合成一个 MultiMesh（board-render-perf D2）。
             // 面砖材质按基色共用（2.3）：同基色的格拿到同一份，压暗时每份改一次。
-            StandardMaterial3D material = SurfaceOf(color);
+            Material material = SurfaceOf(color);
             if (plated && !playable)
             {
                 _slabMaterial = material;
@@ -716,22 +716,21 @@ public sealed partial class BoardView : Node3D
 
         AddChild(new DirectionalLight3D
         {
-            // 暖色主光 + 柔和阴影：高台、树、棋子落下影子，层次才读得出来（基准图的"温暖自然光"）。
-            // map-surface 裁决 5：主光再暖一档、阴影不透明度 0.48→0.65，断崖与装饰的影子压得住；能量不动，岛面不再过曝。
+            // 暖晴绘本主光 + 柔和阴影：提高暖白主光并配合清透冷青天空补光，彻底告别偏紫阴影压灰。
             RotationDegrees = new Vector3(-52f, -38f, 0f),
-            LightColor = Color.Color8(255, 238, 200),
-            LightEnergy = 1.0f,
+            LightColor = Color.Color8(255, 242, 212),
+            LightEnergy = 1.08f,
             ShadowEnabled = true,
-            ShadowBlur = 2.2f,
-            ShadowOpacity = 0.65f,
+            ShadowBlur = 2.0f,
+            ShadowOpacity = 0.56f,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
             DirectionalShadowMaxDistance = 70f,
         });
         AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-20f, 140f, 0f),
-            LightColor = Color.Color8(190, 196, 240),
-            LightEnergy = 0.36f,
+            LightColor = Color.Color8(152, 194, 236),
+            LightEnergy = 0.34f,
         });
 
         // 背景天空（chibi-world 段 ③）：画布背景，--sky=image（原画调色，保持原始透视、不拉成天空球）/ toon（代码绘制）。
@@ -763,18 +762,21 @@ public sealed partial class BoardView : Node3D
                     }
                     : null,
                 AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-                // map-restyle 段A：偏紫的柔和天光更亮一档，阴影面也保持粉彩，不发黑。
-                AmbientLightColor = Color.Color8(214, 206, 234),
-                AmbientLightEnergy = 0.50f,
+                // v2 暖晴校准：用晴空淡天青环境光替代遗留暮紫光，阴影清透自然。
+                AmbientLightColor = Color.Color8(182, 214, 236),
+                AmbientLightEnergy = 0.52f,
                 TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
                 TonemapWhite = 1.4f,
+                GlowEnabled = true,
+                GlowIntensity = 0.22f,
+                GlowBloom = 0.15f,
+                GlowHdrThreshold = 1.05f,
+                GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Screen,
                 AdjustmentEnabled = true,
                 AdjustmentSaturation = 1f,
-                // map-surface 裁决 5：开 SSAO，格间与装饰根部带一点暗角，岛面读作连续的石面而不是平贴的色块。
-                // 半径收到半格（默认 1.0 会把整格压灰）、强度取默认 2.0；只给暗角，不发黑——格缝本身的深浅由衬底色定（裁决 1），不靠这里。
                 SsaoEnabled = true,
-                SsaoRadius = 0.5f,
-                SsaoIntensity = 2.0f,
+                SsaoRadius = 0.45f,
+                SsaoIntensity = 1.35f,
             },
         };
         AddChild(_environment);
@@ -1390,9 +1392,9 @@ public sealed partial class BoardView : Node3D
             }
         }
 
-        // chibi-world 段 ②：岛面、断崖、根须改卡通分阶，颜色取色板（裁决 5，放弃淡紫石）。
+        // v2 世界着彩：岛面走手绘地面着色器，断崖走双面岩层理卡通着色器。
         TerrainPalette palette = TerrainPalette.Current;
-        var ground = Visuals.Toon(Visuals.IslandRim);
+        Material ground = Visuals.ToonSurface(Visuals.IslandRim);
         island.AddChild(new MeshInstance3D { Name = "IslandSurface", Mesh = surface.Commit(), MaterialOverride = ground });
 
         // map-restyle 段B：岛缘从均匀收窄的锥体改成四层带外凸岩沿的阶梯状断崖（参考图的层叠平台式断崖）。
@@ -1487,8 +1489,7 @@ public sealed partial class BoardView : Node3D
                 hullSegments++;
             }
         }
-        var cliff = Visuals.ToonVertex(palette.IslandCliff);
-        cliff.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        Material cliff = Visuals.ToonCliff(palette.IslandCliff, doubleSided: true);
         island.AddChild(new MeshInstance3D { Name = "IslandCliffs", Mesh = walls.Commit(), MaterialOverride = cliff });
         if (hullSegments > 0)
         {
@@ -1505,7 +1506,7 @@ public sealed partial class BoardView : Node3D
             roots.Add((LowPolyMesh.Beam(rootTop, rootEnd, 0.075f, 0.085f, 0.92f), Transform3D.Identity));
         }
         if (roots.Count > 0)
-            island.AddChild(new MeshInstance3D { Name = "IslandRoots", Mesh = LowPolyMesh.Merge(roots), MaterialOverride = Visuals.ToonVertex(palette.IslandRoot) });
+            island.AddChild(new MeshInstance3D { Name = "IslandRoots", Mesh = LowPolyMesh.Merge(roots), MaterialOverride = Visuals.ToonCliff(palette.IslandRoot) });
 
         // Group repeated spikes by scene variant to bound draw calls.
         // 石笋改挂在岛底收口面之下（顶没进收口面，缩放 0.72 落在 0.82 → 0.62 两圈之间）：断崖的岩沿外凸之后，原先挂在上层侧壁的石笋会被整个遮住。
@@ -1646,15 +1647,15 @@ public sealed partial class BoardView : Node3D
     /// 侧面铺满整格（CellSize）、高一层，顶板 TileSize 见方、TileHeight 厚，衬底铺满整格、厚 <see cref="TerrainParts.LinerThickness"/>、位置不变。
     /// 顶板 / 衬底的材质仍是按底色共用的那一份（顶点色只当亮度系数），侧面用部件自带的土色 / 岩灰。
     /// </remarks>
-    private static StandardMaterial3D? _slopeMaterial;
-    private static StandardMaterial3D? _cliffMaterial;
+    private static Material? _slopeMaterial;
+    private static Material? _cliffMaterial;
 
     // 色板（chibi-world 段 ②）在建局前才按 --palette= 定下，侧面退路材质随之延迟到第一次用时再建。
-    private static StandardMaterial3D SlopeMaterial => _slopeMaterial ??= SideFallback(Visuals.SlopeSide);
+    private static Material SlopeMaterial => _slopeMaterial ??= SideFallback(Visuals.SlopeSide);
 
-    private static StandardMaterial3D CliffMaterial => _cliffMaterial ??= SideFallback(Visuals.CliffSide);
+    private static Material CliffMaterial => _cliffMaterial ??= SideFallback(Visuals.CliffSide);
 
-    private void AddTileStack(CellSink sink, Coord coord, Vector3 top, int level, StandardMaterial3D surface, Color color)
+    private void AddTileStack(CellSink sink, Coord coord, Vector3 top, int level, Material surface, Color color)
     {
         if (level > 0)
         {
@@ -1806,12 +1807,12 @@ public sealed partial class BoardView : Node3D
         return material;
     }
 
-    /// <summary>台面边框（单块的边框条、连体的边框件 / 转角件）的卡通材质（chibi-world 段 ②）：同色共用一份，打开顶点色（倒角与阴刻线靠顶点色读出）。</summary>
-    private StandardMaterial3D FrameOf(Color color)
+    /// <summary>台面边框（单块的边框条、连体的边框件 / 转角件）的卡通材质：同色共用一份，打开手绘厚涂与斜角质感。</summary>
+    private Material FrameOf(Color color)
     {
-        if (!_frameMaterials.TryGetValue(color, out StandardMaterial3D? material))
+        if (!_frameMaterials.TryGetValue(color, out Material? material))
         {
-            material = Visuals.ToonVertex(color);
+            material = Visuals.ToonSurface(color, brushStrength: 0.025f);
             _frameMaterials[color] = material;
         }
 
@@ -1868,16 +1869,16 @@ public sealed partial class BoardView : Node3D
         float Lattice(int x, int y) => LowPolyMesh.Unit(unchecked((x * 73856093) ^ (y * 19349663)), salt);
     }
 
-    /// <summary>侧面部件资源不带材质时的退路：色板的侧面色、卡通分阶、打开顶点色（chibi-world 段 ②）。</summary>
-    private static StandardMaterial3D SideFallback(Color color) => Visuals.ToonVertex(color);
+    /// <summary>侧面部件资源不带材质时的退路：色板的侧面色、层理岩面卡通着色器。</summary>
+    private static Material SideFallback(Color color) => Visuals.ToonCliff(color);
 
     /// <summary>某基色的面砖材质：同基色共用一份，并登记进压暗表（<see cref="Refresh"/> 按基色整批改色）。</summary>
-    private StandardMaterial3D SurfaceOf(Color color)
+    private Material SurfaceOf(Color color)
     {
-        if (!_surfaceMaterials.TryGetValue(color, out StandardMaterial3D? material))
+        if (!_surfaceMaterials.TryGetValue(color, out Material? material))
         {
-            // 顶板网格的顶点色只当亮度系数（map-elements-v2 D1）：最终色 = 底色 × 顶点色，压暗表照常整批改底色。chibi-world 段 ②：卡通分阶。
-            material = Visuals.ToonVertex(color);
+            // 世界坐标手绘笔触卡通着色器 + 保留顶板顶点亮度系数；信息层降饱和由 Visuals.SetAlbedo 改写 u_albedo。
+            material = Visuals.ToonSurface(color);
             _surfaceMaterials[color] = material;
             _tileMaterials.Add((material, color));
         }
@@ -1886,11 +1887,11 @@ public sealed partial class BoardView : Node3D
     }
 
     /// <summary>某基色面砖的衬底材质：同基色共用一份。默认（信息层关）压暗 8%，信息层打开时由 Refresh 整批切到 30%（见 <see cref="LinerShade"/>）。</summary>
-    private StandardMaterial3D LinerOf(Color color)
+    private Material LinerOf(Color color)
     {
-        if (!_linerMaterials.TryGetValue(color, out StandardMaterial3D? material))
+        if (!_linerMaterials.TryGetValue(color, out Material? material))
         {
-            material = Visuals.ToonVertex(LinerShade(color, layerOpen: false));
+            material = Visuals.ToonSurface(LinerShade(color, layerOpen: false), brushStrength: 0.020f);
             _linerMaterials[color] = material;
         }
 
@@ -1928,7 +1929,7 @@ public sealed partial class BoardView : Node3D
     /// 场景格（棋盘档的障碍格）的地面：每格一整块铺满格距的面砖，与相邻场景格无缝相接。
     /// 全图同一个网格、同一份材质，合成一个 <see cref="MultiMesh"/>（board-render-perf D2）：每格一个实例，位置与逐格各建一块时相同。
     /// </summary>
-    private static void AddSceneSlabs(Node3D parent, List<Vector3> tops, StandardMaterial3D surface)
+    private static void AddSceneSlabs(Node3D parent, List<Vector3> tops, Material surface)
     {
         var slabs = new MultiMesh
         {
@@ -2201,7 +2202,7 @@ public sealed partial class BoardView : Node3D
         const float half = BoardGeometry.CellSize * 0.5f;
         const float lineWidth = 0.035f;
         const float lineHeight = 0.006f;
-        const float frameHeight = 0.07f;
+        const float frameHeight = 0.042f;
         StandardMaterial3D ink = Visuals.Flat(Visuals.BoardGridLine);
 
         // 出生棋盘 → 出生区编号：取棋盘内任一属于出生区的格，不取左下角格——链接档的出生区是棋盘的核心区，不含左下角（link-map-terrain D1）。
@@ -2268,11 +2269,11 @@ public sealed partial class BoardView : Node3D
             int? birthZone = ZoneOfPlate(plate);
             bool isBirth = plate.Kind == BoardPlateKind.Birth;
             Color color = birthZone is int zone
-                ? zoneColorOf(zone).Darkened(0.55f)
+                ? zoneColorOf(zone).Darkened(0.32f)
                 : isBirth ? Visuals.PlaceholderFrame : Visuals.PublicBoardFrame;
-            float plateFrameWidth = isBirth ? 0.24f : 0.08f;
-            // chibi-world 段 ②：台面外框改卡通分阶 + 反向外壳描边（每条边框一件外推的盒子，按块不按格，不增加逐格绘制）。
-            StandardMaterial3D frame = FrameOf(color);
+            float plateFrameWidth = isBirth ? 0.13f : 0.08f;
+            // v2 精修框线：降低高度与宽度以减轻压迫感，维持出生/公共一眼可分与 0.02 精致墨线描边。
+            Material frame = FrameOf(color);
             float y = top + (frameHeight * 0.5f);
             float spanX = maxX - minX + plateFrameWidth;
             float spanZ = maxZ - minZ + plateFrameWidth;
@@ -2288,7 +2289,7 @@ public sealed partial class BoardView : Node3D
                 plateNode.AddChild(new MeshInstance3D
                 {
                     Name = PieceModels.OutlineName,
-                    Mesh = BoxOf(size + (Vector3.One * (2f * TerrainParts.ReliefOutlineWidth))),
+                    Mesh = BoxOf(size + (Vector3.One * 0.040f)),
                     MaterialOverride = TerrainParts.ReliefOutline,
                     Position = at,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -2322,7 +2323,7 @@ public sealed partial class BoardView : Node3D
             }
 
             float top = BoardGeometry.TopYOf(0);
-            StandardMaterial3D frame = FrameOf(Visuals.PublicBoardFrame);
+            Material frame = FrameOf(Visuals.PublicBoardFrame);
             var frameHulls = new Dictionary<Mesh, List<Transform3D>>();   // chibi-world 段 ②：边框件 / 转角件的反向外壳，按网格归并成 MultiMesh
             int outline = 0, seams = 0;
             float lineY = top + (lineHeight * 0.5f);
@@ -2494,7 +2495,7 @@ public sealed partial class BoardView : Node3D
             }
         }
 
-        MeshInstance3D Strip(Vector3 size, Vector3 position, StandardMaterial3D material) => new()
+        MeshInstance3D Strip(Vector3 size, Vector3 position, Material material) => new()
         {
             Mesh = BoxOf(size),
             MaterialOverride = material,
@@ -2727,28 +2728,26 @@ public sealed partial class BoardView : Node3D
     private void AddWater(CellSink sink, Vector3 top, Color color)
     {
         const float drop = WaterDrop;
+        if (_waterMaterial is null)
+        {
+            _waterMaterial = Visuals.ToonWater(color);
+            _tileMaterials.Add((_waterMaterial, color));
+        }
+
         if (sink.Batched)
         {
-            // 流式：全图一份水体材质（常驻路径逐格各建一份，这里不必）、两件实例进区块 MultiMesh。
-            if (_waterMaterial is null)
-            {
-                _waterMaterial = Visuals.Toon(color, specular: true);
-                _tileMaterials.Add((_waterMaterial, color));
-            }
-
             sink.Instance(BoxOf(new Vector3(BoardGeometry.CellSize, BoardGeometry.TileHeight, BoardGeometry.CellSize)), _waterMaterial,
                 new Transform3D(Basis.Identity, top - new Vector3(0f, drop - WaterSurfaceLift + (BoardGeometry.TileHeight * 0.5f), 0f)), shadow: true);
             sink.Instance(FlowPlane, Visuals.WaterFlow, new Transform3D(Basis.Identity, top + new Vector3(0f, -drop + 0.012f, 0f)), shadow: false);
             return;
         }
 
-        StandardMaterial3D material = Visuals.Toon(color, specular: true);   // chibi-world 段 ②：卡通分阶 + 卡通高光（同装饰的水洼）
         Node3D parent = sink.Tiles;
         parent.AddChild(new MeshInstance3D
         {
             // 水体铺满整格：相邻水格连成一片，河才读作"一条在流的河"而不是一格格水池。
             Mesh = new BoxMesh { Size = new Vector3(BoardGeometry.CellSize, BoardGeometry.TileHeight, BoardGeometry.CellSize) },
-            MaterialOverride = material,
+            MaterialOverride = _waterMaterial,
             // 水面比底座顶面高出一丝：两者原本同高，会 z-fight，大片水格闪成底座的颜色。
             Position = top - new Vector3(0f, drop - WaterSurfaceLift + (BoardGeometry.TileHeight * 0.5f), 0f),
         });
@@ -2761,8 +2760,6 @@ public sealed partial class BoardView : Node3D
             Position = top + new Vector3(0f, -drop + 0.012f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
-
-        _tileMaterials.Add((material, color));
     }
 
     /// <summary>栅栏沿两格的公共边立起：放在两格格心的中点（即缝上）、取两格中较高一层的地砖面。</summary>
@@ -2844,17 +2841,17 @@ public sealed partial class BoardView : Node3D
         // 水面流动层与装饰对比同步压淡：信息层打开时它不该比判读信息更抢眼。
         Visuals.WaterFlow.SetShaderParameter("dim", 0.35f + (0.65f * treatment.DecorationContrastPercent / 100f));
 
-        foreach ((StandardMaterial3D material, Color baseColor) in _tileMaterials)
+        foreach ((Material material, Color baseColor) in _tileMaterials)
         {
-            material.AlbedoColor = Visuals.Damp(baseColor, Math.Max(treatment.DecorationContrastPercent, 55));
+            Visuals.SetAlbedo(material, Visuals.Damp(baseColor, Math.Max(treatment.DecorationContrastPercent, 55)));
         }
 
         // map-surface 裁决 1 / 2：信息层打开（treatment 不是默认）时衬底切到压暗 30%、坐标标注显示；关闭即回到淡刻痕、标注隐藏。
         // 只改材质颜色与节点可见性，不重建网格；开关状态只从 treatment 读，不另加键位。
         bool layerOpen = treatment != SceneTreatment.Default;
-        foreach ((Color baseColor, StandardMaterial3D liner) in _linerMaterials)
+        foreach ((Color baseColor, Material liner) in _linerMaterials)
         {
-            liner.AlbedoColor = LinerShade(baseColor, layerOpen);
+            Visuals.SetAlbedo(liner, LinerShade(baseColor, layerOpen));
         }
 
         _coordinateLabels.Visible = layerOpen;
@@ -3767,13 +3764,9 @@ public sealed partial class BoardView : Node3D
 
     private static void Translucent(Node node, float alpha)
     {
-        if (node is MeshInstance3D instance && instance.MaterialOverride is StandardMaterial3D material)
+        if (node is MeshInstance3D instance)
         {
-            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-            material.AlbedoColor = new Color(material.AlbedoColor, alpha);
-            material.EmissionEnabled = true;
-            material.Emission = material.AlbedoColor;
-            material.EmissionEnergyMultiplier = 0.45f;
+            PieceModels.FadeBody(instance, alpha);
         }
 
         foreach (Node child in node.GetChildren())
@@ -3789,16 +3782,9 @@ public sealed partial class BoardView : Node3D
             // 卡通棋子的描边外壳：随暂放棋形一起变淡（半透明、浅墨色）。外壳只画背面，透明通道里被本体挡住的部分不会透出来。
             PieceModels.GhostOutline((MeshInstance3D)node);
         }
-        else if (node is MeshInstance3D instance && instance.MaterialOverride is StandardMaterial3D material)
+        else if (node is MeshInstance3D instance)
         {
-            // The merged silhouette has several overlapping material slots. Alpha blending
-            // hides its upper body behind the plinth in Godot's transparent pass, so give
-            // staged pieces a pale, emissive solid silhouette and a separate floor tint.
-            material.AlbedoColor = material.AlbedoColor.Lerp(Color.Color8(243, 220, 191), 0.12f);
-            material.EmissionEnabled = true;
-            material.Emission = material.AlbedoColor;
-            material.EmissionEnergyMultiplier = 0.12f;
-            instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            PieceModels.GhostBody(instance);
         }
 
         foreach (Node child in node.GetChildren())

@@ -1,0 +1,32 @@
+{
+  "id": "visual-redesign-v2",
+  "name": "visual-redesign-v2",
+  "title": "全量模型与界面重设计（精致手绘卡通战棋风 v2）",
+  "description": "对标 reference.png，全面重做 10 种棋子、20 类 71 档地形装饰、地块崖壁水体浮岛光照天空，以及全套手绘羊皮纸/木框/徽章 UI 与规格测试。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "rubioc",
+  "assignee": "rubioc",
+  "createdAt": "2026-12-10",
+  "completedAt": "2026-12-11",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-10-v2-pieces-models",
+    "12-10-v2-terrain-props-models",
+    "12-10-v2-world-terrain-lighting",
+    "12-10-v2-ui-design-system",
+    "12-10-v2-ui-screens-overhaul"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

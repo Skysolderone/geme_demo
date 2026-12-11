@@ -106,8 +106,8 @@ public sealed partial class Minimap : Control
 
     private Coord? CellAt(Vector2 pixel) => _board is null ? null : BoardGeometry.MinimapCellAt(pixel, _board.Width, _board.Height, Size);
 
-    /// <summary>小地图与新局面板大图缩略共用的底色（large-default 裁决 4：缩略复用本类的像素图与底色）。</summary>
-    public static readonly Color Backdrop = new(0.08f, 0.07f, 0.11f, 0.72f);
+    /// <summary>小地图与新局面板大图缩略共用的暖海图卷羊皮纸底色（large-default 裁决 4：缩略复用本类的像素图与底色）。</summary>
+    public static readonly Color Backdrop = new(0.75f, 0.81f, 0.78f, 0.92f);
 
     /// <summary>
     /// 地形色底图：每格一个像素，岛面按地表取地砖色（与 3D 地砖同一份 <see cref="BoardView.SurfaceTileColorOf"/>）、深水取水色、岛内障碍取障碍色、虚空透明（岛面判定与 3D 场景同一份 <see cref="BoardView.IslandCells"/>）。
@@ -170,8 +170,14 @@ public sealed partial class Minimap : Control
             DrawRect(_view.Intersection(full), Colors.White, false, 1.5f);
         }
 
-        DrawRect(full, Ui.PanelBorder, false, 1f);
+        DrawRect(full.Grow(-1.5f), Ui.PanelBorder, false, 3f);
+        DrawRect(full.Grow(-0.5f), Ui.PanelTop, false, 1f);
         DrawRect(full.Grow(InkRimBox.RimPx * 0.5f + 0.5f), Ui.Ink, false, InkRimBox.RimPx);
+        foreach (Vector2 corner in new[] { new Vector2(3f, 3f), new Vector2(Size.X - 3f, 3f), new Vector2(3f, Size.Y - 3f), new Vector2(Size.X - 3f, Size.Y - 3f) })
+        {
+            DrawCircle(corner, 2.2f, Ui.Ink);
+            DrawCircle(corner, 1.3f, Ui.PanelTop);
+        }
     }
 
     /// <summary>

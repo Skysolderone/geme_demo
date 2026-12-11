@@ -17,10 +17,12 @@ namespace Siege.Godot;
 public sealed partial class Hud
 {
     private const float SimulRelicWidthPx = 520f;
-    private const float SimulRelicRowPx = 34f;
+    private const float SimulRelicRowPx = 40f;
 
     private Label? _simulFormation;
     private PanelContainer? _simulFormationPanel;
+    private PanelContainer? _simulRelicBelt;
+    private VBoxContainer? _simulRelicBeltSlots;
 
     /// <summary>开 / 关信物插槽面板（"信物 [R]"按钮）。</summary>
     public event Action? SimulRelicPanelToggled;
@@ -74,7 +76,7 @@ public sealed partial class Hud
     {
         SimulRelicPanelView panel = session.RelicPanel;
         int rows = panel.Slots.Length + Math.Max(1, panel.List.Length) + panel.FormationSteps.Length;
-        CenterBox(0.5f, SimulRelicWidthPx, 150f + (SimulRelicRowPx * rows) + (panel.FormationLine is null ? 0f : 24f));
+        CenterBox(0.5f, SimulRelicWidthPx, 216f + (SimulRelicRowPx * rows) + (panel.FormationLine is null ? 0f : 28f));
 
         _centerBody.AddChild(Ui.Heading(panel.TitleText));
         if (panel.LockText is { } locked)
@@ -92,7 +94,7 @@ public sealed partial class Hud
             _centerBody.AddChild(SimulSlotRow(slot, panel.Editable));
         }
 
-        _centerBody.AddChild(Ui.Separator());
+        _centerBody.AddChild(Ui.OrnateDivider(8f));
         var listDrop = new RelicDropTarget(
             panel.Editable,
             canDrop: payload => payload.StartsWith("slot:", StringComparison.Ordinal),
@@ -104,7 +106,7 @@ public sealed partial class Hud
                 }
             });
         listDrop.AddThemeConstantOverride("separation", UiTheme.Space1);
-        listDrop.AddChild(Ui.Text(SimulTexts.RelicListTitle, Ui.MutedText, UiTheme.Caption));
+        listDrop.AddChild(Ui.Heading(SimulTexts.RelicListTitle));
         if (panel.List.IsEmpty)
         {
             listDrop.AddChild(Ui.Text(SimulTexts.RelicListEmpty, Ui.MutedText, UiTheme.Small));
@@ -143,7 +145,7 @@ public sealed partial class Hud
 
         if (panel.FormationLine is { } formation)
         {
-            _centerBody.AddChild(Ui.Separator());
+            _centerBody.AddChild(Ui.OrnateDivider(8f));
             _centerBody.AddChild(Ui.Text(formation, Ui.InfoText, UiTheme.Small, wrap: true));
             foreach (string step in panel.FormationSteps)
             {
@@ -152,20 +154,24 @@ public sealed partial class Hud
         }
 
         Button close = Ui.Action(SimulTexts.RelicPanelToggle);
+        Ui.Primary(close);
         close.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         close.Pressed += () => SimulRelicPanelToggled?.Invoke();
         _centerBody.AddChild(close);
     }
 
-    /// <summary>一个插槽行：槽名（安全槽强调色、临时槽弱化，E15）| 信物按钮（点它装入 / 选中 / 交换）| ↑ ↓ 卸下。</summary>
+    /// <summary>一个插槽行：木框徽章 + 槽名（安全槽强调色、临时槽弱化，E15）| 信物按钮（点它装入 / 选中 / 交换）| ↑ ↓ 卸下。</summary>
     private Control SimulSlotRow(SimulSlotRowView slot, bool editable)
     {
         var line = new HBoxContainer();
         line.AddThemeConstantOverride("separation", UiTheme.Space2);
-        Label name = Ui.Text(slot.NameText, slot.IsSafe ? Ui.Accent : slot.IsTemporary ? Ui.MutedText : Ui.InfoText, UiTheme.Small);
-        name.CustomMinimumSize = new Vector2(76f, 0f);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        line.AddChild(name);
+        (PanelContainer badge, VBoxContainer badgeBody) = Ui.WoodSlotPanel(slot.IsSafe, slot.IsTemporary, UiTheme.Space0);
+        badge.CustomMinimumSize = new Vector2(92f, UiTheme.ButtonHeightPx);
+        badgeBody.Alignment = BoxContainer.AlignmentMode.Center;
+        Label name = Ui.Text(slot.NameText, slot.IsSafe ? Ui.PanelTop : slot.IsTemporary ? Ui.SecondaryMutedText : Ui.SecondaryText, UiTheme.Caption);
+        name.HorizontalAlignment = HorizontalAlignment.Center;
+        badgeBody.AddChild(name);
+        line.AddChild(badge);
 
         string text = slot.Relic is { } relic ? $"{relic.NameText}　{relic.StatusText}" : SimulTexts.SlotEmpty;
         int index = slot.Index;
@@ -219,10 +225,11 @@ public sealed partial class Hud
                 return;
             }
 
-            // 与顺序栏同一档的次级面板（有底色，压在地图上也看得清）；宽于顺序栏，四人局的全名一行放得下。
+            // 与顺序栏同一档的次级深板岩木面板（有黄铜边，压在地图上高对比）；宽于顺序栏，四人局的全名一行放得下。
             (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
             panel.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _simulFormation = Ui.Text(string.Empty, Ui.InfoText, UiTheme.Caption);
+            _simulFormation = Ui.Text(string.Empty, Ui.PanelTop, UiTheme.Caption);
+            _simulFormation.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             _simulFormation.HorizontalAlignment = HorizontalAlignment.Center;
             _simulFormation.MouseFilter = Control.MouseFilterEnum.Ignore;
             body.AddChild(_simulFormation);
@@ -235,6 +242,82 @@ public sealed partial class Hud
         _simulFormation.Text = line ?? string.Empty;
         // 提示条（_notice）原锚点 66–90，与 BuildHud 里的同一组数；有调序行时下移到 98–122。
         Ui.Anchor(_notice, 0.5f, 0f, -420f, line is null ? 66f : 98f, 420f, line is null ? 90f : 122f);
+    }
+
+    /// <summary>经典模式 / 选座 / 信息层展开时隐藏左侧常驻 5 槽木框信物架。</summary>
+    private void HideSimulRelicBelt()
+    {
+        if (_simulRelicBelt is not null && GodotObject.IsInstanceValid(_simulRelicBelt))
+        {
+            _simulRelicBelt.Visible = false;
+        }
+    }
+
+    /// <summary>
+    /// 新玩法左侧常驻紧凑 5 槽木框信物架：顶部 2 安全槽带黄铜锁标、底部 3 槽，展示当前已装备信物；点任一槽打开信物配置面板。
+    /// 信息层面板在左列展开时自动隐藏，避免碰撞。
+    /// </summary>
+    private void RefreshSimulRelicBelt(SimulSession session, TacticalLayerState layers)
+    {
+        if (layers.Active is not null || session.IsOver)
+        {
+            HideSimulRelicBelt();
+            return;
+        }
+
+        if (_simulRelicBelt is null || !GodotObject.IsInstanceValid(_simulRelicBelt))
+        {
+            (PanelContainer belt, VBoxContainer body) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space1);
+            belt.MouseFilter = Control.MouseFilterEnum.Stop;
+            Label head = Ui.HeadingOnDark("信物");
+            head.HorizontalAlignment = HorizontalAlignment.Center;
+            body.AddChild(head);
+            _simulRelicBeltSlots = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            _simulRelicBeltSlots.AddThemeConstantOverride("separation", UiTheme.Space1);
+            body.AddChild(_simulRelicBeltSlots);
+            Ui.Anchor(belt, 0f, 0.5f, 14f, -162f, 90f, 140f);
+            _root.AddChild(belt);
+            _simulRelicBelt = belt;
+        }
+
+        _simulRelicBelt.Visible = true;
+        Ui.Clear(_simulRelicBeltSlots!);
+        SimulRelicPanelView panel = SimulRelicPanel.Build(session.Relics, session.Me, session.Me, editable: session.CanEdit);
+        int visibleSlots = Math.Min(SimulRelicRules.FixedSlots, panel.Slots.Length);
+        for (int i = 0; i < visibleSlots; i++)
+        {
+            SimulSlotRowView slot = panel.Slots[i];
+            (PanelContainer frame, VBoxContainer slotBody) = Ui.WoodSlotPanel(slot.IsSafe, slot.IsTemporary, UiTheme.Space0);
+            frame.CustomMinimumSize = new Vector2(58f, 44f);
+            slotBody.Alignment = BoxContainer.AlignmentMode.Center;
+            var hit = new Button
+            {
+                Flat = true,
+                MouseFilter = Control.MouseFilterEnum.Stop,
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(48f, 34f),
+                TooltipText = slot.Relic is { } r ? $"{slot.NameText} · {r.NameText}（{r.StatusText}）" : $"{slot.NameText} · {SimulTexts.SlotEmpty}（点击配置）",
+            };
+            hit.Pressed += () => SimulRelicPanelToggled?.Invoke();
+            var emptyBtnBox = new StyleBoxEmpty();
+            hit.AddThemeStyleboxOverride("normal", emptyBtnBox);
+            hit.AddThemeStyleboxOverride("hover", emptyBtnBox);
+            hit.AddThemeStyleboxOverride("pressed", emptyBtnBox);
+            hit.AddThemeStyleboxOverride("focus", emptyBtnBox);
+
+            string shortText = slot.Relic is { } equipped
+                ? (equipped.NameText.Length > 2 ? equipped.NameText[..2] : equipped.NameText)
+                : (slot.IsSafe ? "保" : "空");
+            Label lbl = Ui.Text(shortText, slot.Relic is not null ? Ui.PanelTop : Ui.SecondaryMutedText, UiTheme.Caption);
+            lbl.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            lbl.HorizontalAlignment = HorizontalAlignment.Center;
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            lbl.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            hit.AddChild(lbl);
+            slotBody.AddChild(hit);
+            _simulRelicBeltSlots!.AddChild(frame);
+        }
     }
 
     /// <summary>信物层面板（3 键）在新玩法下的内容（E4）：地图上的信物与预告逐行，文案取 <see cref="SimulTexts"/>（经典的"挂在…上"文案不用）。</summary>

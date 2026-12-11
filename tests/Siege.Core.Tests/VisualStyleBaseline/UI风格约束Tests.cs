@@ -1,3 +1,4 @@
+using Siege.Core.Board;
 using Siege.Presentation.Style;
 
 namespace Siege.Core.Tests.VisualStyleBaseline;
@@ -8,16 +9,29 @@ public class UI风格约束Tests
     [Fact]
     public void 信息密度()
     {
-        // 设计文档 §20：深色半透明面板、克制金色边框、高对比信息色，PC 策略游戏信息密度，无手游式大按钮。
-        // 数据层基准（1080p 参考）：面板半透明（alpha 128–240）且暗（亮度 ≤ 48）；边框为金色系（R > G > B）且线宽 ≤ 2；
-        // 信息文字与面板亮度差 ≥ 160；按钮高度低于手游式下限、正文字号 ≤ 16。实际观感与弹窗形态归阶段 B + 人工检查清单。
-        // 变异验证 M-UI1：UiTheme.PanelFill 的 alpha 改为 255（不透明）→ 本测试红 1。
-        Assert.InRange(UiTheme.PanelFill.A, (byte)128, (byte)240);
-        Assert.True(UiTheme.PanelFill.Luma <= 48, $"面板亮度 {UiTheme.PanelFill.Luma}");
+        // v2 双材质策略界面：暖羊皮纸主面板 + 深板岩木次面板 + 暖木/黄铜边 + 高对比深墨/暖白字，PC 策略游戏信息密度，无手游式大按钮。
+        // 变异验证 M-UI1（2026-12-11 实测）：UiTheme.PanelFill 的 alpha 改为 255（不透明）或提高 InfoText 亮度使对比 < 160 → 本测试红 1。
+        Assert.InRange(UiTheme.PanelFill.A, (byte)220, (byte)252);
+        Assert.True(UiTheme.PanelFill.Luma >= 190, $"主面板羊皮纸亮度 {UiTheme.PanelFill.Luma}");
         Assert.True(UiTheme.PanelBorder.R > UiTheme.PanelBorder.G && UiTheme.PanelBorder.G > UiTheme.PanelBorder.B, UiTheme.PanelBorder.Hex);
         Assert.InRange(UiTheme.BorderWidthPx, 1, 2);
-        Assert.True(UiTheme.InfoText.Luma - UiTheme.PanelFill.Luma >= 160, $"对比 {UiTheme.InfoText.Luma - UiTheme.PanelFill.Luma}");
-        Assert.True(UiTheme.DangerText.Luma - UiTheme.PanelFill.Luma >= 80, $"警示色对比 {UiTheme.DangerText.Luma - UiTheme.PanelFill.Luma}");
+
+        // 浅底主面板：深墨文字与警示红须达到明确亮度差
+        Assert.True(UiTheme.PanelFill.Luma - UiTheme.InfoText.Luma >= 160, $"羊皮纸正文对比 {UiTheme.PanelFill.Luma - UiTheme.InfoText.Luma}");
+        Assert.True(UiTheme.PanelFill.Luma - UiTheme.DangerText.Luma >= 80, $"羊皮纸警示对比 {UiTheme.PanelFill.Luma - UiTheme.DangerText.Luma}");
+
+        // 深底次面板：深板岩木搭配浅奶油文字
+        Assert.InRange(UiTheme.SecondaryPanelFill.A, (byte)200, (byte)250);
+        Assert.True(UiTheme.SecondaryPanelFill.Luma <= 70, $"次面板深木亮度 {UiTheme.SecondaryPanelFill.Luma}");
+        Assert.True(UiTheme.SecondaryText.Luma - UiTheme.SecondaryPanelFill.Luma >= 160, $"深木正文对比 {UiTheme.SecondaryText.Luma - UiTheme.SecondaryPanelFill.Luma}");
+
+        // 四方阵营浅底墨色同样保持高可读对比（解决金方在浅底偏淡的问题）
+        for (int p = 0; p < 4; p++)
+        {
+            Rgba ink = UiTheme.FactionInkOnPaper(new PlayerId(p));
+            Assert.True(UiTheme.PanelFill.Luma - ink.Luma >= 120, $"P{p} 浅底墨色对比 {UiTheme.PanelFill.Luma - ink.Luma}");
+        }
+
         Assert.True(UiTheme.ButtonHeightPx < UiTheme.MobileStyleButtonHeightPx);
         Assert.InRange(UiTheme.BodyFontPx, 12, 16);
     }

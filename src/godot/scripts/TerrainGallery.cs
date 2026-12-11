@@ -14,18 +14,18 @@ namespace Siege.Godot;
 /// </remarks>
 public sealed partial class TerrainGallery : Node3D
 {
-    /// <summary>第 0 档对照图的排列：上行障碍格（不可落子），中行可落子格的地表点缀，下行格角点缀与设施。</summary>
+    /// <summary>第 0 档对照图的排列：上行障碍格（不可落子），中行可落子格的地表点缀（含 rock_slab），下行格角点缀与设施。</summary>
     private static readonly TerrainParts.Kind[][] Rows =
     [
-        [TerrainParts.Rock, TerrainParts.Crystal, TerrainParts.Ruins, TerrainParts.Pines, TerrainParts.Arch, TerrainParts.Brazier],
-        [TerrainParts.Chest, TerrainParts.Trees, TerrainParts.Desert, TerrainParts.Marsh, TerrainParts.Crag, TerrainParts.Shallows],
+        [TerrainParts.Rock, TerrainParts.Crystal, TerrainParts.Ruins, TerrainParts.Pines, TerrainParts.Arch, TerrainParts.Brazier, TerrainParts.Chest],
+        [TerrainParts.Trees, TerrainParts.Desert, TerrainParts.Marsh, TerrainParts.Crag, TerrainParts.Shallows, TerrainParts.RockSlab],
         [TerrainParts.Grass, TerrainParts.Pebble, TerrainParts.Flower, TerrainParts.Stele, TerrainParts.FenceX, TerrainParts.Bridge],
     ];
 
     private static readonly TerrainParts.Kind[] AllKinds =
     [
         TerrainParts.Rock, TerrainParts.Ruins, TerrainParts.Pines, TerrainParts.Crystal, TerrainParts.Brazier, TerrainParts.Arch, TerrainParts.Chest,
-        TerrainParts.Trees, TerrainParts.Desert, TerrainParts.Marsh, TerrainParts.Crag, TerrainParts.Shallows,
+        TerrainParts.Trees, TerrainParts.Desert, TerrainParts.Marsh, TerrainParts.Crag, TerrainParts.Shallows, TerrainParts.RockSlab,
         TerrainParts.Grass, TerrainParts.Pebble, TerrainParts.Flower, TerrainParts.Stele, TerrainParts.FenceX, TerrainParts.FenceZ, TerrainParts.Bridge,
     ];
 
@@ -74,7 +74,7 @@ public sealed partial class TerrainGallery : Node3D
                 BackgroundMode = global::Godot.Environment.BGMode.Color,
                 BackgroundColor = Color.Color8(206, 228, 246),
                 AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = Color.Color8(186, 200, 222),
+                AmbientLightColor = Color.Color8(182, 214, 236),
                 AmbientLightEnergy = 0.62f,
                 TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
                 TonemapWhite = 1.4f,
@@ -92,14 +92,14 @@ public sealed partial class TerrainGallery : Node3D
             float z = (r - 1f) * RowGap;
             for (int i = 0; i < Rows[r].Length; i++)
             {
-                float x = (i - 2.5f) * Spacing;
+                float x = (i - ((Rows[r].Length - 1) * 0.5f)) * Spacing;
                 Place(Rows[r][i], 0, new Vector3(x, 0f, z));
                 AddLabel(Rows[r][i].Name, new Vector3(x, 0.01f, z + 0.62f));
             }
         }
 
-        AddCamera(5.6f, new Vector3(0f, 0.25f, 0.1f));
-        GD.Print("[terrain-gallery] 18 类装饰第 0 档（三行）：" + string.Join(" / ", Rows.Select(row => string.Join("、", row.Select(k => k.Name)))));
+        AddCamera(6.2f, new Vector3(0f, 0.25f, 0.1f));
+        GD.Print("[terrain-gallery] 19 类装饰第 0 档（三行）：" + string.Join(" / ", Rows.Select(row => string.Join("、", row.Select(k => k.Name)))));
     }
 
     /// <summary>全部档：每类一行（左栏前 10 类、右栏后 9 类），行首标类名。</summary>
@@ -148,6 +148,7 @@ public sealed partial class TerrainGallery : Node3D
         "marsh" => Visuals.TileMarsh,
         "crag" => Visuals.TileCrag,
         "shallows" => Visuals.TileShallows,
+        "rock_slab" => Visuals.TileRock,
         "bridge" => Visuals.DeepWater,
         "grass" or "pebble" or "flower" or "stele" or "fence_x" or "fence_z" => Visuals.TilePlayableGreen,
         _ => Visuals.TileObstacle,
