@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.14.0 新玩法盲盒与演出版 | 2026-12-10 | 正式 · Latest | `6a49d55` | `Siege-windows-x64-v0.14.0.zip` | 77664478 | `F655FCCC13EAAC7A2492A37CCD9D55BC30E01FB354BBD2CE1B5440EF5E006CE9` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check --map=link:1:2` 首回合与两段六阶段演出（9710 ms）通过（"第 12 回合之前本机拿到信物"同 main 已知失败）；快速测试 2382 条通过、1 条跳过（Release）；未实机试玩 |
+| v0.15.0 手绘卡通全量视觉重制版 | 2026-12-11 | 正式 · Latest | `3edf718` | `Siege-windows-x64-v0.15.0.zip` | 78095133 | `C8A176986E25CF23C55B4CAC2A6718B6D397C341F77BB5E1FA8F3C55CF1A7038` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、`[terrain-chibi]` 回退 0 件；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check`（`link:1:4` 与 `link:1:2`）含信物拿取/调序/锁定/清算零失败通过；`openspec validate --specs --strict` 35/35 通过；快速测试 2382 条通过、1 条跳过（Release）；已完成全 15 个 2D 界面非无头实机截图验收 |
+| v0.14.0 新玩法盲盒与演出版 | 2026-12-10 | 正式 | `6a49d55` | `Siege-windows-x64-v0.14.0.zip` | 77664478 | `F655FCCC13EAAC7A2492A37CCD9D55BC30E01FB354BBD2CE1B5440EF5E006CE9` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check --map=link:1:2` 首回合与两段六阶段演出（9710 ms）通过（"第 12 回合之前本机拿到信物"同 main 已知失败）；快速测试 2382 条通过、1 条跳过（Release）；未实机试玩 |
 | v0.13.1 暂放拦截修复 | 2026-12-07 | 正式 · Latest | `43f3820` | `Siege-windows-x64-v0.13.1.zip` | 77436408 | `E3DE08D2FDE980403107CF3BA25D75ADF1AC4D9D2ACE082B98EFB9DADE6DCB26` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check` 新增"点相邻格被拦下"通过（"第 12 回合之前本机拿到信物"一条在 main 上原本就失败）；快速测试 2363 条通过、1 条跳过（Release）；未实机试玩 |
 | v0.13.0 首页设置版 | 2026-12-06 | 正式 · Latest | `ae3c83b` | `Siege-windows-x64-v0.13.0.zip` | 77434865 | `3AA1E671A47B07D40642FE6E5A725B274D8128FACDF8266DC1499D831B6CD733` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；快速测试 2362 条通过、1 条跳过（Release）；首页、设置页与对局内菜单未实机试玩 |
 | v0.12.0 新玩法信物版 | 2026-11-30 | 正式 · Latest | `e4275b1` | `Siege-windows-x64-v0.12.0.zip` | 77407800 | `F54B6738FE5B65B08ACD5FB22129E65D6C7377A3BD67FF9E4FEB56657C6E54D3` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，带入入槽与清算件数守恒通过；快速测试 2330 条通过、1 条跳过（Release） |
@@ -43,6 +44,16 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.15.0 手绘卡通全量视觉重制版（2026-12-11）
+
+完成 `12-10-visual-redesign-v2` 全部五个里程碑（C1–C5），将游戏全部 3D 模型、地形水体天空与 2D UI 设计系统及 15 个界面重塑为统一的手绘卡通战棋风格；规则与 AI 逻辑零改动。
+
+- **C1 棋子雕塑与立绘烘焙**：重写 `tools/blender/chibi_pieces.py` 10 种 Q 版棋子（含顶点 AO 与平滑描边壳）、新建棋子卡通着色器，并新增 `--piece-portraits` 导出 10 张透明 3D 棋子立绘。
+- **C2 地形装饰与浮石补齐**：重写 `tools/blender/chibi_terrain.py` 共 21 类 74 档地形装饰与雕塑级浮石（`islet_0..2.glb`），实现 `100%` MultiMesh 合批、`[terrain-chibi]` 0 回退 0 缺档。
+- **C3 地表、水体与暖晴天光**：在 `Visuals.cs` / `TerrainParts.cs` / `BoardView.cs` / `SkyBackdrop.cs` 引入手绘笔触三阶地形/崖壁着色器、动态水体泡沫瀑布与晴空淡天青环境光及卡通天空重制。
+- **C4 手绘羊皮纸 × 深板岩木设计系统**：确定性生成 39 张 `src/godot/art/ui/*.png` 9-slice 贴图，统一 `Ui.cs` 全控件工厂、重绘黄铜八角 `EmblemIcon` 与升级 `PieceIcon` 3D 立绘框。
+- **C5 全 15 个 2D 界面与自检加固**：首页、设置、带入、菜单、经典/同步 HUD、底部横向 3D 立绘手牌卡牌、左侧常驻 5 槽木框信物带、盲盒蜡封翻牌（`--simul-recruit`）与清算弹窗全面迁入新主题；修复 `--simul-check` 信物获取前置与 `simultaneous-round` 35/35 OpenSpec 校验。
 
 ### v0.14.0 新玩法盲盒与演出版（2026-12-10）
 
