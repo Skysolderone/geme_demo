@@ -40,6 +40,8 @@ public sealed partial class GameRoot : Node3D
     private readonly InputBindings _bindings = new();
     private MatchSession _session = null!;
     private BoardView _board = null!;
+    private ColorRect? _pixelRect;
+    private ShaderMaterial? _pixelMat;
     private Hud _hud = null!;
     private TurnFlash _flash = TurnFlash.None;
 
@@ -489,6 +491,20 @@ public sealed partial class GameRoot : Node3D
         {
             EnterOverviewForPlanting();   // --map= 直接开局（有人值守）：插旗阶段同样以整岛取景（D9）；无人值守的自检 / 截图与揭示预览的取景不变
         }
+
+        var pixelLayer = new CanvasLayer { Name = "PixelationLayer", Layer = 0 };
+        _pixelMat = Visuals.RetroPixelationMaterial();
+        _pixelRect = new ColorRect
+        {
+            Name = "PixelationRect",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Material = _pixelMat,
+            Visible = false,
+        };
+        _pixelRect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        pixelLayer.AddChild(_pixelRect);
+        AddChild(pixelLayer);
+        ApplyPixelation();
 
         _hud = new Hud { Name = "Hud" };
         AddChild(_hud);

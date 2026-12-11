@@ -57,7 +57,7 @@ public sealed partial class BoardView : Node3D
     // 地面材质的归并（board-render-perf 2.3）：同基色的面砖共用一份材质、同尺寸的盒子共用一份网格，节点照旧逐格各建——
     // 渲染器把"同网格 + 同材质"的节点合成一次绘制。全部随 Build 重建，不跨 Build 复用（材质的颜色会被压暗改写）。
     private readonly List<(Material Material, Color Base)> _tileMaterials = [];
-    private readonly Dictionary<Color, Material> _surfaceMaterials = [];
+    private readonly Dictionary<(Color Color, string? TexKey), Material> _surfaceMaterials = [];
     private readonly Dictionary<Color, Material> _linerMaterials = [];
     private readonly Dictionary<Color, StandardMaterial3D> _flatMaterials = [];
     private readonly Dictionary<Color, StandardMaterial3D> _inlayMaterials = [];
@@ -577,7 +577,33 @@ public sealed partial class BoardView : Node3D
             // 场景格只作装饰：铺满整格、不留缝也不垫衬底，相邻场景格连成一片——不出现会被读成"可落子"的格线。
             // 场景格同色（障碍格不参与明暗交替），合成一个 MultiMesh（board-render-perf D2）。
             // 面砖材质按基色共用（2.3）：同基色的格拿到同一份，压暗时每份改一次。
-            Material material = SurfaceOf(color);
+            Material material;
+            if (playable)
+            {
+                string texKey = SurfaceTextureKeyOf(cell.Surface, cell.Coord);
+                Color tileTint = cell.Height == 0
+                    ? new Color(0.93f, 0.93f, 0.93f)
+                    : cell.Height == 1
+                        ? new Color(0.97f, 0.97f, 0.96f)
+                        : Colors.White;
+                if (cell.BirthZone is int zone)
+                {
+                    bool owned = zoneOwners.ContainsKey(zone);
+                    Color zoneColor = ZoneColorOf(zone);
+                    tileTint = tileTint.Lerp(zoneColor, owned ? 0.14f : zoneOwners.Count > 0 ? 0.10f : 0.34f);
+                }
+
+                if (!_streaming && ((cell.Coord.X + cell.Coord.Y) & 1) == 0)
+                {
+                    tileTint = tileTint.Darkened(0.05f);
+                }
+
+                material = SurfaceOf(tileTint, texKey);
+            }
+            else
+            {
+                material = SurfaceOf(color);
+            }
             if (plated && !playable)
             {
                 _slabMaterial = material;
@@ -777,6 +803,16 @@ public sealed partial class BoardView : Node3D
                 SsaoEnabled = true,
                 SsaoRadius = 0.45f,
                 SsaoIntensity = 1.35f,
+            },
+            CameraAttributes = new CameraAttributesPractical
+            {
+                DofBlurFarEnabled = true,
+                DofBlurFarDistance = 28f,
+                DofBlurFarTransition = 20f,
+                DofBlurNearEnabled = true,
+                DofBlurNearDistance = 5.5f,
+                DofBlurNearTransition = 3.5f,
+                DofBlurAmount = 0.045f,
             },
         };
         AddChild(_environment);
@@ -1489,7 +1525,7 @@ public sealed partial class BoardView : Node3D
                 hullSegments++;
             }
         }
-        Material cliff = Visuals.ToonCliff(palette.IslandCliff, doubleSided: true);
+        Material cliff = Visuals.ToonCliff(palette.IslandCliff.Lerp(Colors.White, 0.45f), doubleSided: true, pixelTexture: PixelTextures.Get("prop_rock"));
         island.AddChild(new MeshInstance3D { Name = "IslandCliffs", Mesh = walls.Commit(), MaterialOverride = cliff });
         if (hullSegments > 0)
         {
@@ -1506,7 +1542,7 @@ public sealed partial class BoardView : Node3D
             roots.Add((LowPolyMesh.Beam(rootTop, rootEnd, 0.075f, 0.085f, 0.92f), Transform3D.Identity));
         }
         if (roots.Count > 0)
-            island.AddChild(new MeshInstance3D { Name = "IslandRoots", Mesh = LowPolyMesh.Merge(roots), MaterialOverride = Visuals.ToonCliff(palette.IslandRoot) });
+            island.AddChild(new MeshInstance3D { Name = "IslandRoots", Mesh = LowPolyMesh.Merge(roots), MaterialOverride = Visuals.ToonCliff(palette.IslandRoot.Lerp(Colors.White, 0.45f), pixelTexture: PixelTextures.Get("prop_rock")) });
 
         // Group repeated spikes by scene variant to bound draw calls.
         // 石笋改挂在岛底收口面之下（顶没进收口面，缩放 0.72 落在 0.82 → 0.62 两圈之间）：断崖的岩沿外凸之后，原先挂在上层侧壁的石笋会被整个遮住。
@@ -1651,9 +1687,9 @@ public sealed partial class BoardView : Node3D
     private static Material? _cliffMaterial;
 
     // 色板（chibi-world 段 ②）在建局前才按 --palette= 定下，侧面退路材质随之延迟到第一次用时再建。
-    private static Material SlopeMaterial => _slopeMaterial ??= SideFallback(Visuals.SlopeSide);
+    private static Material SlopeMaterial => _slopeMaterial ??= Visuals.ToonCliff(Colors.White, pixelTexture: PixelTextures.Get("side_slope"), bandHeight: BoardGeometry.LayerHeight);
 
-    private static Material CliffMaterial => _cliffMaterial ??= SideFallback(Visuals.CliffSide);
+    private static Material CliffMaterial => _cliffMaterial ??= Visuals.ToonCliff(Colors.White, pixelTexture: PixelTextures.Get("side_cliff"), bandHeight: BoardGeometry.LayerHeight);
 
     private void AddTileStack(CellSink sink, Coord coord, Vector3 top, int level, Material surface, Color color)
     {
@@ -1872,19 +1908,32 @@ public sealed partial class BoardView : Node3D
     /// <summary>侧面部件资源不带材质时的退路：色板的侧面色、层理岩面卡通着色器。</summary>
     private static Material SideFallback(Color color) => Visuals.ToonCliff(color);
 
-    /// <summary>某基色的面砖材质：同基色共用一份，并登记进压暗表（<see cref="Refresh"/> 按基色整批改色）。</summary>
-    private Material SurfaceOf(Color color)
+    /// <summary>某基色（与可选最近邻像素贴图）的面砖材质：同键共用一份，并登记进压暗表（<see cref="Refresh"/> 按基色整批改色）。</summary>
+    private Material SurfaceOf(Color color, string? texKey = null)
     {
-        if (!_surfaceMaterials.TryGetValue(color, out Material? material))
+        if (!_surfaceMaterials.TryGetValue((color, texKey), out Material? material))
         {
-            // 世界坐标手绘笔触卡通着色器 + 保留顶板顶点亮度系数；信息层降饱和由 Visuals.SetAlbedo 改写 u_albedo。
-            material = Visuals.ToonSurface(color);
-            _surfaceMaterials[color] = material;
+            // 世界坐标像素贴图 / 手绘笔触着色器 + 保留顶板顶点亮度系数；信息层降饱和由 Visuals.SetAlbedo 改写 u_albedo。
+            material = Visuals.ToonSurface(color, pixelTexture: texKey is null ? null : PixelTextures.Get(texKey));
+            _surfaceMaterials[(color, texKey)] = material;
             _tileMaterials.Add((material, color));
         }
 
         return material;
     }
+
+    private static string SurfaceTextureKeyOf(Surface surface, Coord coord) => surface switch
+    {
+        Surface.Grass => GrassPatch(coord) switch { 1 => "tile_grass_b", 2 => "tile_grass_c", _ => "tile_grass_a" },
+        Surface.Road => "tile_road",
+        Surface.Forest => "tile_forest",
+        Surface.Desert => "tile_desert",
+        Surface.Marsh => "tile_marsh",
+        Surface.Crag => "tile_crag",
+        Surface.Shallows => "tile_shallows",
+        Surface.Rock => "tile_rock",
+        _ => "tile_grass_a",
+    };
 
     /// <summary>某基色面砖的衬底材质：同基色共用一份。默认（信息层关）压暗 8%，信息层打开时由 Refresh 整批切到 30%（见 <see cref="LinerShade"/>）。</summary>
     private Material LinerOf(Color color)
@@ -2730,8 +2779,8 @@ public sealed partial class BoardView : Node3D
         const float drop = WaterDrop;
         if (_waterMaterial is null)
         {
-            _waterMaterial = Visuals.ToonWater(color);
-            _tileMaterials.Add((_waterMaterial, color));
+            _waterMaterial = Visuals.ToonWater(Colors.White, PixelTextures.Get("tile_water"));
+            _tileMaterials.Add((_waterMaterial, Colors.White));
         }
 
         if (sink.Batched)

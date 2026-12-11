@@ -206,7 +206,7 @@ public static class MapValidator
 
         // 画布尺寸不合该人数的预算、或棋盘清单与该档不符：规模已经不对，到此为止——后面的规则只会报出一堆派生失败。
         // 人数不受支持时没有预算行，画布不查，由 ValidateBudgets 报 UNSUPPORTED_PLAYER_COUNT。
-        if (!ValidateExtent(map, budget, f) || !ValidatePlateList(map, rules, tier, budget, f))
+        if (!ValidateExtent(map, budget, f) || !ValidatePlateList(map, rules, tier, budget, f, out PlateRules plates))
         {
             return new MapValidationResult(f.ToImmutable());
         }
@@ -215,7 +215,7 @@ public static class MapValidator
         ValidateTerrainBounds(map, f);
         ValidatePlayableCount(map, budget, f);
         ValidateBudgets(map, rules, budget, f);
-        ValidateBirthZones(map, budget, f);
+        ValidateBirthZones(map, budget, plates, f);
         ValidatePocketExemptions(map, f);
         ValidatePockets(map, f);
 
@@ -255,9 +255,9 @@ public static class MapValidator
     /// 改为平台高度与坡道、主题不为高台、平台间隔、整岛气边连通、可落子区外接矩形（不放静态信物格后，公共信物位置 / 数量规则一并删除）。
     /// seat-gap-25 E5：平台规则对出生座位与中立平台（公共棋盘）同样适用；另加座位尺寸、座位间距与中立平台数。
     /// </summary>
-    private static bool ValidatePlateList(MapData map, ProfileRules rules, MapTier tier, Budget? budget, ImmutableArray<MapValidationFailure>.Builder f)
+    private static bool ValidatePlateList(MapData map, ProfileRules rules, MapTier tier, Budget? budget, ImmutableArray<MapValidationFailure>.Builder f, out PlateRules plates)
     {
-        PlateRules plates = rules.PlateList[tier];
+        plates = rules.PlateList[tier];
         if (map.Boards.IsDefaultOrEmpty)
         {
             f.Add(new MapValidationFailure(
@@ -920,7 +920,7 @@ public static class MapValidator
         }
     }
 
-    private static void ValidateBirthZones(MapData map, Budget? budget, ImmutableArray<MapValidationFailure>.Builder f)
+    private static void ValidateBirthZones(MapData map, Budget? budget, PlateRules plates, ImmutableArray<MapValidationFailure>.Builder f)
     {
         for (int i = 0; i < map.BirthZones.Length; i++)
         {
@@ -951,16 +951,20 @@ public static class MapValidator
                     ImmutableArray<Coord>.Empty));
             }
 
-            // 第 6 条（map-definition「地图静态校验规则」；terrain-surfaces 引入）：出生区是起手阵地，新地表只出现在公共区域，避免起手条件因地表而不对等。
-            foreach (Coord c in zone.Where(map.Contains).Order())
+            // 第 6 条（map-definition「地图静态校验规则」；terrain-surfaces 引入）：固定出生核心区（plates.BirthTerrain 为真）只放平地草地；
+            // 大图自由插旗允许玩家在自然生态群落低地上自选落座位置。
+            if (plates.BirthTerrain)
             {
-                Surface surface = map.SurfaceAt(c);
-                if (surface is Surface.Desert or Surface.Marsh or Surface.Crag or Surface.Shallows)
+                foreach (Coord c in zone.Where(map.Contains).Order())
                 {
-                    f.Add(new MapValidationFailure(
-                        "BIRTH_ZONE_SPECIAL_SURFACE",
-                        $"{BirthZoneLabel.Of(i)} 的 {c.ToNotation()} 是{surface.DisplayName()}：出生区内不得有荒漠、沼泽、岩台或浅滩。",
-                        [c]));
+                    Surface surface = map.SurfaceAt(c);
+                    if (surface is Surface.Desert or Surface.Marsh or Surface.Crag or Surface.Shallows)
+                    {
+                        f.Add(new MapValidationFailure(
+                            "BIRTH_ZONE_SPECIAL_SURFACE",
+                            $"{BirthZoneLabel.Of(i)} 的 {c.ToNotation()} 是{surface.DisplayName()}：出生区内不得有荒漠、沼泽、岩台或浅滩。",
+                            [c]));
+                    }
                 }
             }
 

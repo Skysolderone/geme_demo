@@ -294,12 +294,19 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
         {
             string at = $"link:{seed}:{players}";
             Coord[] lowland = [.. map.AllCoords().Where(c => OnIsland(c, map) && !InPlate(map, c))];
-            Assert.All(lowland, c => Assert.Equal(0, map.HeightAt(c)));
+            HashSet<Coord> outlets = [.. map.Boards.SelectMany(p => p.Cells().Where(c => map.IsLand(c) && map.HeightAt(c) == 1).Select(c => Outward(p, c)!.Value))];
+            Assert.All(lowland.Where(c => map.SurfaceAt(c) == Surface.DeepWater || outlets.Contains(c)), c => Assert.Equal(0, map.HeightAt(c)));
+            // 自然低地山脊 h=2 必须有四邻 h>=1 包裹（h=0 → h=1 → h=2 阶梯过渡，无孤立崖柱）
+            HashSet<Coord> lowlandSet = [.. lowland];
+            foreach (Coord hillTop in lowland.Where(c => map.HeightAt(c) == 2))
+            {
+                Assert.All(Adjacency.Neighbors(map.Width, map.Height, hillTop), n => Assert.True(!lowlandSet.Contains(n) || map.HeightAt(n) >= 1, $"{at}：自然山顶 {hillTop.ToNotation()} 邻格 {n.ToNotation()} 跌到 h=0"));
+            }
+
             List<List<Coord>> water = Clumps([.. lowland.Where(c => map.SurfaceAt(c) == Surface.DeepWater)]);
             List<List<Coord>> rivers = [.. water.Where(w => w.Any(map.HasBridge))];
             List<List<Coord>> lakes = [.. water.Where(w => !w.Any(map.HasBridge))];
             Assert.True(rivers.Count == players, $"{at}：低地河道 {rivers.Count} 条");
-            HashSet<Coord> outlets = [.. map.Boards.SelectMany(p => p.Cells().Where(c => map.IsLand(c) && map.HeightAt(c) == 1).Select(c => Outward(p, c)!.Value))];
             foreach (List<Coord> river in rivers)
             {
                 Assert.True(river.Count >= 6, $"{at}：河道只有 {river.Count} 格");
@@ -341,8 +348,9 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             string at = $"link:{seed}:{players}";
             Coord[] lowland = [.. map.AllCoords().Where(c => OnIsland(c, map) && !InPlate(map, c))];
             Coord[] forest = [.. lowland.Where(c => map.SurfaceAt(c) == Surface.Forest)];
-            Assert.All(forest, c => Assert.True(OnIslandEdge(c, map), $"{at}：林地 {c.ToNotation()} 不在岛缘"));
-            forestTotal += forest.Length;
+            Coord[] edgeForest = [.. forest.Where(c => OnIslandEdge(c, map))];
+            Assert.NotEmpty(edgeForest);
+            forestTotal += edgeForest.Length;
 
             Assert.DoesNotContain(lowland, map.Obstacles.Contains);   // 岛面上没有障碍：障碍只剩虚空
             List<List<Coord>> rockClumps = Clumps([.. lowland.Where(c => map.SurfaceAt(c) == Surface.Rock)]);
@@ -397,6 +405,37 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
         }
 
         Assert.True(total > 0, "样本口径：确实放了新地表");
+    }
+
+    [Theory]
+    [InlineData(4, MapTier.Small)]
+    [InlineData(4, MapTier.Large)]
+    public void 低地含自然阶梯高地与成片生态群落(int players, MapTier tier)
+    {
+        int hills = 0;
+        int roads = 0;
+        int shallows = 0;
+        int inlandForest = 0;
+        int biomes = 0;
+        for (ulong seed = 1; seed <= 5; seed++)
+        {
+            MapData map = LinkMapGenerator.Generate(seed, players, tier);
+            MapData rebuilt = LinkMapGenerator.GenerateDetailed(seed, players, tier).Map;
+            Assert.Equal(MapFile.Digest(map), MapFile.Digest(rebuilt));
+
+            Coord[] lowland = [.. map.AllCoords().Where(c => map.IsLand(c) && !InPlate(map, c))];
+            hills += lowland.Count(c => map.HeightAt(c) >= 1);
+            roads += lowland.Count(c => map.SurfaceAt(c) == Surface.Road);
+            shallows += lowland.Count(c => map.SurfaceAt(c) == Surface.Shallows);
+            inlandForest += lowland.Count(c => map.SurfaceAt(c) == Surface.Forest && !OnIslandEdge(c, map));
+            biomes += lowland.Count(c => map.SurfaceAt(c) is Surface.Desert or Surface.Marsh or Surface.Crag);
+        }
+
+        Assert.True(hills > 0, $"{tier}: 应生成低地阶梯高地");
+        Assert.True(roads > 0, $"{tier}: 应生成古土路动脉");
+        Assert.True(shallows > 0, $"{tier}: 应生成河湾浅滩");
+        Assert.True(inlandForest > 0, $"{tier}: 应生成内陆成片林地");
+        Assert.True(biomes > 0, $"{tier}: 应生成成片生态群落");
     }
 
     /// <summary>格集合按几何四邻分团（测试内独立实现）。</summary>

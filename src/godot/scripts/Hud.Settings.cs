@@ -24,6 +24,9 @@ public sealed partial class Hud
     private Label _volumeText = null!;
     private Button _windowed = null!;
     private Button _fullscreen = null!;
+    private Button _pixelOff = null!;
+    private Button _pixelLight = null!;
+    private Button _pixelStrong = null!;
     private Button _carryOn = null!;
     private Button _carryOff = null!;
     private Label _carryNote = null!;
@@ -41,6 +44,9 @@ public sealed partial class Hud
 
     /// <summary>点"窗口"（false）/ "全屏"（true）。</summary>
     public event Action<bool>? SettingsFullscreenPicked;
+
+    /// <summary>点像素化三档：关 / 轻 / 强。</summary>
+    public event Action<PixelationMode>? SettingsPixelationPicked;
 
     /// <summary>点带入带出"开" / "关"。</summary>
     public event Action<bool>? SettingsCarryPicked;
@@ -76,6 +82,9 @@ public sealed partial class Hud
         _volumeText.Text = $"{view.VolumePercent}%";
         Ui.Selected(_windowed, !view.Fullscreen);
         Ui.Selected(_fullscreen, view.Fullscreen);
+        Ui.Selected(_pixelOff, view.Pixelation == PixelationMode.Off);
+        Ui.Selected(_pixelLight, view.Pixelation == PixelationMode.Light);
+        Ui.Selected(_pixelStrong, view.Pixelation == PixelationMode.Strong);
         Ui.Selected(_carryOn, view.CarryOn);
         Ui.Selected(_carryOff, !view.CarryOn);
         _carryOn.Disabled = view.CarryLocked;
@@ -175,6 +184,7 @@ public sealed partial class Hud
         content.AddChild(Ui.OrnateDivider(8f));
         content.AddChild(Ui.Heading("画面"));
         (_windowed, _fullscreen) = PairRow(content, "显示", "窗口", "全屏", windowed => SettingsFullscreenPicked?.Invoke(!windowed));
+        (_pixelOff, _pixelLight, _pixelStrong) = TrioRow(content, "像素化", "关", "轻", "强", idx => SettingsPixelationPicked?.Invoke((PixelationMode)idx));
 
         // 档案：带入带出开关（下一次点「开始」起生效）+ 档案位置只读。
         content.AddChild(Ui.OrnateDivider(8f));
@@ -226,5 +236,27 @@ public sealed partial class Hud
         row.AddChild(b);
         parent.AddChild(row);
         return (a, b);
+    }
+
+    /// <summary>一行"说明 + 三个互斥按钮"：回调索引 0 / 1 / 2。</summary>
+    private static (Button First, Button Second, Button Third) TrioRow(VBoxContainer parent, string caption, string first, string second, string third, Action<int> picked)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        Label label = Ui.Text(caption, Ui.InfoText);
+        label.CustomMinimumSize = new Vector2(96f, 0f);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        Button a = Ui.Action(first, 62);
+        a.Pressed += () => picked(0);
+        row.AddChild(a);
+        Button b = Ui.Action(second, 62);
+        b.Pressed += () => picked(1);
+        row.AddChild(b);
+        Button c = Ui.Action(third, 62);
+        c.Pressed += () => picked(2);
+        row.AddChild(c);
+        parent.AddChild(row);
+        return (a, b, c);
     }
 }

@@ -24,6 +24,9 @@ public static class SettingsText
     /// <summary>带入带出开关的键。</summary>
     public const string CarryKey = "carry_on";
 
+    /// <summary>复古像素化档位的键：<c>off</c> / <c>light</c> / <c>strong</c>。</summary>
+    public const string PixelationKey = "pixelation";
+
     /// <summary>上次新局玩法的键（第二期，裁决 10）：<c>classic</c> / <c>simul</c>。</summary>
     public const string LastModeKey = "last_mode";
 
@@ -46,6 +49,10 @@ public static class SettingsText
         text.Append(VolumeKey).Append('=').Append(settings.VolumePercent.ToString(CultureInfo.InvariantCulture)).Append('\n');
         text.Append(FullscreenKey).Append('=').Append(Bool(settings.Fullscreen)).Append('\n');
         text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
+        if (settings.Pixelation != PixelationMode.Off)
+        {
+            Line(text, PixelationKey, PixelationCode(settings.Pixelation));
+        }
         Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
         Line(text, LastTierKey, settings.LastTier is { } tier ? TierCode(tier) : null);
@@ -84,6 +91,7 @@ public static class SettingsText
                 VolumeKey => settings with { VolumePercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : GameSettings.Default.VolumePercent },
                 FullscreenKey => settings with { Fullscreen = ParseBool(value) ?? GameSettings.Default.Fullscreen },
                 CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
+                PixelationKey => settings with { Pixelation = ParsePixelation(value) },
                 LastModeKey => settings with { LastMode = ParseMode(value) },
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
                 LastTierKey => settings with { LastTier = ParseTier(value) },
@@ -133,4 +141,16 @@ public static class SettingsText
         value.Equals("true", StringComparison.OrdinalIgnoreCase) ? true
         : value.Equals("false", StringComparison.OrdinalIgnoreCase) ? false
         : null;
+
+    private static string PixelationCode(PixelationMode mode) => mode switch
+    {
+        PixelationMode.Light => "light",
+        PixelationMode.Strong => "strong",
+        _ => "off",
+    };
+
+    private static PixelationMode ParsePixelation(string value) =>
+        value.Equals("light", StringComparison.OrdinalIgnoreCase) ? PixelationMode.Light
+        : value.Equals("strong", StringComparison.OrdinalIgnoreCase) ? PixelationMode.Strong
+        : PixelationMode.Off;
 }

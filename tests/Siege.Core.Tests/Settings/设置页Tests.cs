@@ -100,4 +100,16 @@ public class 设置页Tests
         Assert.Contains("只改内存", free.StorageNote, StringComparison.Ordinal);   // 没有设置文件（自动化 / 预览模式）
         Assert.Contains("不读写档案", free.ProfileLocation, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void 像素化设置往返与容错()
+    {
+        GameSettings light = GameSettings.Default with { Pixelation = PixelationMode.Light };
+        GameSettings strong = GameSettings.Default with { Pixelation = PixelationMode.Strong };
+        Assert.Equal(PixelationMode.Light, SettingsText.Parse(SettingsText.Serialize(light)).Pixelation);
+        Assert.Equal(PixelationMode.Strong, SettingsText.Parse(SettingsText.Serialize(strong)).Pixelation);
+        Assert.Equal(PixelationMode.Off, SettingsText.Parse("pixelation=unknown\n").Pixelation);
+        Assert.Equal(PixelationMode.Light, SettingsText.Parse("pixelation=LIGHT\n").Pixelation);
+        Assert.Equal(PixelationMode.Light, SettingsPage.View(light, LaunchOverrides.None, null, null, "0.12.0", "Standard").Pixelation);
+    }
 }

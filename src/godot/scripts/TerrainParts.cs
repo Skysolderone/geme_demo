@@ -279,7 +279,7 @@ public static class TerrainParts
 
     private static readonly Dictionary<string, ChibiTemplate?> ChibiTemplates = [];
     private static readonly HashSet<string> ChibiMissed = [];
-    private static readonly Dictionary<(string Slot, Color Color), Material> ChibiMaterials = [];
+    private static readonly Dictionary<(string? TexKey, string Slot, Color Color), Material> ChibiMaterials = [];
     private static Material? _chibiOutline;
 
     /// <summary>一件卡通装饰的合并结果：每个槽一个网格（描边那个名为 <see cref="PieceModels.OutlineName"/>），网格与材质在实例之间共用。</summary>
@@ -359,7 +359,7 @@ public static class TerrainParts
             ArrayMesh mesh = tool.Commit();
             parts.Add(slot == ChibiLineSlot
                 ? (PieceModels.OutlineName, mesh, _chibiOutline ??= Visuals.OutlineTerrain(Visuals.OutlineInk), false)
-                : (slot, mesh, ChibiMaterial(slot, ChibiColor(kind.Name, Wrap(variant, kind.Variants), slot)), slot is not ("Flame" or "Glow")));
+                : (slot, mesh, ChibiMaterial(kind.Name, slot, ChibiColor(kind.Name, Wrap(variant, kind.Variants), slot)), slot is not ("Flame" or "Glow")));
         }
 
         return new ChibiTemplate(kind.Name, [.. parts]);
@@ -398,23 +398,51 @@ public static class TerrainParts
         }
     }
 
-    /// <summary>卡通装饰的槽材质（按槽与颜色全图共用一份，合批时各档同槽同色的子网格材质相同）：火焰不受光，晶体微微自发光，水 / 金 / 晶体开卡通高光，其余为三阶卡通分阶并消费顶点 AO 与风动。</summary>
-    private static Material ChibiMaterial(string slot, Color color)
+    /// <summary>卡通装饰的像素 3D 槽材质（按贴图键 / 槽与颜色全图共用一份，维持 MultiMesh 合批）：火焰/发光不受光，晶体微自发光，水/金/晶体带高光，其余消费像素贴图、顶点 AO 与风动。</summary>
+    private static Material ChibiMaterial(string kindName, string slot, Color color)
     {
-        if (ChibiMaterials.TryGetValue((slot, color), out Material? cached))
+        if (slot is "Flame" or "Glow")
+        {
+            if (ChibiMaterials.TryGetValue((null, slot, color), out Material? unshaded))
+            {
+                return unshaded;
+            }
+
+            Material mat = Visuals.UnshadedTerrain(color);
+            ChibiMaterials[(null, slot, color)] = mat;
+            return mat;
+        }
+
+        string? texKey = slot switch
+        {
+            "Wood" => kindName == "bridge" ? "bridge_deck" : (kindName is "fence_x" or "fence_z" ? "fence_wood" : "piece_wood"),
+            "Leaf" or "Moss" => kindName == "pines" ? "prop_pine" : kindName == "desert" ? "prop_cactus" : kindName == "marsh" ? "prop_reed" : "prop_foliage",
+            "Stone" or "Shade" => "prop_rock",
+            "Water" => "tile_water",
+            "Crystal" => "piece_crystal",
+            "Gold" => "piece_gold",
+            "Bone" or "Bloom" => "piece_cloth",
+            _ => null,
+        };
+
+        if (ChibiMaterials.TryGetValue((texKey, slot, color), out Material? cached))
         {
             return cached;
         }
 
-        Material material = slot is "Flame" or "Glow"
-            ? Visuals.UnshadedTerrain(color)
-            : Visuals.ToonTerrain(
-                color,
-                specular: slot is "Water" or "Gold" or "Crystal",
-                emission: slot == "Crystal" ? color : null,
-                emissionEnergy: slot == "Crystal" ? 0.24f : 0f);
+        bool preColored = texKey is not (null or "piece_crystal" or "piece_gold" or "piece_cloth");
+        Color tint = texKey is null
+            ? color
+            : color.Lerp(Colors.White, preColored ? 0.68f : 0.18f);
 
-        ChibiMaterials[(slot, color)] = material;
+        Material material = Visuals.ToonTerrain(
+            tint,
+            specular: slot is "Water" or "Gold" or "Crystal",
+            emission: slot == "Crystal" ? color : null,
+            emissionEnergy: slot == "Crystal" ? 0.24f : 0f,
+            pixelTexture: texKey is null ? null : PixelTextures.Get(texKey));
+
+        ChibiMaterials[(texKey, slot, color)] = material;
         return material;
     }
 
@@ -570,9 +598,17 @@ public static class TerrainParts
             {
                 material = Visuals.ToonSurface(s.Color, brushStrength: 0.022f);
             }
+            else if (kind == SideSlope)
+            {
+                material = Visuals.ToonCliff(Colors.White, pixelTexture: PixelTextures.Get("side_slope"), bandHeight: BoardGeometry.LayerHeight);
+            }
+            else if (kind == SideCliff)
+            {
+                material = Visuals.ToonCliff(Colors.White, pixelTexture: PixelTextures.Get("side_cliff"), bandHeight: BoardGeometry.LayerHeight);
+            }
             else
             {
-                material = Visuals.ToonCliff(s.Color);
+                material = Visuals.ToonCliff(s.Color.Lerp(Colors.White, 0.45f), pixelTexture: PixelTextures.Get("prop_rock"));
             }
 
             ToonPieces[(kind.Name, s.Tier)] = material;
@@ -588,10 +624,10 @@ public static class TerrainParts
         {
             material = tier switch
             {
-                0 => Visuals.ToonSurface(palette.GrassPatchB),
-                1 => Visuals.ToonCliff(palette.IslandTiers[0]),
-                2 => Visuals.ToonCliff(palette.IslandTiers[1]),
-                _ => Visuals.ToonCliff(palette.IslandTiers[2]),
+                0 => Visuals.ToonSurface(Colors.White, pixelTexture: PixelTextures.Get("tile_grass_b")),
+                1 => Visuals.ToonCliff(palette.IslandTiers[0].Lerp(Colors.White, 0.45f), pixelTexture: PixelTextures.Get("prop_rock")),
+                2 => Visuals.ToonCliff(palette.IslandTiers[1].Lerp(Colors.White, 0.45f), pixelTexture: PixelTextures.Get("prop_rock")),
+                _ => Visuals.ToonCliff(palette.IslandTiers[2].Lerp(Colors.White, 0.45f), pixelTexture: PixelTextures.Get("prop_rock")),
             };
             IsletMaterials[(palette, tier)] = material;
         }

@@ -8,11 +8,11 @@ namespace Siege.Core.Tests.Simul;
 /// <summary>openspec/specs/simultaneous-round —— Requirement: 信物跑局与日志（simul-b J6 Sim 部分）。</summary>
 public sealed class 信物跑局与日志Tests
 {
-    /// <summary>4 人小图 <c>link:5:4</c>、种子 5、全 AI 跑 8 回合（两条测试共用一次跑局）。</summary>
+    /// <summary>4 人小图 <c>link:1:4</c>、种子 1、全 AI 跑 8 回合（两条测试共用一次跑局）。</summary>
     private static readonly Lazy<(SimulFlow Flow, string Log)> EightRounds = new(() =>
     {
         var lines = new List<string>();
-        SimulFlow flow = SimulCommand.Play(MapCatalog.Resolve("link:5:4"), new GameSeed(5), 4, 8, lines.Add);
+        SimulFlow flow = SimulCommand.Play(MapCatalog.Resolve("link:1:4"), new GameSeed(1), 4, 8, lines.Add);
         return (flow, string.Join("\n", lines));
     });
 

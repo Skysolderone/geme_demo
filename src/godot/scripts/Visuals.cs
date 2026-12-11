@@ -220,24 +220,28 @@ public static class Visuals
     private static Shader? _pieceTranslucentShader;
     private static Shader? _outlineOpaqueShader;
     private static Shader? _outlineAlphaShader;
+    private static Shader? _retroPixelationShader;
 
     private static Shader PieceToonShader => _pieceToonShader ??= new Shader
     {
         Code = """
             shader_type spatial;
             render_mode cull_back, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
             uniform vec4 u_albedo : source_color = vec4(1.0);
             uniform float u_specular = 0.0;
-            uniform float u_rim = 0.16;
+            uniform float u_rim = 0.14;
             uniform vec4 u_emission : source_color = vec4(0.0);
             uniform float u_emission_energy = 0.0;
             uniform float u_ghost = 0.0;
 
             void fragment() {
-                vec3 base = u_albedo.rgb * COLOR.rgb;
+                vec3 tex = u_use_tex > 0.5 ? texture(u_tex, UV).rgb : vec3(1.0);
+                vec3 base = clamp(u_albedo.rgb * COLOR.rgb * tex, 0.0, 1.0);
                 base = mix(base, vec3(0.953, 0.863, 0.749), 0.14 * u_ghost);
                 ALBEDO = base;
-                ROUGHNESS = 0.35;
+                ROUGHNESS = 0.44;
                 METALLIC = 0.0;
                 EMISSION = (u_emission.rgb * u_emission_energy) + (base * (0.14 * u_ghost));
             }
@@ -245,13 +249,15 @@ public static class Visuals
             void light() {
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
-                float s1 = smoothstep(0.02, 0.11, lit);
-                float s2 = smoothstep(0.46, 0.56, lit);
-                vec3 shade = mix(vec3(0.46, 0.50, 0.64), vec3(0.93, 0.91, 0.88), s1);
-                shade = mix(shade, vec3(1.10, 1.07, 1.00), s2);
-                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                float s1 = smoothstep(0.01, 0.08, lit);
+                float s2 = smoothstep(0.40, 0.52, lit);
+                float s3 = smoothstep(0.75, 0.85, lit);
+                vec3 shade = mix(vec3(0.44, 0.49, 0.64), vec3(0.84, 0.83, 0.82), s1);
+                shade = mix(shade, vec3(1.02, 0.99, 0.94), s2);
+                shade = mix(shade, vec3(1.12, 1.09, 1.02), s3);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.2) * smoothstep(0.0, 0.35, ndl) * ATTENUATION * u_rim;
                 vec3 h = normalize(LIGHT + VIEW);
-                float spec = smoothstep(0.84, 0.89, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
+                float spec = smoothstep(0.84, 0.90, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
                 SPECULAR_LIGHT += (spec + rim) * LIGHT_COLOR / PI;
             }
@@ -263,16 +269,19 @@ public static class Visuals
         Code = """
             shader_type spatial;
             render_mode cull_back, blend_mix, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
             uniform vec4 u_albedo : source_color = vec4(1.0);
             uniform float u_alpha = 1.0;
             uniform float u_specular = 0.0;
-            uniform float u_rim = 0.16;
+            uniform float u_rim = 0.14;
 
             void fragment() {
-                vec3 base = u_albedo.rgb * COLOR.rgb;
+                vec3 tex = u_use_tex > 0.5 ? texture(u_tex, UV).rgb : vec3(1.0);
+                vec3 base = clamp(u_albedo.rgb * COLOR.rgb * tex, 0.0, 1.0);
                 ALBEDO = base;
                 ALPHA = u_alpha;
-                ROUGHNESS = 0.35;
+                ROUGHNESS = 0.44;
                 METALLIC = 0.0;
                 EMISSION = base * 0.42;
             }
@@ -280,13 +289,15 @@ public static class Visuals
             void light() {
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
-                float s1 = smoothstep(0.02, 0.11, lit);
-                float s2 = smoothstep(0.46, 0.56, lit);
-                vec3 shade = mix(vec3(0.46, 0.50, 0.64), vec3(0.93, 0.91, 0.88), s1);
-                shade = mix(shade, vec3(1.10, 1.07, 1.00), s2);
-                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.0) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                float s1 = smoothstep(0.01, 0.08, lit);
+                float s2 = smoothstep(0.40, 0.52, lit);
+                float s3 = smoothstep(0.75, 0.85, lit);
+                vec3 shade = mix(vec3(0.44, 0.49, 0.64), vec3(0.84, 0.83, 0.82), s1);
+                shade = mix(shade, vec3(1.02, 0.99, 0.94), s2);
+                shade = mix(shade, vec3(1.12, 1.09, 1.02), s3);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.2) * smoothstep(0.0, 0.35, ndl) * ATTENUATION * u_rim;
                 vec3 h = normalize(LIGHT + VIEW);
-                float spec = smoothstep(0.84, 0.89, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
+                float spec = smoothstep(0.84, 0.90, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
                 SPECULAR_LIGHT += (spec + rim) * LIGHT_COLOR / PI;
             }
@@ -319,27 +330,87 @@ public static class Visuals
             """,
     };
 
-    /// <summary>手绘卡通三阶棋子着色器材质：冷暖分层漫反射、顶部柔光边缘、金属/水晶高光及顶点 AO 乘算。</summary>
-    public static ShaderMaterial ToonPiece(Color albedo, bool specular = false, Color? emission = null, float emissionEnergy = 0f)
+    private static Shader RetroPixelationShader => _retroPixelationShader ??= new Shader
+    {
+        Code = """
+            shader_type canvas_item;
+            uniform sampler2D u_screen : hint_screen_texture, filter_nearest;
+            uniform int u_mode = 0;
+
+            void fragment() {
+                vec2 px_size = SCREEN_PIXEL_SIZE;
+                float block = u_mode >= 2 ? 3.0 : (u_mode == 1 ? 2.0 : 1.0);
+                vec2 cell = floor(FRAGCOORD.xy / block);
+                vec2 sample_uv = (cell * block + 0.5 * block) * px_size;
+                vec4 col = texture(u_screen, sample_uv);
+                if (u_mode >= 2) {
+                    int bx = int(mod(cell.x, 4.0));
+                    int by = int(mod(cell.y, 4.0));
+                    float bayer[16] = float[](
+                        0.0, 8.0, 2.0, 10.0,
+                        12.0, 4.0, 14.0, 6.0,
+                        3.0, 11.0, 1.0, 9.0,
+                        15.0, 7.0, 13.0, 5.0
+                    );
+                    float levels = 14.0;
+                    float d = (bayer[by * 4 + bx] / 16.0 - 0.5) * (0.55 / levels);
+                    col.rgb = floor(clamp(col.rgb + d, 0.0, 1.0) * levels + 0.5) / levels;
+                }
+                COLOR = col;
+            }
+            """,
+    };
+
+    /// <summary>屏幕后处理复古像素化材质（关 / 2×2 轻像素 / 3×3 + Bayer4×4 强复古像素），仅作用于 3D 世界层。</summary>
+    public static ShaderMaterial RetroPixelationMaterial()
+    {
+        var material = new ShaderMaterial { Shader = RetroPixelationShader };
+        material.SetShaderParameter("u_mode", 0);
+        return material;
+    }
+
+    /// <summary>HD-2D 四阶冷暖像素 3D 棋子着色器材质：可选最近邻像素贴图、金属/水晶高光及顶点 AO 乘算。</summary>
+    public static ShaderMaterial ToonPiece(
+        Color albedo,
+        bool specular = false,
+        Color? emission = null,
+        float emissionEnergy = 0f,
+        Texture2D? pixelTexture = null)
     {
         var material = new ShaderMaterial { Shader = PieceToonShader };
         material.SetShaderParameter("u_albedo", albedo);
-        material.SetShaderParameter("u_specular", specular ? 0.42f : 0f);
-        material.SetShaderParameter("u_rim", 0.16f);
+        material.SetShaderParameter("u_specular", specular ? 0.38f : 0f);
+        material.SetShaderParameter("u_rim", 0.14f);
         material.SetShaderParameter("u_emission", emission ?? Colors.Black);
         material.SetShaderParameter("u_emission_energy", emissionEnergy);
         material.SetShaderParameter("u_ghost", 0f);
+        material.SetShaderParameter("u_use_tex", pixelTexture is null ? 0f : 1f);
+        if (pixelTexture is not null)
+        {
+            material.SetShaderParameter("u_tex", pixelTexture);
+        }
+
         return material;
     }
 
     /// <summary>半透明渐变棋子材质（用于结算淡出 / 临时透明演出）。</summary>
-    public static ShaderMaterial ToonPieceTranslucent(Color albedo, float alpha, bool specular = false)
+    public static ShaderMaterial ToonPieceTranslucent(
+        Color albedo,
+        float alpha,
+        bool specular = false,
+        Texture2D? pixelTexture = null)
     {
         var material = new ShaderMaterial { Shader = PieceTranslucentShader };
         material.SetShaderParameter("u_albedo", albedo);
         material.SetShaderParameter("u_alpha", alpha);
-        material.SetShaderParameter("u_specular", specular ? 0.42f : 0f);
-        material.SetShaderParameter("u_rim", 0.16f);
+        material.SetShaderParameter("u_specular", specular ? 0.38f : 0f);
+        material.SetShaderParameter("u_rim", 0.14f);
+        material.SetShaderParameter("u_use_tex", pixelTexture is null ? 0f : 1f);
+        if (pixelTexture is not null)
+        {
+            material.SetShaderParameter("u_tex", pixelTexture);
+        }
+
         material.SetMeta(TransparentMeta, true);
         return material;
     }
@@ -368,6 +439,8 @@ public static class Visuals
         Code = """
             shader_type spatial;
             render_mode cull_back, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
             uniform vec4 u_albedo : source_color = vec4(1.0);
             uniform float u_specular = 0.0;
             uniform float u_rim = 0.12;
@@ -386,9 +459,10 @@ public static class Visuals
             }
 
             void fragment() {
-                vec3 base = u_albedo.rgb * COLOR.rgb;
+                vec3 tex = u_use_tex > 0.5 ? texture(u_tex, UV).rgb : vec3(1.0);
+                vec3 base = clamp(u_albedo.rgb * COLOR.rgb * tex, 0.0, 1.0);
                 ALBEDO = base;
-                ROUGHNESS = 0.38;
+                ROUGHNESS = 0.44;
                 METALLIC = 0.0;
                 EMISSION = u_emission.rgb * u_emission_energy;
             }
@@ -396,11 +470,13 @@ public static class Visuals
             void light() {
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
-                float s1 = smoothstep(0.02, 0.12, lit);
-                float s2 = smoothstep(0.48, 0.60, lit);
-                vec3 shade = mix(vec3(0.50, 0.54, 0.66), vec3(0.94, 0.92, 0.89), s1);
-                shade = mix(shade, vec3(1.08, 1.05, 0.99), s2);
-                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.2) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * u_rim;
+                float s1 = smoothstep(0.01, 0.08, lit);
+                float s2 = smoothstep(0.40, 0.52, lit);
+                float s3 = smoothstep(0.75, 0.85, lit);
+                vec3 shade = mix(vec3(0.44, 0.49, 0.64), vec3(0.84, 0.83, 0.82), s1);
+                shade = mix(shade, vec3(1.02, 0.99, 0.94), s2);
+                shade = mix(shade, vec3(1.12, 1.09, 1.02), s3);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.2) * smoothstep(0.0, 0.35, ndl) * ATTENUATION * u_rim;
                 vec3 h = normalize(LIGHT + VIEW);
                 float spec = smoothstep(0.84, 0.90, max(dot(NORMAL, h), 0.0)) * ATTENUATION * u_specular;
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
@@ -457,8 +533,8 @@ public static class Visuals
             """,
     };
 
-    /// <summary>地形装饰卡通着色器材质：冷暖三阶漫反射、边缘柔光、晶体/水/金卡通高光，消费顶点色 RGB（AO）与 Alpha（微风权重）。</summary>
-    public static ShaderMaterial ToonTerrain(Color albedo, bool specular = false, Color? emission = null, float emissionEnergy = 0f)
+    /// <summary>HD-2D 像素 3D 地形装饰着色器材质：可选最近邻像素贴图、四阶暖冷漫反射、晶体/水/金高光，消费顶点色 RGB（AO）与 Alpha（微风权重）。</summary>
+    public static ShaderMaterial ToonTerrain(Color albedo, bool specular = false, Color? emission = null, float emissionEnergy = 0f, Texture2D? pixelTexture = null)
     {
         var material = new ShaderMaterial { Shader = ToonTerrainShader };
         material.SetShaderParameter("u_albedo", albedo);
@@ -467,6 +543,12 @@ public static class Visuals
         material.SetShaderParameter("u_emission", emission ?? Colors.Black);
         material.SetShaderParameter("u_emission_energy", emissionEnergy);
         material.SetShaderParameter("u_wind", 0.014f);
+        material.SetShaderParameter("u_use_tex", pixelTexture is null ? 0f : 1f);
+        if (pixelTexture is not null)
+        {
+            material.SetShaderParameter("u_tex", pixelTexture);
+        }
+
         return material;
     }
 
@@ -512,6 +594,9 @@ public static class Visuals
         Code = """
             shader_type spatial;
             render_mode cull_back, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
+            uniform float u_tex_scale = 1.0;
             uniform vec4 u_albedo : source_color = vec4(1.0);
             uniform float u_brush = 0.042;
             varying vec3 v_world;
@@ -538,16 +623,21 @@ public static class Visuals
             }
 
             void fragment() {
-                float n1 = vnoise(v_world.xz * 0.65);
-                float n2 = vnoise(vec2(v_world.x * 2.1 + v_world.z * 0.9, v_world.z * 3.4 - v_world.x * 1.1) + n1 * 0.8);
-                float n3 = vnoise(v_world.xz * 6.5);
-                float brush = (n1 * 0.50 + n2 * 0.35 + n3 * 0.15 - 0.5) * 2.0;
-                vec3 warm_shift = vec3(
-                    1.0 + brush * u_brush,
-                    1.0 + brush * u_brush * 0.92,
-                    1.0 + brush * u_brush * 0.68
-                );
-                ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * warm_shift, 0.0, 1.0);
+                if (u_use_tex > 0.5) {
+                    vec3 tex = texture(u_tex, fract(v_world.xz * u_tex_scale)).rgb;
+                    ALBEDO = clamp(tex * u_albedo.rgb * COLOR.rgb, 0.0, 1.0);
+                } else {
+                    float n1 = vnoise(v_world.xz * 0.65);
+                    float n2 = vnoise(vec2(v_world.x * 2.1 + v_world.z * 0.9, v_world.z * 3.4 - v_world.x * 1.1) + n1 * 0.8);
+                    float n3 = vnoise(v_world.xz * 6.5);
+                    float brush = (n1 * 0.50 + n2 * 0.35 + n3 * 0.15 - 0.5) * 2.0;
+                    vec3 warm_shift = vec3(
+                        1.0 + brush * u_brush,
+                        1.0 + brush * u_brush * 0.92,
+                        1.0 + brush * u_brush * 0.68
+                    );
+                    ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * warm_shift, 0.0, 1.0);
+                }
                 ROUGHNESS = 0.48;
                 METALLIC = 0.0;
             }
@@ -555,10 +645,12 @@ public static class Visuals
             void light() {
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
-                float s1 = smoothstep(0.02, 0.12, lit);
-                float s2 = smoothstep(0.46, 0.60, lit);
-                vec3 shade = mix(vec3(0.49, 0.55, 0.69), vec3(0.88, 0.87, 0.85), s1);
-                shade = mix(shade, vec3(1.06, 1.04, 1.00), s2);
+                float s1 = smoothstep(0.01, 0.08, lit);
+                float s2 = smoothstep(0.40, 0.52, lit);
+                float s3 = smoothstep(0.75, 0.85, lit);
+                vec3 shade = mix(vec3(0.44, 0.49, 0.64), vec3(0.84, 0.83, 0.82), s1);
+                shade = mix(shade, vec3(1.02, 0.99, 0.94), s2);
+                shade = mix(shade, vec3(1.12, 1.09, 1.02), s3);
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
             }
             """,
@@ -569,9 +661,13 @@ public static class Visuals
         Code = $$"""
             shader_type spatial;
             render_mode {{(doubleSided ? "cull_disabled" : "cull_back")}}, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
+            uniform float u_band_h = 0.0;
             uniform vec4 u_albedo : source_color = vec4(1.0);
             varying vec3 v_world;
             varying vec3 v_wnorm;
+            varying vec3 v_local;
 
             float hash21(vec2 p) {
                 p = fract(p * vec2(127.1, 311.7));
@@ -593,19 +689,28 @@ public static class Visuals
             void vertex() {
                 v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
                 v_wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+                v_local = VERTEX;
             }
 
             void fragment() {
-                float steep = 1.0 - smoothstep(0.55, 0.80, abs(v_wnorm.y));
-                float top_ledge = smoothstep(0.55, 0.82, v_wnorm.y);
-                float n_strata = vnoise(v_world.xz * 0.85);
-                float strata = sin(v_world.y * 9.5 + n_strata * 2.6);
                 float hcoord = abs(v_wnorm.x) > abs(v_wnorm.z) ? v_world.z : v_world.x;
-                float cleft_noise = vnoise(vec2(hcoord * 2.8, v_world.y * 1.1));
-                float cleft = smoothstep(0.74, 0.88, cleft_noise) * -0.08 + smoothstep(0.18, 0.32, cleft_noise) * 0.05;
-                float cliff_mod = (strata * 0.045 + cleft) * steep + top_ledge * 0.04;
-                vec3 mod_tint = vec3(1.0 + cliff_mod, 1.0 + cliff_mod * 0.96, 1.0 + cliff_mod * 0.88);
-                ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * mod_tint, 0.0, 1.0);
+                if (u_use_tex > 0.5) {
+                    vec2 uv = u_band_h > 0.01
+                        ? vec2(fract(hcoord), clamp(-v_local.y / u_band_h, 0.0, 0.999))
+                        : fract(vec2(hcoord, -v_world.y) * 0.75);
+                    vec3 tex = texture(u_tex, uv).rgb;
+                    ALBEDO = clamp(tex * u_albedo.rgb * COLOR.rgb, 0.0, 1.0);
+                } else {
+                    float steep = 1.0 - smoothstep(0.55, 0.80, abs(v_wnorm.y));
+                    float top_ledge = smoothstep(0.55, 0.82, v_wnorm.y);
+                    float n_strata = vnoise(v_world.xz * 0.85);
+                    float strata = sin(v_world.y * 9.5 + n_strata * 2.6);
+                    float cleft_noise = vnoise(vec2(hcoord * 2.8, v_world.y * 1.1));
+                    float cleft = smoothstep(0.74, 0.88, cleft_noise) * -0.08 + smoothstep(0.18, 0.32, cleft_noise) * 0.05;
+                    float cliff_mod = (strata * 0.045 + cleft) * steep + top_ledge * 0.04;
+                    vec3 mod_tint = vec3(1.0 + cliff_mod, 1.0 + cliff_mod * 0.96, 1.0 + cliff_mod * 0.88);
+                    ALBEDO = clamp(u_albedo.rgb * COLOR.rgb * mod_tint, 0.0, 1.0);
+                }
                 ROUGHNESS = 0.44;
                 METALLIC = 0.0;
             }
@@ -613,11 +718,13 @@ public static class Visuals
             void light() {
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
-                float s1 = smoothstep(0.02, 0.12, lit);
-                float s2 = smoothstep(0.46, 0.58, lit);
-                vec3 shade = mix(vec3(0.46, 0.52, 0.66), vec3(0.86, 0.84, 0.82), s1);
-                shade = mix(shade, vec3(1.00, 0.97, 0.92), s2);
-                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.4) * smoothstep(-0.05, 0.35, ndl) * ATTENUATION * 0.08;
+                float s1 = smoothstep(0.01, 0.08, lit);
+                float s2 = smoothstep(0.40, 0.52, lit);
+                float s3 = smoothstep(0.75, 0.85, lit);
+                vec3 shade = mix(vec3(0.44, 0.49, 0.64), vec3(0.84, 0.83, 0.82), s1);
+                shade = mix(shade, vec3(1.02, 0.99, 0.94), s2);
+                shade = mix(shade, vec3(1.12, 1.09, 1.02), s3);
+                float rim = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 3.4) * smoothstep(0.0, 0.35, ndl) * ATTENUATION * 0.08;
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
                 SPECULAR_LIGHT += rim * LIGHT_COLOR / PI;
             }
@@ -632,6 +739,8 @@ public static class Visuals
         Code = """
             shader_type spatial;
             render_mode cull_back, depth_draw_opaque;
+            uniform sampler2D u_tex : source_color, filter_nearest, repeat_enable;
+            uniform float u_use_tex = 0.0;
             uniform vec4 u_albedo : source_color = vec4(0.125, 0.522, 0.780, 1.0);
             varying vec3 v_world;
 
@@ -640,13 +749,19 @@ public static class Visuals
             }
 
             void fragment() {
-                float t = TIME * 0.45;
-                float w1 = sin(v_world.x * 1.45 + v_world.z * 0.95 + t);
-                float w2 = cos(v_world.z * 1.85 - v_world.x * 1.15 - t * 0.8);
-                float wave = (w1 + w2) * 0.5;
-                vec3 turquoise = u_albedo.rgb + vec3(-0.03, 0.08, 0.06);
-                vec3 deep_cerulean = u_albedo.rgb * vec3(0.86, 0.92, 1.05);
-                ALBEDO = clamp(mix(deep_cerulean, turquoise, 0.5 + wave * 0.42), 0.0, 1.0);
+                if (u_use_tex > 0.5) {
+                    float step_t = floor(TIME * 3.0) * 0.0625;
+                    vec2 uv = fract(v_world.xz + vec2(step_t, step_t * 0.5));
+                    ALBEDO = clamp(texture(u_tex, uv).rgb * u_albedo.rgb, 0.0, 1.0);
+                } else {
+                    float t = TIME * 0.45;
+                    float w1 = sin(v_world.x * 1.45 + v_world.z * 0.95 + t);
+                    float w2 = cos(v_world.z * 1.85 - v_world.x * 1.15 - t * 0.8);
+                    float wave = (w1 + w2) * 0.5;
+                    vec3 turquoise = u_albedo.rgb + vec3(-0.03, 0.08, 0.06);
+                    vec3 deep_cerulean = u_albedo.rgb * vec3(0.86, 0.92, 1.05);
+                    ALBEDO = clamp(mix(deep_cerulean, turquoise, 0.5 + wave * 0.42), 0.0, 1.0);
+                }
                 ROUGHNESS = 0.24;
                 METALLIC = 0.0;
             }
@@ -655,39 +770,58 @@ public static class Visuals
                 float ndl = dot(NORMAL, LIGHT);
                 float lit = ndl * ATTENUATION;
                 float s1 = smoothstep(0.02, 0.12, lit);
-                float s2 = smoothstep(0.48, 0.62, lit);
-                vec3 shade = mix(vec3(0.46, 0.56, 0.72), vec3(0.86, 0.88, 0.90), s1);
-                shade = mix(shade, vec3(0.98, 0.98, 0.96), s2);
+                vec3 shade = mix(vec3(0.50, 0.58, 0.74), vec3(1.00, 1.02, 1.02), s1);
                 vec3 h = normalize(LIGHT + VIEW);
-                float spec = smoothstep(0.85, 0.91, max(dot(NORMAL, h), 0.0)) * ATTENUATION * 0.28;
+                float spec = step(0.88, max(dot(NORMAL, h), 0.0)) * ATTENUATION * 0.30;
                 DIFFUSE_LIGHT += ALBEDO * shade * LIGHT_COLOR / PI;
                 SPECULAR_LIGHT += spec * LIGHT_COLOR / PI;
             }
             """,
     };
 
-    /// <summary>地面/地砖/台框专用手绘厚涂卡通着色器（零均值暖冷笔触 + 三阶暖阳天青暗部）。</summary>
-    public static ShaderMaterial ToonSurface(Color albedo, float brushStrength = 0.042f)
+    /// <summary>地面/地砖/台框专用着色器（支持最近邻像素贴图；无贴图时走暖冷笔触 + HD-2D 四阶漫反射）。</summary>
+    public static ShaderMaterial ToonSurface(Color albedo, float brushStrength = 0.042f, Texture2D? pixelTexture = null, float texScale = 1f)
     {
         var material = new ShaderMaterial { Shader = ToonSurfaceShader };
         material.SetShaderParameter("u_albedo", albedo);
         material.SetShaderParameter("u_brush", brushStrength);
+        material.SetShaderParameter("u_tex_scale", texScale);
+        material.SetShaderParameter("u_use_tex", pixelTexture is null ? 0f : 1f);
+        if (pixelTexture is not null)
+        {
+            material.SetShaderParameter("u_tex", pixelTexture);
+        }
+
         return material;
     }
 
-    /// <summary>缓坡/崖壁/浮岛岩层专用层理卡通着色器（岩缝明暗层理 + 顶沿柔亮）。</summary>
-    public static ShaderMaterial ToonCliff(Color albedo, bool doubleSided = false)
+    /// <summary>缓坡/崖壁/浮岛岩层专用层理着色器（支持最近邻像素贴图与层带顶沿对齐；无贴图时走程序岩层）。</summary>
+    public static ShaderMaterial ToonCliff(Color albedo, bool doubleSided = false, Texture2D? pixelTexture = null, float bandHeight = 0f)
     {
         var material = new ShaderMaterial { Shader = doubleSided ? ToonCliffDoubleSidedShader : ToonCliffShader };
         material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_band_h", bandHeight);
+        material.SetShaderParameter("u_use_tex", pixelTexture is null ? 0f : 1f);
+        if (pixelTexture is not null)
+        {
+            material.SetShaderParameter("u_tex", pixelTexture);
+        }
+
         return material;
     }
 
-    /// <summary>深水体卡通水色着色器（碧蓝-浅青波光渐变 + 卡通高光）。</summary>
-    public static ShaderMaterial ToonWater(Color albedo)
+    /// <summary>深水体像素 3D 水色着色器（离散像素波纹漂移 + HD-2D 闪光高光）。</summary>
+    public static ShaderMaterial ToonWater(Color albedo, Texture2D? pixelTexture = null)
     {
+        Texture2D? tex = pixelTexture ?? PixelTextures.Get("tile_water");
         var material = new ShaderMaterial { Shader = ToonWaterShader };
         material.SetShaderParameter("u_albedo", albedo);
+        material.SetShaderParameter("u_use_tex", tex is null ? 0f : 1f);
+        if (tex is not null)
+        {
+            material.SetShaderParameter("u_tex", tex);
+        }
+
         return material;
     }
 

@@ -1,5 +1,5 @@
 # AI 决策序列基线（board-link-mode 3.4，裁决 C5）
-# map=link:1:4 digest=8829A6AFD96B14834EB46DF4E4036F0CE8B2B295DC707D53AAE2347C82C789AA seed=2 players=4 difficulty=Standard zones=3,1,2,0
+# map=link:1:4 digest=BF54303440970A75D87DD02E9B3ABA3BB6EEB6998638D3A36A5C276ECF1FF9B5 seed=2 players=4 difficulty=Standard zones=3,1,2,0
 # cellLimit=24 passThreshold=20 contentSet=V2 artisanWeight=10
 # maxMajorRounds=6
 # 每行：大回合<TAB>玩家<TAB>本小回合的决策条目（O: 弃牌 R: 征募 D: 部署 X: 被拒）；S 战场结算
@@ -26,5 +26,5 @@
 6	P0	R:1:Line,3:Line,4:Line D:AF40:Line,AG41:Line,AF42:Line
 6	P3	R:0:Chain,1:Bannerman,2:Basic D:AH42:Basic,AG44:Chain,AH44:Basic
 6	P1	R:3:Fortress,4:Fortress,1:Basic D:K6:Fortress,X30:Fortress
-6	P2	R:0:Basic,2:Bannerman,3:Basic D:X35:Basic,E44:Basic,L44:Basic
+6	P2	R:0:Basic,2:Bannerman,3:Basic D:P6:Basic,O7:Basic
 # end phase=InProgress majorRound=7 reason=- turns=24

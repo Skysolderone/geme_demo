@@ -5,8 +5,16 @@ using Siege.Presentation.MapSelect;
 
 namespace Siege.Presentation.Settings;
 
+/// <summary>3D 画面像素化后处理档位（HD-2D 像素立体默认关，玩家可在设置中切为复古低分）。</summary>
+public enum PixelationMode
+{
+    Off = 0,
+    Light = 1,
+    Strong = 2,
+}
+
 /// <summary>
-/// 玩家设置（home-settings 裁决 8 / 9，零引擎依赖）：音效开关、音量、全屏、带入带出开关。不可变，改一项即得一份新值；
+/// 玩家设置（home-settings 裁决 8 / 9，零引擎依赖）：音效开关、音量、全屏、带入带出开关、像素化档位。不可变，改一项即得一份新值；
 /// 缺省值 = 首次启动的口径（音效开、音量 100%、窗口、带入带出开）。读写只经 <see cref="SettingsText"/>，与档案 profile.json 分开存放。
 /// </summary>
 /// <remarks>
@@ -19,6 +27,7 @@ public sealed record GameSettings
     public const int MaxVolume = 100;
 
     private readonly int _volume = MaxVolume;
+    private readonly PixelationMode _pixelation = PixelationMode.Off;
     private readonly GameMode? _lastMode;
     private readonly int? _lastPlayers;
     private readonly MapTier? _lastTier;
@@ -26,6 +35,13 @@ public sealed record GameSettings
 
     /// <summary>缺省设置（首次启动、无人值守 / 截图 / 自检时一律用它）。</summary>
     public static GameSettings Default { get; } = new();
+
+    /// <summary>复古像素化档位（缺省 <see cref="PixelationMode.Off"/> 即 HD-2D 高清像素立体）。</summary>
+    public PixelationMode Pixelation
+    {
+        get => _pixelation;
+        init => _pixelation = Enum.IsDefined(value) ? value : PixelationMode.Off;
+    }
 
     /// <summary>音效开关（缺省开）。</summary>
     public bool SoundOn { get; init; } = true;

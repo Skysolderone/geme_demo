@@ -50,6 +50,15 @@ internal static class MapRandom
     internal static RandomStream ForLinkRelicSites(ulong mapSeed, int players, MapTier tier) => Create("map-link-relic-sites", mapSeed, players, tier, LinkRelicSitesDomain);
 
     /// <summary>
+    /// 链接档自然地貌塑形（阶梯高地、古土路、河湾浅滩与成片生态群落）的随机源：同一 (种子, 人数, 档位) 一侧、第五个域常量，
+    /// 不扰动布局 / 岸线 / 新地表叠加 / 信物遗址四条既有流。
+    /// </summary>
+    internal static RandomStream ForLinkLandscape(ulong mapSeed, int players) => ForLinkLandscape(mapSeed, players, MapTier.Small);
+
+    /// <summary>同上，按档位派生。</summary>
+    internal static RandomStream ForLinkLandscape(ulong mapSeed, int players, MapTier tier) => Create("map-link-landscape", mapSeed, players, tier, LinkLandscapeDomain);
+
+    /// <summary>
     /// (种子, 人数) 一侧先混合，再与该流的域常量异或；人数经一次独立混合进入，与种子的任何取值都不在同一位置上相消。
     /// big-map D1：只有大图在 (种子, 人数) 一侧之后再混一次档位常量——小图的 <c>side</c> 与引入档位之前逐位相同。
     /// </summary>
@@ -75,6 +84,7 @@ internal static class MapRandom
     private const ulong LinkSurfacesDomain = 0x3B6D_E1F0_92A7_C458UL;
     private const ulong LinkCoastDomain = 0x6D91_4C2E_A7B3_58F0UL;
     private const ulong LinkRelicSitesDomain = 0x4A27_9E58_C1B6_D3F2UL;
+    private const ulong LinkLandscapeDomain = 0x7E25_A813_C64B_9D0EUL;
     private const ulong PlayersDomain = 0x5A1C_7E93_B04D_26F7UL;
 
     /// <summary>大图档位常量（big-map D1）：只在 <see cref="MapTier.Large"/> 混入，小图不读它。</summary>

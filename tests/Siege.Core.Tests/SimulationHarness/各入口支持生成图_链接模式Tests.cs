@@ -158,7 +158,9 @@ public class 各入口支持生成图_链接模式Tests
         // seat-gap-25：中立平台同样投放新地表，但 map 的棋盘行只列出生座位——全图数 = 各座位之和 + 各中立平台之和（测试内独立计数）。
         int neutralWide = map.Boards.Where(b => b.Kind == BoardPlateKind.Public).Sum(b => b.Cells().Count(c => map.SurfaceAt(c) is Surface.Desert or Surface.Marsh or Surface.Crag or Surface.Shallows));
         Assert.True(neutralWide > 0, "样本口径：link:1:4 的中立平台确有新地表");
-        Assert.Equal(mapWide, specials.Sum() + neutralWide);
+        // pixel3d-landscape：低地与山地自然生态区也成片分布新地表，全图新地表数应不小于各平台之和。
+        int plateWide = specials.Sum() + neutralWide;
+        Assert.True(plateWide > 0 && plateWide <= mapWide, $"各平台新地表 {plateWide}，全图 {mapWide}");
         Assert.True(specials.All(n => n < mapWide), $"link:1 新地表 {string.Join("/", specials)}，全图 {mapWide}");
 
         // map-expand-25 段 A2（裁决 R3）：link:1:4 浮空岛 10 块平台、主题可以重复且没有高台，原"五个主题名两两不同"改为去重后恰是四种平台主题。

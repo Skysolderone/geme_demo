@@ -125,7 +125,7 @@ public class 信物遗址Tests(ITestOutputHelper output)
         Assert.Empty(small.RelicSites);
         string smallJson = MapFile.ToJson(small);
         Assert.DoesNotContain("RelicSites", smallJson, StringComparison.Ordinal);
-        Assert.Equal("8829A6AFD96B14834EB46DF4E4036F0CE8B2B295DC707D53AAE2347C82C789AA", MapFile.Digest(small));   // terrain-bonus 段 B 重钉（岩石写成 K、虚空写成 V，地形逐格不变；与 Sim map --out 导出文件按同一口径算出的摘要一致）：旧值 6A0ECAB53DCD1C15863F1243B5F1A8E6281893F5D2D3CBE2740169C12CCD6381
+        Assert.Equal("BF54303440970A75D87DD02E9B3ABA3BB6EEB6998638D3A36A5C276ECF1FF9B5", MapFile.Digest(small));   // 阶段 1 地貌重构（自然阶梯高地、古道、浅滩河岸与成片生态群落）重钉；旧值 8829A6AFD96B14834EB46DF4E4036F0CE8B2B295DC707D53AAE2347C82C789AA
         Assert.Empty(MapFile.FromJson(smallJson).RelicSites);
     }
 

@@ -304,7 +304,8 @@ public static partial class LinkMapGenerator
                 BoardTerrain[] boards = overlaySurfaces
                     ? OverlaySurfaces(layout.Boards, MapRandom.ForLinkSurfaces(mapSeed, players, tier))
                     : [.. layout.Boards];
-                MapData map = Assemble(id, players, tier, island, layout, boards, lowland, rocksAsSurface: true);
+                LandscapeOverlay landscape = SculptLandscape(island, layout, lowland, MapRandom.ForLinkLandscape(mapSeed, players, tier), tier);
+                MapData map = Assemble(id, players, tier, island, layout, boards, lowland, rocksAsSurface: true, landscape: landscape);
                 if (g.HasRelicSites)
                 {
                     // relic-sites 裁决 6：大图在成品上、校验之前用第四条流放信物遗址（消费顺序见 LinkMapGenerator.Sites.cs）；小图不派生这条流。
@@ -900,7 +901,8 @@ public static partial class LinkMapGenerator
         PlateLayout layout,
         IReadOnlyList<BoardTerrain> boards,
         Lowland lowland,
-        bool rocksAsSurface = false)
+        bool rocksAsSurface = false,
+        LandscapeOverlay? landscape = null)
     {
         ImmutableHashSet<Coord> rocks = [.. boards.SelectMany(b => b.Rocks), .. lowland.Rocks, .. lowland.RockClusters];
         var obstacles = ImmutableHashSet.CreateBuilder<Coord>();
@@ -918,14 +920,40 @@ public static partial class LinkMapGenerator
 
         // 岩石格与其余地表互不重叠（平台岩石只在中间带空格上、低地岩区不在水与岛缘、零星岩石不在林地与水上）；ToImmutableDictionary 遇重复键即抛，重叠是生成器缺陷。
         IEnumerable<KeyValuePair<Coord, Surface>> rockSurfaces = rocksAsSurface ? rocks.Order().Select(c => KeyValuePair.Create(c, Surface.Rock)) : [];
+        ImmutableDictionary<Coord, int> heights = layout.Plates
+            .SelectMany(p => p.Cells())
+            .ToImmutableDictionary(c => c, c => layout.Ramps.Contains(c) ? 1 : 2);
+        if (landscape is not null)
+        {
+            ImmutableDictionary<Coord, int>.Builder hb = heights.ToBuilder();
+            foreach ((Coord c, int hVal) in landscape.Heights)
+            {
+                hb.TryAdd(c, hVal);
+            }
+
+            heights = hb.ToImmutable();
+        }
+
+        ImmutableDictionary<Coord, Surface> surfaces = boards.SelectMany(b => b.Surfaces)
+            .Concat(lowland.Water.Select(c => KeyValuePair.Create(c, Surface.DeepWater)))
+            .Concat(lowland.Lakes.Select(c => KeyValuePair.Create(c, Surface.DeepWater)))
+            .Concat(lowland.Forest.Select(c => KeyValuePair.Create(c, Surface.Forest)))
+            .Concat(rockSurfaces)
+            .ToImmutableDictionary();
+        if (landscape is not null)
+        {
+            ImmutableDictionary<Coord, Surface>.Builder sb = surfaces.ToBuilder();
+            foreach ((Coord c, Surface sVal) in landscape.Surfaces)
+            {
+                sb.TryAdd(c, sVal);
+            }
+
+            surfaces = sb.ToImmutable();
+        }
+
         var terrain = new TerrainData(
-            layout.Plates.SelectMany(p => p.Cells()).ToImmutableDictionary(c => c, c => layout.Ramps.Contains(c) ? 1 : 2),
-            boards.SelectMany(b => b.Surfaces)
-                .Concat(lowland.Water.Select(c => KeyValuePair.Create(c, Surface.DeepWater)))
-                .Concat(lowland.Lakes.Select(c => KeyValuePair.Create(c, Surface.DeepWater)))
-                .Concat(lowland.Forest.Select(c => KeyValuePair.Create(c, Surface.Forest)))
-                .Concat(rockSurfaces)
-                .ToImmutableDictionary(),
+            heights,
+            surfaces,
             [.. boards.SelectMany(b => b.Bridges), .. lowland.Bridges],
             [.. boards.SelectMany(b => b.Fences)]);
 
