@@ -36,7 +36,7 @@ public sealed partial class Minimap : Control
     {
         CustomMinimumSize = new Vector2(SizePx, SizePx);
         MouseFilter = MouseFilterEnum.Stop;
-        TextureFilter = TextureFilterEnum.Nearest;
+        TextureFilter = TextureFilterEnum.Linear;
     }
 
     /// <summary>按当前世界刷新：底图只在地图尺寸 / 格数 / 棋盘清单 / 改造数变了才重画；棋子点与出生区框每次重取。</summary>
@@ -106,37 +106,269 @@ public sealed partial class Minimap : Control
 
     private Coord? CellAt(Vector2 pixel) => _board is null ? null : BoardGeometry.MinimapCellAt(pixel, _board.Width, _board.Height, Size);
 
-    /// <summary>小地图与新局面板大图缩略共用的暖海图卷羊皮纸底色（large-default 裁决 4：缩略复用本类的像素图与底色）。</summary>
-    public static readonly Color Backdrop = new(0.75f, 0.81f, 0.78f, 0.92f);
+    /// <summary>小地图与新局面板大图缩略共用的暖海图卷羊皮纸底色（与手绘海图、羊皮纸界面协调）。</summary>
+    public static readonly Color Backdrop = Color.Color8(224, 218, 200, 255);
+
+    private const int CartographyCellPx = 8;
 
     /// <summary>
-    /// 地形色底图：每格一个像素，岛面按地表取地砖色（与 3D 地砖同一份 <see cref="BoardView.SurfaceTileColorOf"/>）、深水取水色、岛内障碍取障碍色、虚空透明（岛面判定与 3D 场景同一份 <see cref="BoardView.IslandCells"/>）。
-    /// 新局面板选大图时把同一张位图放大居中当整块大陆的缩略（large-default 裁决 4），不另写第二份绘制。
+    /// 连续双线性水彩手绘海图底图（每格 <see cref="CartographyCellPx"/>×<see cref="CartographyCellPx"/> 像素，含圆润海湾墨线、浅水外晕、自然流动的河道与生态区以及阶梯等高线）：
+    /// 小地图与新局面板大图共用同一张位图（行朝向由 <see cref="BoardGeometry.MinimapImageRow"/> 唯一决定）。
     /// </summary>
     public static ImageTexture BuildTerrain(DefaultBoardView board)
     {
-        var image = Image.CreateEmpty(board.Width, board.Height, false, Image.Format.Rgba8);
-        image.Fill(Colors.Transparent);
+        ArgumentNullException.ThrowIfNull(board);
+        int cols = board.Width;
+        int rows = board.Height;
+        int imgW = cols * CartographyCellPx;
+        int imgH = rows * CartographyCellPx;
+        var image = Image.CreateEmpty(imgW, imgH, false, Image.Format.Rgba8);
+
+        var inIsland = new bool[cols, rows];
+        var bridged = new bool[cols, rows];
+        var playable = new bool[cols, rows];
+        var heightAt = new int[cols, rows];
+        var surfaceAt = new Surface[cols, rows];
+        var cellColors = new Color[cols, rows];
+
+        Color parchment = Color.Color8(226, 220, 202);
+        Color bridgeColor = Color.Color8(204, 148, 92);
+        Color sceneryColor = TerrainPalette.Current.Obstacle.Lerp(parchment, 0.22f);
+
         HashSet<Coord> island = BoardView.IslandCells(board);
         foreach (BoardCellView cell in board.Cells)
         {
-            if (!island.Contains(cell.Coord))
+            int cx = cell.Coord.X;
+            int cy = cell.Coord.Y;
+            if (cx < 0 || cx >= cols || cy < 0 || cy >= rows || !island.Contains(cell.Coord))
             {
                 continue;
             }
 
-            Color color = cell.Surface == Surface.DeepWater ? (cell.HasBridge ? Visuals.BridgeDeck : Visuals.DeepWater)
-                : cell.Terrain != Terrain.Playable ? Visuals.TileObstacle
-                : BoardView.SurfaceTileColorOf(cell.Surface) ?? Visuals.TilePlayableGreen;
-            if (cell.Terrain == Terrain.Playable && cell.Height > 0)
-            {
-                color = color.Lightened(cell.Height == 1 ? 0.12f : 0.26f);
-            }
+            inIsland[cx, cy] = true;
+            bridged[cx, cy] = cell.HasBridge;
+            playable[cx, cy] = cell.Terrain == Terrain.Playable;
+            heightAt[cx, cy] = cell.Height;
+            surfaceAt[cx, cy] = cell.Surface;
+            cellColors[cx, cy] = cell.HasBridge ? bridgeColor
+                : cell.Terrain != Terrain.Playable ? sceneryColor
+                : BoardView.CartographyColorOf(cell.Surface);
+        }
 
-            image.SetPixel(cell.Coord.X, BoardGeometry.MinimapImageRow(cell.Coord.Y, board.Height), color);
+        Color seaParchment = Color.Color8(224, 218, 198);
+        Color seaHalo = Color.Color8(176, 214, 212);
+        Color coastInk = Color.Color8(78, 62, 48);
+        Color beachSand = Color.Color8(236, 224, 186);
+        Color riverWater = BoardView.CartographyColorOf(Surface.DeepWater);
+        Color riverRipple = Color.Color8(152, 214, 238);
+        Color riverBankInk = Color.Color8(66, 122, 148);
+        Color bridgeSeam = Color.Color8(142, 92, 52);
+        Color contourLow = Color.Color8(112, 88, 66);
+        Color contourHigh = Color.Color8(72, 54, 40);
+        Color vignettePaper = Color.Color8(202, 190, 166);
+
+        // 预先统计岛外近海 halo（距离 1..2），让湾口外缘带一层轻盈浅海晕染。
+        var coastDist = new int[cols, rows];
+        for (int cy = 0; cy < rows; cy++)
+        {
+            for (int cx = 0; cx < cols; cx++)
+            {
+                if (inIsland[cx, cy])
+                {
+                    continue;
+                }
+
+                int best = 3;
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    int ny = cy + dy;
+                    if (ny < 0 || ny >= rows)
+                    {
+                        continue;
+                    }
+
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        int nx = cx + dx;
+                        if (nx >= 0 && nx < cols && inIsland[nx, ny])
+                        {
+                            best = Math.Min(best, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                        }
+                    }
+                }
+
+                coastDist[cx, cy] = best;
+            }
+        }
+
+        bool IsLandAt(int x, int y) => x >= 0 && x < cols && y >= 0 && y < rows && inIsland[x, y];
+        bool IsRiverAt(int x, int y) => IsLandAt(x, y) && surfaceAt[x, y] == Surface.DeepWater && !bridged[x, y];
+        int ClampX(int x) => Math.Clamp(x, 0, cols - 1);
+        int ClampY(int y) => Math.Clamp(y, 0, rows - 1);
+
+        for (int cy = 0; cy < rows; cy++)
+        {
+            int imgRow = BoardGeometry.MinimapImageRow(cy, rows);
+            int y0 = imgRow * CartographyCellPx;
+            for (int cx = 0; cx < cols; cx++)
+            {
+                int x0 = cx * CartographyCellPx;
+                bool hasBridge = bridged[cx, cy];
+                bool isForest = inIsland[cx, cy] && playable[cx, cy] && surfaceAt[cx, cy] == Surface.Forest;
+                float edgeBorderX = Math.Min(cx, cols - 1 - cx);
+                float edgeBorderY = Math.Min(cy, rows - 1 - cy);
+                float edgeBorder = Math.Min(edgeBorderX, edgeBorderY);
+
+                for (int py = 0; py < CartographyCellPx; py++)
+                {
+                    int gy = y0 + py;
+                    float fy = 0.5f - ((py + 0.5f) / CartographyCellPx);
+                    int sy = fy >= 0f ? 1 : -1;
+                    float ty = Math.Abs(fy);
+
+                    for (int px = 0; px < CartographyCellPx; px++)
+                    {
+                        int gx = x0 + px;
+                        float fx = ((px + 0.5f) / CartographyCellPx) - 0.5f;
+                        int sx = fx >= 0f ? 1 : -1;
+                        float tx = Math.Abs(fx);
+
+                        float w00 = (1f - tx) * (1f - ty);
+                        float w10 = tx * (1f - ty);
+                        float w01 = (1f - tx) * ty;
+                        float w11 = tx * ty;
+
+                        int x1 = cx + sx;
+                        int y1 = cy + sy;
+
+                        float land00 = IsLandAt(cx, cy) ? 1f : 0f;
+                        float land10 = IsLandAt(x1, cy) ? 1f : 0f;
+                        float land01 = IsLandAt(cx, y1) ? 1f : 0f;
+                        float land11 = IsLandAt(x1, y1) ? 1f : 0f;
+                        float landField = (w00 * land00) + (w10 * land10) + (w01 * land01) + (w11 * land11);
+
+                        float river00 = IsRiverAt(cx, cy) ? 1f : 0f;
+                        float river10 = IsRiverAt(x1, cy) ? 1f : 0f;
+                        float river01 = IsRiverAt(cx, y1) ? 1f : 0f;
+                        float river11 = IsRiverAt(x1, y1) ? 1f : 0f;
+                        float riverField = (w00 * river00) + (w10 * river10) + (w01 * river01) + (w11 * river11);
+
+                        float e00 = IsLandAt(cx, cy) ? heightAt[cx, cy] : 0f;
+                        float e10 = IsLandAt(x1, cy) ? heightAt[x1, cy] : 0f;
+                        float e01 = IsLandAt(cx, y1) ? heightAt[cx, y1] : 0f;
+                        float e11 = IsLandAt(x1, y1) ? heightAt[x1, y1] : 0f;
+                        float elevField = (w00 * e00) + (w10 * e10) + (w01 * e01) + (w11 * e11);
+
+                        uint hash = unchecked((uint)((gx * 2654435761u) ^ (gy * 1597334677u)));
+                        float paperGrain = ((int)(hash & 7) - 3.5f) * 0.0045f;
+
+                        Color outColor;
+                        if (landField < 0.44f)
+                        {
+                            float halo = Math.Clamp((landField - 0.04f) / 0.40f, 0f, 1f);
+                            float distBoost = !inIsland[cx, cy] && coastDist[cx, cy] == 1 ? 0.35f
+                                : !inIsland[cx, cy] && coastDist[cx, cy] == 2 ? 0.14f
+                                : 0f;
+                            outColor = seaParchment.Lerp(seaHalo, Math.Clamp(Math.Max(halo * 0.72f, distBoost), 0f, 1f));
+                            if (py == 3 && px is >= 2 and <= 5 && ((cx * 3 + cy * 5) & 7) == 0 && coastDist[cx, cy] >= 2)
+                            {
+                                outColor = outColor.Lightened(0.03f);
+                            }
+                        }
+                        else if (landField < 0.53f)
+                        {
+                            outColor = coastInk;
+                        }
+                        else
+                        {
+                            // 水彩地表色在非河流陆地间柔滑过渡，避开河道蓝染进草地。
+                            Color sumCol = Colors.Black;
+                            float sumW = 0f;
+                            Accum(cx, cy, w00);
+                            Accum(x1, cy, w10);
+                            Accum(cx, y1, w01);
+                            Accum(x1, y1, w11);
+                            Color landColor = sumW > 0.001f ? new Color(sumCol.R / sumW, sumCol.G / sumW, sumCol.B / sumW, 1f) : cellColors[cx, cy];
+
+                            void Accum(int bx, int by, float bw)
+                            {
+                                if (IsLandAt(bx, by) && !IsRiverAt(bx, by))
+                                {
+                                    sumCol += cellColors[bx, by] * bw;
+                                    sumW += bw;
+                                }
+                            }
+
+                            if (landField < 0.63f)
+                            {
+                                float beachT = 1f - ((landField - 0.53f) / 0.10f);
+                                landColor = landColor.Lerp(beachSand, beachT * 0.48f);
+                            }
+
+                            if (isForest && !hasBridge && px is >= 2 and <= 5 && py is >= 2 and <= 5)
+                            {
+                                int d2 = ((px - 3) * (px - 3)) + ((py - 3) * (py - 3));
+                                if (d2 <= 3)
+                                {
+                                    landColor = px <= 3 && py <= 3 ? landColor.Lightened(0.08f) : landColor.Darkened(0.16f);
+                                }
+                            }
+
+                            // 地形坡度受光 + 海拔微提亮 + 手绘等高线
+                            int eW = heightAt[ClampX(cx - 1), cy];
+                            int eE = heightAt[ClampX(cx + 1), cy];
+                            int eS = heightAt[cx, ClampY(cy - 1)];
+                            int eN = heightAt[cx, ClampY(cy + 1)];
+                            float hillShade = ((eE - eW) + (eS - eN)) * 0.022f;
+                            landColor = AdjustColor(landColor, (elevField * 0.048f) + hillShade);
+
+                            if (MathF.Abs(elevField - 1.48f) < 0.065f)
+                            {
+                                landColor = landColor.Lerp(contourHigh, 0.72f);
+                            }
+                            else if (MathF.Abs(elevField - 0.52f) < 0.055f)
+                            {
+                                landColor = landColor.Lerp(contourLow, 0.55f);
+                            }
+
+                            // 河流与木桥：平滑曲线河道，桥梁带暖木板纹理。
+                            if (hasBridge)
+                            {
+                                outColor = (py is 2 or 5 || px == 0 || px == CartographyCellPx - 1) ? bridgeSeam : bridgeColor;
+                            }
+                            else if (riverField >= 0.48f)
+                            {
+                                outColor = riverWater;
+                                if (py == 3 && px is >= 2 and <= 5)
+                                {
+                                    outColor = outColor.Lerp(riverRipple, 0.35f);
+                                }
+                            }
+                            else if (riverField >= 0.40f)
+                            {
+                                outColor = landColor.Lerp(riverBankInk, 0.58f);
+                            }
+                            else
+                            {
+                                outColor = landColor;
+                            }
+                        }
+
+                        outColor = AdjustColor(outColor, paperGrain);
+                        if (edgeBorder < 2.5f)
+                        {
+                            outColor = outColor.Lerp(vignettePaper, (2.5f - edgeBorder) / 2.5f * 0.16f);
+                        }
+
+                        image.SetPixel(gx, gy, outColor);
+                    }
+                }
+            }
         }
 
         return ImageTexture.CreateFromImage(image);
+
+        static Color AdjustColor(Color baseColor, float delta) => delta >= 0f ? baseColor.Lightened(delta) : baseColor.Darkened(-delta);
     }
 
     /// <inheritdoc/>

@@ -1347,6 +1347,27 @@ public sealed partial class BoardView : Node3D
         _ => null,
     };
 
+    /// <summary>大图选点与小地图共用的手绘海图配色：从当前 3D 色板派生并向暖羊皮纸柔化 14%，确保 3D 战场与 2D 海图同一套色调语言。</summary>
+    internal static Color CartographyColorOf(Surface surface)
+    {
+        TerrainPalette palette = TerrainPalette.Current;
+        Color parchment = Color.Color8(236, 228, 206);
+        Color raw = surface switch
+        {
+            Surface.Grass => palette.GrassPatchA,
+            Surface.Forest => palette.Forest,
+            Surface.Road => palette.Road,
+            Surface.Desert => palette.Desert,
+            Surface.Marsh => palette.Marsh,
+            Surface.Crag => palette.Crag,
+            Surface.Shallows => palette.Shallows,
+            Surface.Rock => palette.Rock,
+            Surface.DeepWater => palette.DeepWater,
+            _ => palette.GrassPatchA,
+        };
+        return raw.Lerp(parchment, 0.14f);
+    }
+
     /// <summary>岛面格：判定唯一在视图模型（<see cref="ShoreScenery.IslandCells"/>，shore-islets 自此处挪过去、逐位同口径），3D 场景与小地图共用。</summary>
     internal static HashSet<Coord> IslandCells(DefaultBoardView board) => ShoreScenery.IslandCells(board);
 

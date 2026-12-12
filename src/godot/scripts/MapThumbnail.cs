@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using Godot;
 using Siege.Core.Board;
@@ -15,6 +16,7 @@ namespace Siege.Godot;
 public sealed partial class MapThumbnail : Control
 {
     private DefaultBoardView? _board;
+    private HashSet<Coord>? _island;
     private bool _interactive;
     private Coord? _hover;
     private bool _hoverLegal;
@@ -23,8 +25,8 @@ public sealed partial class MapThumbnail : Control
     private ImmutableArray<bool> _mask = [];
     private ImageTexture? _maskTexture;
 
-    /// <summary>不可插格的压暗色（relic-zones 裁决 1）：半透明墨色盖在缩略上，可插格保持原色。</summary>
-    private static readonly Color Blocked = new(0.05f, 0.04f, 0.08f, 0.62f);
+    /// <summary>岛内不可插旗格的轻度羊皮纸褐纱柔暗色（海域虚空与合法插旗格全透明，保持地图明快可读）。</summary>
+    private static readonly Color Blocked = new(0.24f, 0.18f, 0.12f, 0.28f);
 
     /// <summary>压暗层纹理的像素尺寸（自检探针：须等于地图画布尺寸；没有压暗层为 0）。</summary>
     public Vector2I MaskSize => _maskTexture is null ? Vector2I.Zero : new Vector2I(_maskTexture.GetWidth(), _maskTexture.GetHeight());
@@ -38,7 +40,7 @@ public sealed partial class MapThumbnail : Control
     public MapThumbnail()
     {
         MouseFilter = MouseFilterEnum.Stop;
-        TextureFilter = TextureFilterEnum.Nearest;   // 压暗层每格一个像素，放大不糊（与底下的地形像素图同口径）
+        TextureFilter = TextureFilterEnum.Linear;
     }
 
     /// <summary>
@@ -48,15 +50,20 @@ public sealed partial class MapThumbnail : Control
     /// </summary>
     public void Refresh(DefaultBoardView? board, bool interactive, Coord? hover, bool hoverLegal, Coord? picked, int reach, ImmutableArray<bool> mask, int maskWidth, int maskHeight)
     {
+        if (board != _board)
+        {
+            _island = board is null ? null : BoardView.IslandCells(board);
+        }
+
         if (!interactive || board is null || mask.IsDefaultOrEmpty)
         {
             _mask = [];
             _maskTexture = null;
         }
-        else if (mask != _mask)
+        else if (mask != _mask || _board != board)
         {
             _mask = mask;
-            _maskTexture = BuildMask(mask, maskWidth, maskHeight);
+            _maskTexture = BuildMask(mask, _island, maskWidth, maskHeight);
         }
 
         _board = board;
@@ -121,10 +128,11 @@ public sealed partial class MapThumbnail : Control
             return;
         }
 
-        // 先压暗不可插格（relic-zones 裁决 1），再画遗址（稀有只画区域）与框——区域和框都要压在暗层之上才看得清。
+        // 先给岛内不可插旗格蒙上轻度褐纱，再描出可插旗区的暖金手绘界线，最后画信物遗址与交互框。
         if (_interactive && _maskTexture is not null)
         {
             DrawTextureRect(_maskTexture, new Rect2(Vector2.Zero, Size), false);
+            DrawLegalZoneContours();
         }
 
         Minimap.DrawRelicSites(this, _board.RelicSites, PixelOf, Size.X / Math.Max(1, _board.Width), _board.Width, _board.Height);
@@ -166,18 +174,78 @@ public sealed partial class MapThumbnail : Control
         DrawRect(new Rect2(c, d - c), color, false, width);
     }
 
-    /// <summary>压暗层：每格一个像素（北在上，与 <see cref="Minimap.BuildTerrain"/> 同一朝向），不可插格为 <see cref="Blocked"/>、可插格透明。</summary>
-    private static ImageTexture BuildMask(ImmutableArray<bool> mask, int width, int height)
+    private void DrawLegalZoneContours()
     {
-        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        image.Fill(Blocked);
-        for (int y = 0; y < height; y++)
+        if (_board is null || _mask.IsDefaultOrEmpty)
         {
-            for (int x = 0; x < width; x++)
+            return;
+        }
+
+        int cols = _board.Width;
+        int rows = _board.Height;
+        if (_mask.Length != cols * rows)
+        {
+            return;
+        }
+
+        bool Legal(int x, int y) => x >= 0 && x < cols && y >= 0 && y < rows && _mask[(y * cols) + x];
+
+        var segments = new List<(Vector2 A, Vector2 B)>();
+        for (int y = 0; y < rows; y++)
+        {
+            for (int x = 0; x < cols; x++)
             {
-                if (mask[(y * width) + x])
+                if (!Legal(x, y))
                 {
-                    image.SetPixel(x, BoardGeometry.MinimapImageRow(y, height), Colors.Transparent);
+                    continue;
+                }
+
+                if (!Legal(x, y + 1))
+                {
+                    segments.Add((PixelOf(x, y + 1), PixelOf(x + 1, y + 1)));
+                }
+
+                if (!Legal(x, y - 1))
+                {
+                    segments.Add((PixelOf(x, y), PixelOf(x + 1, y)));
+                }
+
+                if (!Legal(x - 1, y))
+                {
+                    segments.Add((PixelOf(x, y), PixelOf(x, y + 1)));
+                }
+
+                if (!Legal(x + 1, y))
+                {
+                    segments.Add((PixelOf(x + 1, y), PixelOf(x + 1, y + 1)));
+                }
+            }
+        }
+
+        foreach ((Vector2 a, Vector2 b) in segments)
+        {
+            DrawLine(a, b, Ui.Ink, 3.6f);
+        }
+
+        foreach ((Vector2 a, Vector2 b) in segments)
+        {
+            DrawLine(a, b, Ui.PanelTop, 1.8f);
+        }
+    }
+
+    /// <summary>柔暗遮罩：仍严格保持画布像素尺寸，海域与可插格透明，只对岛内不可插旗格叠 <see cref="Blocked"/>。</summary>
+    private static ImageTexture BuildMask(ImmutableArray<bool> mask, HashSet<Coord>? island, int cols, int rows)
+    {
+        var image = Image.CreateEmpty(cols, rows, false, Image.Format.Rgba8);
+        image.Fill(Colors.Transparent);
+        for (int y = 0; y < rows; y++)
+        {
+            for (int x = 0; x < cols; x++)
+            {
+                bool inIsland = island is null || island.Contains(new Coord(x, y));
+                if (inIsland && !mask[(y * cols) + x])
+                {
+                    image.SetPixel(x, BoardGeometry.MinimapImageRow(y, rows), Blocked);
                 }
             }
         }

@@ -29,6 +29,7 @@ public sealed partial class Hud
     private Label _mapIntroText = null!;
     private Control? _selectRoot;
     private PanelContainer? _selectPanel;
+    private PanelContainer? _mapThumbnailCard;
     private AspectRatioContainer? _mapThumbnailFrame;
     private TextureRect? _mapThumbnail;
     private MapThumbnail? _mapThumbnailOverlay;
@@ -126,6 +127,10 @@ public sealed partial class Hud
         }
 
         _mapThumbnailFrame!.Visible = thumbnail is not null;
+        if (_mapThumbnailCard is not null)
+        {
+            _mapThumbnailCard.Visible = thumbnail is not null;
+        }
         if (thumbnail is not null && thumbnail.GetHeight() > 0)
         {
             _mapThumbnailFrame.Ratio = (float)thumbnail.GetWidth() / thumbnail.GetHeight();
@@ -209,6 +214,7 @@ public sealed partial class Hud
             _selectRoot.QueueFree();
             _selectRoot = null;
             _selectPanel = null;
+            _mapThumbnailCard = null;
             _mapThumbnailFrame = null;
             _mapThumbnail = null;
             _mapThumbnailOverlay = null;
@@ -233,8 +239,43 @@ public sealed partial class Hud
             MoveChild(_settingsRoot, GetChildCount() - 1);   // 设置页先于首页搭好时（--settings、从带入面板返回）仍盖在首页之上
         }
 
-        // 大图整块大陆的缩略（large-default 裁决 4）：占面板右侧整片画幅（底部留一行给悬停读数），按位图宽高比取最大的居中矩形，底色与小地图同一份、像素图最近邻放大（每格一个像素，不糊）。
-        // 只搭一次、刷新时换纹理与显隐（自检每帧比对游离节点数，不能重建）。鼠标与像素 ↔ 格换算只在叠层 MapThumbnail（relic-sites 裁决 1，经 BoardGeometry 那一份映射）。面板在它之后加入，盖在上层。
+        // 右侧整块大陆海图预览卡：与左侧同套羊皮纸 × 深板岩木 9-slice 边框（内含深木顶栏+图例、高清手绘海图框、深木底部悬停读数条）。
+        (PanelContainer mapCard, VBoxContainer mapCardBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space2);
+        mapCard.AnchorLeft = 0f;
+        mapCard.AnchorTop = 0f;
+        mapCard.AnchorRight = 1f;
+        mapCard.AnchorBottom = 1f;
+        mapCard.OffsetLeft = 388f;
+        mapCard.OffsetTop = 14f;
+        mapCard.OffsetRight = -14f;
+        mapCard.OffsetBottom = -14f;
+        mapCard.MouseFilter = Control.MouseFilterEnum.Ignore;
+        mapCard.Visible = false;
+        _selectRoot.AddChild(mapCard);
+        _mapThumbnailCard = mapCard;
+        mapCardBody.AddThemeConstantOverride("separation", UiTheme.Space2);
+
+        (PanelContainer mapHeader, VBoxContainer mapHeaderBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        mapHeader.MouseFilter = Control.MouseFilterEnum.Ignore;
+        var headerRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        headerRow.AddThemeConstantOverride("separation", UiTheme.Space3);
+        Label chartTitle = Ui.Text("大陆海图 · 点击选点插旗", Ui.PanelTop, UiTheme.BodyFontPx + 2);
+        chartTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        chartTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        chartTitle.VerticalAlignment = VerticalAlignment.Center;
+        headerRow.AddChild(chartTitle);
+
+        var legend = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        legend.AddThemeConstantOverride("separation", 12);
+        AddLegendItem(legend, "可插旗", Ui.PanelTop, hollow: false);
+        AddLegendItem(legend, "普通遗址", Colors.White, hollow: false);
+        AddLegendItem(legend, "稀有区域", Visuals.RelicForecast, hollow: true);
+        headerRow.AddChild(legend);
+        mapHeaderBody.AddChild(headerRow);
+        mapCardBody.AddChild(mapHeader);
+
+        // 大图整块大陆的缩略（large-default 裁决 4）：占海图卡中央画幅，按位图宽高比取最大的居中矩形。
+        // 只搭一次、刷新时换纹理与显隐（自检每帧比对游离节点数，不能重建）。鼠标与像素 ↔ 格换算只在叠层 MapThumbnail（经 BoardGeometry 那一份映射）。
         _mapThumbnailFrame = new AspectRatioContainer
         {
             Name = "MapThumbnail",
@@ -242,23 +283,17 @@ public sealed partial class Hud
             StretchMode = AspectRatioContainer.StretchModeEnum.Fit,
             AlignmentHorizontal = AspectRatioContainer.AlignmentMode.Center,
             AlignmentVertical = AspectRatioContainer.AlignmentMode.Center,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Visible = false,
         };
-        _mapThumbnailFrame.AnchorLeft = 0f;
-        _mapThumbnailFrame.AnchorTop = 0f;
-        _mapThumbnailFrame.AnchorRight = 1f;
-        _mapThumbnailFrame.AnchorBottom = 1f;
-        _mapThumbnailFrame.OffsetLeft = 388f;
-        _mapThumbnailFrame.OffsetTop = 14f;
-        _mapThumbnailFrame.OffsetRight = -14f;
-        _mapThumbnailFrame.OffsetBottom = -48f;
         _mapThumbnailFrame.AddChild(new ColorRect { Color = Minimap.Backdrop, MouseFilter = Control.MouseFilterEnum.Ignore });
         _mapThumbnail = new TextureRect
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         _mapThumbnailFrame.AddChild(_mapThumbnail);
@@ -266,23 +301,17 @@ public sealed partial class Hud
         _mapThumbnailOverlay.CellHovered += cell => MapThumbnailHovered?.Invoke(cell);
         _mapThumbnailOverlay.CellClicked += cell => MapThumbnailClicked?.Invoke(cell);
         _mapThumbnailFrame.AddChild(_mapThumbnailOverlay);
-        _selectRoot.AddChild(_mapThumbnailFrame);
+        mapCardBody.AddChild(_mapThumbnailFrame);
 
-        // 缩略下方一行：悬停格的坐标与合规 / 不合规原因（或"先在地图上点一格插旗"），深木缎带背景确保亮空或浅图之上高对比可读。
+        // 缩略下方一行：悬停格的坐标与合规 / 不合规原因（收进海图卡底部深板岩木带）。
+        (PanelContainer hoverBar, VBoxContainer hoverBarBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space1);
+        hoverBar.MouseFilter = Control.MouseFilterEnum.Ignore;
         _mapHoverText = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.BodyFontPx, wrap: true);
-        _mapHoverText.ThemeTypeVariation = Ui.HintLabelVariation;
         _mapHoverText.HorizontalAlignment = HorizontalAlignment.Center;
         _mapHoverText.MouseFilter = Control.MouseFilterEnum.Ignore;
-        _mapHoverText.AnchorLeft = 0f;
-        _mapHoverText.AnchorTop = 1f;
-        _mapHoverText.AnchorRight = 1f;
-        _mapHoverText.AnchorBottom = 1f;
-        _mapHoverText.OffsetLeft = 388f;
-        _mapHoverText.OffsetTop = -44f;
-        _mapHoverText.OffsetRight = -14f;
-        _mapHoverText.OffsetBottom = -10f;
         _mapHoverText.Visible = false;
-        _selectRoot.AddChild(_mapHoverText);
+        hoverBarBody.AddChild(_mapHoverText);
+        mapCardBody.AddChild(hoverBar);
 
         // 面板靠左、上下锚定（home-settings R1：1600×900 下底边 = 886，「开始」不出视口）：羊皮纸主面板配深板岩木顶栏。
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space2);
@@ -429,5 +458,35 @@ public sealed partial class Hud
         Ui.Primary(_mapStart);
         _mapStart.Pressed += () => MapStartPressed?.Invoke();
         body.AddChild(_mapStart);
+    }
+
+    private static void AddLegendItem(HBoxContainer parent, string text, Color color, bool hollow)
+    {
+        var item = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        item.AddThemeConstantOverride("separation", 5);
+        var chip = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(12f, 12f),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        chip.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = hollow ? new Color(color, 0.22f) : color,
+            BorderColor = hollow ? color : Ui.Ink,
+            BorderWidthLeft = 2,
+            BorderWidthTop = 2,
+            BorderWidthRight = 2,
+            BorderWidthBottom = 2,
+            CornerRadiusTopLeft = 2,
+            CornerRadiusTopRight = 2,
+            CornerRadiusBottomRight = 2,
+            CornerRadiusBottomLeft = 2,
+        });
+        item.AddChild(chip);
+        Label caption = Ui.Text(text, Ui.SecondaryMutedText, UiTheme.BodyFontPx - 2);
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        item.AddChild(caption);
+        parent.AddChild(item);
     }
 }

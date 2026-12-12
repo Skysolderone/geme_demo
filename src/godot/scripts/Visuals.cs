@@ -777,8 +777,8 @@ public static class Visuals
                         float core = 0.45 * smoothstep(0.95, 0.98, max(a, b) * 0.5 + 0.5);
                         float glint = 0.42 * smoothstep(0.76, 0.96, c);
                         float shimmer = 0.10 * (0.5 + 0.5 * sin(world.x * 1.1 + world.z * 1.3 + t * 0.7));
-                        ALBEDO = mix(vec3(0.56, 0.92, 0.95), vec3(0.99, 1.00, 0.98), clamp(ribbonA + core + glint, 0.0, 1.0));
-                        ALPHA = clamp(ribbonA + ribbonB + glint + shimmer, 0.0, 1.0) * foam.a * dim;
+                        ALBEDO = mix(vec3(0.66, 0.90, 0.94), vec3(0.97, 0.98, 0.95), clamp(ribbonA + core + glint, 0.0, 1.0));
+                        ALPHA = clamp(ribbonA + ribbonB + glint + shimmer, 0.0, 1.0) * foam.a * dim * 0.72;
                     }
                     """,
             },
