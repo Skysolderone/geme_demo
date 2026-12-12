@@ -26,11 +26,11 @@ public sealed class 新玩法信物效果Tests
         SimulConflict conflict = Assert.Single(flow.ResolveRound().Conflicts);
 
         SimulConflictEntrant p0 = conflict.EntrantOf(P0);
-        Assert.Equal((1, 1, 1, 3), (p0.BasePower, p0.Support, p0.RelicBonus, p0.Power));
-        Assert.Equal((0, 2), (conflict.EntrantOf(P1).RelicBonus, conflict.EntrantOf(P1).Power));
+        Assert.Equal((2, 1, 1, 4), (p0.BasePower, p0.Support, p0.RelicBonus, p0.Power));
+        Assert.Equal((0, 3), (conflict.EntrantOf(P1).RelicBonus, conflict.EntrantOf(P1).Power));
         Assert.Equal(P0, conflict.Winner);
         Assert.Empty(conflict.Rolls);
-        Assert.Equal("E5：P0 3 : P1 2，P0 胜", conflict.Describe());
+        Assert.Equal("E5：P0 4 : P1 3，P0 胜", conflict.Describe());
     }
 
     [Fact]

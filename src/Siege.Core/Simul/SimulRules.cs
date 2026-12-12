@@ -38,8 +38,8 @@ public static class SimulRules
         _ => throw new ArgumentOutOfRangeException(nameof(players), players, "新玩法只支持 2–4 人局。"),
     };
 
-    /// <summary>冲突的基础战力（G1）：取现有基础军势（堡垒 4，其余 1）。</summary>
-    public static int BasePower(PieceType type) => PieceEffects.BasePower(type);
+    /// <summary>冲突的基础战力（simul-unit-redesign：取新玩法 8 单位未校准基础冲突战力）。</summary>
+    public static int BasePower(PieceType type) => SimulUnitCatalog.BaseConflictPower(type);
 
     /// <summary>八邻禁落的"区"（K3）：所在出生岛（出生座位整块）的编号；不在任何出生岛内为 <see cref="PublicZone"/>。</summary>
     public static int ZoneOf(MapData map, Coord c)
@@ -96,6 +96,11 @@ public static class SimulRules
         {
             Coord c = p.Coord;
             string at = c.ToNotation();
+            if (!SimulUnitCodec.IsValidCarrier(p.Type))
+            {
+                issues.Add(new SimulBatchIssue(SimulRejectKind.UnsupportedUnitType, c, $"{at} 的单位类型 {p.Type} 不属于新玩法 8 种专属单位。"));
+            }
+
             if (!s0.Contains(c))
             {
                 issues.Add(new SimulBatchIssue(SimulRejectKind.OutOfRange, c, $"{at} 不在地图上。"));
@@ -122,6 +127,11 @@ public static class SimulRules
             if (p.AttachCarried is not null)
             {
                 issues.Add(new SimulBatchIssue(SimulRejectKind.RelicNotAllowed, c, $"{at} 挂了带入信物：新玩法的带入信物开局直接入槽，不挂在单位上。"));
+            }
+
+            if (p.Edit is not null)
+            {
+                issues.Add(new SimulBatchIssue(SimulRejectKind.ManualEditNotAllowed, c, $"{at} 不能手动携带地形改造：新玩法已改为多子协同自动改地。"));
             }
         }
 
@@ -154,30 +164,12 @@ public static class SimulRules
             }
         }
 
-        IReadOnlySet<Coord>? editScope = null;
-        var edits = new HashSet<TerrainEdit>();
         foreach (Placement p in placements)
         {
-            if (p.Edit is not { } edit)
+            if (p.Edit is not null)
             {
-                continue;
-            }
-
-            if (p.Type != PieceType.Artisan)
-            {
-                issues.Add(new SimulBatchIssue(SimulRejectKind.EditNotArtisan, p.Coord, $"{p.Coord.ToNotation()} 不是匠人，不能带地形改造。"));
-                continue;
-            }
-
-            editScope ??= PublicRules.EditScope(s0, birthZone, round);
-            if (TerrainEditRules.Reject(s0.Map, p.Coord, edit, editScope) is { } reason)
-            {
-                issues.Add(new SimulBatchIssue(SimulRejectKind.EditIllegal, p.Coord, $"{p.Coord.ToNotation()} 的改造 {edit} 不合法：{reason}"));
-            }
-
-            if (!edits.Add(edit))
-            {
-                issues.Add(new SimulBatchIssue(SimulRejectKind.EditDuplicate, p.Coord, $"改造 {edit} 在本回合批次里出现了两次。"));
+                // 已在上方按 ManualEditNotAllowed 记录，不再重复按旧匠人规则判定。
+                break;
             }
         }
 
@@ -228,18 +220,21 @@ public static class SimulRules
                 });
 
     /// <summary>
-    /// 同格冲突（v0.1 §6.5 / §11.3）：在基础战力 + S0 支援数之上，按插槽顺序依次应用生效信物（战鼓 +1、军旗 ×2）。
+    /// 同格冲突（v0.1 §6.5 / §11.3；simul-unit-redesign）：在基础战力 + S0 物理支援数（扣除被敌方生机林域/熔炉阻断者，哨塔额外 +1）
+    /// + S0 动态场域格位修正（敌火廊 −2、敌烽火警戒 −1、己星穹 +2，铁壁免疫火廊）之上，按插槽顺序依次应用生效信物（战鼓 +1、军旗 ×2）。
     /// </summary>
     public static ImmutableArray<SimulConflict> ResolveConflicts(
         GameBoard s0,
         IEnumerable<SimulRevealedBatch> batches,
         RandomStream dice,
-        Func<PlayerId, ImmutableArray<(int Slot, int RelicId, RelicKind Kind)>>? orderedRelics)
+        Func<PlayerId, ImmutableArray<(int Slot, int RelicId, RelicKind Kind)>>? orderedRelics,
+        SimulFieldMap? s0Field = null)
     {
         ArgumentNullException.ThrowIfNull(s0);
         ArgumentNullException.ThrowIfNull(batches);
         ArgumentNullException.ThrowIfNull(dice);
 
+        SimulFieldMap resolvedField = s0Field ?? SimulFieldMap.Compute(s0);
         var byCell = new SortedDictionary<Coord, List<(PlayerId Player, PieceType Type)>>();
         foreach (SimulRevealedBatch batch in batches)
         {
@@ -265,7 +260,7 @@ public static class SimulRules
 
             ImmutableArray<SimulConflictEntrant> entrants =
             [
-                .. entries.OrderBy(e => e.Player).Select(e => BuildEntrant(s0, cell, e.Player, e.Type, orderedRelics)),
+                .. entries.OrderBy(e => e.Player).Select(e => BuildEntrant(s0, resolvedField, cell, e.Player, e.Type, orderedRelics)),
             ];
             int top = entrants.Max(e => e.Power);
             List<PlayerId> contenders = [.. entrants.Where(e => e.Power == top).Select(e => e.Player)];
@@ -286,6 +281,7 @@ public static class SimulRules
 
     private static SimulConflictEntrant BuildEntrant(
         GameBoard s0,
+        SimulFieldMap s0Field,
         Coord cell,
         PlayerId player,
         PieceType type,
@@ -293,18 +289,46 @@ public static class SimulRules
     {
         int basePower = BasePower(type);
         ImmutableArray<Coord> supportCells = SupportCellsOf(s0, player, cell);
-        int support = supportCells.Length;
         var steps = ImmutableArray.CreateBuilder<SimulConflictStep>();
         int current = basePower;
         steps.Add(new SimulConflictStep("base", "基础战力", "base", basePower, 0, current));
 
+        int supportTotal = 0;
         foreach (Coord src in supportCells)
         {
-            int next = current + 1;
-            steps.Add(new SimulConflictStep("support", $"{src.ToNotation()} 支援", "add", 1, current, next, SourceCell: src));
+            if (s0Field.IsSupportBlocked(player, src))
+            {
+                continue;
+            }
+
+            int delta = 1;
+            if (s0[src].Occupant is { } occ
+                && SimulUnitCodec.TryFromCarrier(occ.Type, out SimulUnitType unit)
+                && unit == SimulUnitType.Watchtower)
+            {
+                delta += SimulFieldMap.UncalibratedWatchtowerExtraSupport;
+            }
+
+            int next = current + delta;
+            string label = delta > 1 ? $"{src.ToNotation()} 哨塔支援" : $"{src.ToNotation()} 支援";
+            steps.Add(new SimulConflictStep("support", label, "add", delta, current, next, SourceCell: src));
+            current = next;
+            supportTotal += delta;
+        }
+
+        foreach ((string label, int delta) in s0Field.ConflictCellModifiers(player, cell))
+        {
+            int next = current + delta;
+            steps.Add(new SimulConflictStep("field", label, "add", delta, current, next));
             current = next;
         }
 
+        if (current < 0)
+        {
+            current = 0;
+        }
+
+        int beforeRelics = current;
         if (orderedRelics is not null)
         {
             foreach ((int slot, int relicId, RelicKind kind) in orderedRelics(player))
@@ -324,9 +348,9 @@ public static class SimulRules
             }
         }
 
-        return new SimulConflictEntrant(player, type, basePower, support)
+        return new SimulConflictEntrant(player, type, basePower, supportTotal)
         {
-            RelicBonus = current - (basePower + support),
+            RelicBonus = current - beforeRelics,
             Steps = steps.ToImmutable(),
             FinalPower = current,
         };
@@ -397,22 +421,31 @@ public static class SimulRules
     }
 
     /// <summary>
-    /// "只有本人落下"的推演盘面（J4 贪心 AI 的评价口径）：在 <paramref name="s0"/> 的副本上放下 <paramref name="player"/> 的全部 <paramref name="placements"/>（不含地形改造），
-    /// 提走非本人的无气整体，再移除本人仍然无气的整体（结算时它们会在别人的顺位上被提走）。不看任何别人的部署，不判冲突；零副作用。
+    /// "只有本人落下"的推演盘面（J4 贪心 AI 的评价口径；simul-unit-redesign）：
+    /// 在 <paramref name="s0"/> 的副本上放下 <paramref name="player"/> 的全部 <paramref name="placements"/>，
+    /// 触发多子永久改地，并按新玩法动态场域与链式围杀移除无气整体；零副作用。
     /// </summary>
-    public static GameBoard ProjectAlone(GameBoard s0, PlayerId player, IEnumerable<Placement> placements)
+    public static GameBoard ProjectAlone(GameBoard s0, PlayerId player, IEnumerable<Placement> placements, int birthZone = 0, int round = 4) =>
+        ProjectAloneWithField(s0, player, placements, birthZone, round).Board;
+
+    /// <summary>同 <see cref="ProjectAlone"/>，并一并返回终算动态场域与整体配列以供 AI 估值复用，避免重复计算。</summary>
+    internal static (GameBoard Board, SimulFieldMap Field, ImmutableArray<Group> Groups) ProjectAloneWithField(
+        GameBoard s0, PlayerId player, IEnumerable<Placement> placements, int birthZone = 0, int round = 4)
     {
         ArgumentNullException.ThrowIfNull(s0);
         ArgumentNullException.ThrowIfNull(placements);
         GameBoard board = s0.Clone();
+        var landed = ImmutableArray.CreateBuilder<SimulLanded>();
         foreach (Placement p in placements)
         {
             board.Place(p.Coord, player, p.Type);
+            landed.Add(new SimulLanded(player, p));
         }
 
-        board.RemoveStones(CaptureResolver.FindCaptured(board, player).Select(s => s.Coord));
-        board.RemoveStones(board.GroupsOf(player).Where(board.IsCaptured).SelectMany(g => g.Stones));
-        return board;
+        (ImmutableArray<SimulTerraformOp> ops, _) = SimulTerraformResolver.Resolve(board, [player], landed.ToImmutable(), _ => birthZone, round);
+        board.ApplySimulTerraforms(ops);
+        (_, SimulFieldMap finalField, ImmutableArray<Group> finalGroups) = SimulCaptureResolver.ResolveWithGroups(board, [player]);
+        return (board, finalField, finalGroups);
     }
 
     /// <summary>占满（J2-9 第 2 条）：盘面上不存在"非活形锁定的空可部署格"。活形内部格不需要补。</summary>

@@ -181,4 +181,13 @@ public sealed class TerrainData
 
     /// <summary>两格之间是否有栅栏（不分方向）。</summary>
     public bool HasFence(Coord a, Coord b) => a != b && Fences.Contains(new FenceEdge(a, b));
+
+    /// <summary>新玩法改地可开垦/焦化的荒野地表（林地或沼泽）。</summary>
+    internal bool IsReclaimableWilds(Coord c) => SurfaceAt(c) is Surface.Forest or Surface.Marsh;
+
+    /// <summary>双熔炉焦化产出的岩台地表。</summary>
+    internal static Surface ScorchedSurface => Surface.Crag;
+
+    /// <summary>双熔炉蒸发深水产出的浅滩地表。</summary>
+    internal static Surface EvaporatedWaterSurface => Surface.Shallows;
 }

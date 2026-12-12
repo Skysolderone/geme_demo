@@ -215,4 +215,91 @@ public static class Adjacency
         && !map.TerrainData.IsUnbridgedDeepWater(target)
         && map.SurfaceAt(target) != Surface.Forest
         && map.HeightAt(target) - sourceHeight < TerrainData.CliffDrop;
+
+    /// <summary>
+    /// 新玩法专用覆盖目标计算：无特技时直接复用 <see cref="CoverageTargets(MapData, Coord, bool)"/>；
+    /// 支持织地师无视沼泽/岩石禁覆（<paramref name="ignoreSourceSuppression"/>）与穿林伏击穿透林地（<paramref name="penetrateForest"/>）。
+    /// </summary>
+    internal static ImmutableArray<Coord> SimulReach(
+        MapData map,
+        Coord s,
+        bool farReach,
+        bool ignoreSourceSuppression,
+        bool penetrateForest)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        if (!ignoreSourceSuppression && !penetrateForest)
+        {
+            return CoverageTargets(map, s, farReach);
+        }
+
+        if (!map.IsPlayable(s) || (!ignoreSourceSuppression && map.SurfaceAt(s) is Surface.Marsh or Surface.Rock))
+        {
+            return ImmutableArray<Coord>.Empty;
+        }
+
+        int h = map.HeightAt(s);
+        ImmutableArray<Coord>.Builder builder = ImmutableArray.CreateBuilder<Coord>(4);
+
+        static bool SimulReceives(MapData m, Coord target, int sourceH, bool allowForest) =>
+            m.IsPlayable(target)
+            && !m.TerrainData.IsUnbridgedDeepWater(target)
+            && (allowForest || m.SurfaceAt(target) != Surface.Forest)
+            && m.HeightAt(target) - sourceH < TerrainData.CliffDrop;
+
+        foreach (Coord t in Neighbors(map.Width, map.Height, s))
+        {
+            if (map.Obstacles.Contains(t))
+            {
+                continue;
+            }
+
+            if (map.TerrainData.IsUnbridgedDeepWater(t))
+            {
+                int ux = (2 * t.X) - s.X;
+                int uy = (2 * t.Y) - s.Y;
+                if (ux < 0 || uy < 0 || ux >= map.Width || uy >= map.Height)
+                {
+                    continue;
+                }
+
+                var u = new Coord(ux, uy);
+                if (SimulReceives(map, u, h, penetrateForest))
+                {
+                    builder.Add(u);
+                }
+
+                continue;
+            }
+
+            if (SimulReceives(map, t, h, penetrateForest))
+            {
+                builder.Add(t);
+            }
+        }
+
+        if (farReach || map.SurfaceAt(s) == Surface.Crag)
+        {
+            foreach (Coord m in Neighbors(map.Width, map.Height, s))
+            {
+                int ux = (2 * m.X) - s.X;
+                int uy = (2 * m.Y) - s.Y;
+                if (ux < 0 || uy < 0 || ux >= map.Width || uy >= map.Height
+                    || map.Obstacles.Contains(m)
+                    || map.HeightAt(m) - h >= TerrainData.CliffDrop)
+                {
+                    continue;
+                }
+
+                var u = new Coord(ux, uy);
+                if (SimulReceives(map, u, h, penetrateForest) && !builder.Contains(u))
+                {
+                    builder.Add(u);
+                }
+            }
+        }
+
+        builder.Sort();
+        return builder.ToImmutable();
+    }
 }

@@ -27,9 +27,9 @@ public sealed class 信物演出与冲突文案Tests
         flow.Submit(P1, "E5");
         SimulConflict conflict = Assert.Single(flow.ResolveRound().Conflicts);
 
-        Assert.Equal($"E5 冲突：{Labels.Player(P0)} 3（信物 +1） : {Labels.Player(P1)} 2，{Labels.Player(P0)} 胜", Labels.SimulConflictBanner(conflict));
+        Assert.Equal($"E5 冲突：{Labels.Player(P0)} 4（信物 +1） : {Labels.Player(P1)} 3，{Labels.Player(P0)} 胜", Labels.SimulConflictBanner(conflict));
         string callout = Labels.SimulConflictCallout(conflict);
-        Assert.StartsWith("3 : 2 ", callout, StringComparison.Ordinal);
+        Assert.StartsWith("4 : 3 ", callout, StringComparison.Ordinal);
         Assert.DoesNotContain("信物", callout, StringComparison.Ordinal);
     }
 

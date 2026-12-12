@@ -9,6 +9,15 @@ namespace Siege.Core.Board;
 /// </summary>
 public sealed partial class GameBoard
 {
+    /// <summary>新玩法复用缓存覆盖目标（常规单位无特技直读派生表，零分配）。</summary>
+    internal ImmutableArray<Coord> BaseReach(Coord c) => CoverageTargets(c);
+
+    /// <summary>格 <paramref name="c"/> 是否为浅滩地表（供新玩法生机林域恢复浅滩气使用）。</summary>
+    internal bool IsShallowsCell(Coord c) => Map.SurfaceAt(c) == Surface.Shallows;
+
+    /// <summary>格 <paramref name="c"/> 是否可落子且当前无占用（热路径，跳过整格 <see cref="Cell"/> 构造）。</summary>
+    internal bool IsPlayableEmptyFast(Coord c) => Map.IsPlayable(c) && OccupantAt(c) is null;
+
     /// <summary>
     /// 一份 <see cref="MapData"/> 的逐格派生表（ai-turn-speed D2「数据结构」）：可落子 / 可作气的地表 / 出生区、气边邻居、眼边邻居、覆盖目标。
     /// 每一项都在第一次读取时由唯一实现算出并记住（<see cref="MapData.IsPlayable"/> / <see cref="MapData.SurfaceAt"/> / <see cref="MapData.BirthZoneOf"/> /
@@ -88,6 +97,34 @@ public sealed partial class GameBoard
                 else
                 {
                     tables.Invalidate(edit.Cell);
+                }
+            }
+
+            return tables;
+        }
+
+        /// <summary>新玩法永久改地换图时的派生表：仅作废改地中心与 Fence 两端周围 <see cref="EditReach"/> 格。</summary>
+        public static MapTables DeriveSimul(MapTables parent, MapData edited, IReadOnlyList<SimulTerraformOp> ops)
+        {
+            MapData old = parent.map;
+            if (old.Width != edited.Width || old.Height != edited.Height
+                || !ReferenceEquals(old.Obstacles, edited.Obstacles)
+                || old.BirthZones != edited.BirthZones)
+            {
+                return new MapTables(edited);
+            }
+
+            var tables = new MapTables(edited, parent);
+            foreach (SimulTerraformOp op in ops)
+            {
+                if (op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence)
+                {
+                    tables.Invalidate(op.Edge.A);
+                    tables.Invalidate(op.Edge.B);
+                }
+                else
+                {
+                    tables.Invalidate(op.Cell);
                 }
             }
 

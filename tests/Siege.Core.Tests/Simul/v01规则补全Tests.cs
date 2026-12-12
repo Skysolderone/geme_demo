@@ -21,8 +21,8 @@ public sealed class v01规则补全Tests
     [Fact]
     public void 信物按槽位顺序触发_先加后乘与先乘后加结果不同()
     {
-        // P0: 槽 0 战鼓(+1)、槽 1 军旗(×2) → 基础 1 + 战鼓 1 = 2，再 ×2 = 4。
-        // P1: 槽 0 军旗(×2)、槽 1 战鼓(+1) → 基础 1 × 2 = 2，再 +1 = 3。
+        // P0: 槽 0 战鼓(+1)、槽 1 军旗(×2) → 基础 2 + 战鼓 1 = 3，再 ×2 = 6。
+        // P1: 槽 0 军旗(×2)、槽 1 战鼓(+1) → 基础 2 × 2 = 4，再 +1 = 5。
         SimulFlow flow = Started(2, round: 5, order: [P0, P1]);
         int p0Drum = flow.Debug.GrantRelic(P0, "J9", RelicKind.WarDrum, 4);
         int p0Banner = flow.Debug.GrantRelic(P0, "J10", RelicKind.Banner, 4);
@@ -40,8 +40,8 @@ public sealed class v01规则补全Tests
 
         SimulConflictEntrant e0 = conflict.EntrantOf(P0);
         SimulConflictEntrant e1 = conflict.EntrantOf(P1);
-        Assert.Equal(4, e0.Power);
-        Assert.Equal(3, e1.Power);
+        Assert.Equal(6, e0.Power);
+        Assert.Equal(5, e1.Power);
         Assert.Equal(P0, conflict.Winner);
         Assert.Equal(["base", "add", "mul"], e0.Steps.Select(s => s.Op));
         Assert.Equal(["base", "mul", "add"], e1.Steps.Select(s => s.Op));

@@ -30,25 +30,24 @@ public sealed class 同格冲突Tests
     [Fact]
     public void 冲突比战力()
     {
-        // E1：P0 战力 1 + 2 = 3，P1 战力 1 + 1 = 2，P0 胜。
+        // E1（盾卫基础战力 2）：P0 战力 2 + 2 = 4，P1 战力 2 + 1 = 3，P0 胜。
         SimulFlow flow = E1();
         SimulConflict conflict = Assert.Single(flow.ResolveRound().Conflicts);
 
         Assert.Equal(Coord.Parse("E5"), conflict.Cell);
-        Assert.Equal((1, 2, 3), (conflict.EntrantOf(P0).BasePower, conflict.EntrantOf(P0).Support, conflict.EntrantOf(P0).Power));
-        Assert.Equal((1, 1, 2), (conflict.EntrantOf(P1).BasePower, conflict.EntrantOf(P1).Support, conflict.EntrantOf(P1).Power));
+        Assert.Equal((2, 2, 4), (conflict.EntrantOf(P0).BasePower, conflict.EntrantOf(P0).Support, conflict.EntrantOf(P0).Power));
+        Assert.Equal((2, 1, 3), (conflict.EntrantOf(P1).BasePower, conflict.EntrantOf(P1).Support, conflict.EntrantOf(P1).Power));
         Assert.Equal(P0, conflict.Winner);
         Assert.Empty(conflict.Rolls);
         Assert.Equal(P0, flow.OwnerAt("E5"));
-        Assert.Equal("E5：P0 3 : P1 2，P0 胜", conflict.Describe());
+        Assert.Equal("E5：P0 4 : P1 3，P0 胜", conflict.Describe());
     }
 
     [Fact]
     public void 本回合新部署不支援()
     {
-        // E2（跨区版本）：八邻禁落让同一区内 P1 的第二个落点不可能与 X 四邻相接，所以 Y 取在另一个区——
-        // 第 4 回合，X = K5（出生岛 0 东缘），Y = L5（公共平台 0）。S0 上 P0 在 X 四邻有 J5、K4，P1 有 K6。
-        // P1 同回合在 Y 成功落下，Y 与 X 四邻相接，但 P1 在 X 的战力仍是 1 + 1 = 2（不是 3），P0 以 3 胜、不掷骰。
+        // E2（跨区版本）：第 4 回合，X = K5，Y = L5。S0 上 P0 在 X 四邻有 J5、K4，P1 有 K6。
+        // P1 同回合在 Y 成功落下，Y 与 X 四邻相接，但 P1 在 X 的战力仍是 2 + 1 = 3（不是 4），P0 以 4 胜、不掷骰。
         SimulFlow flow = Started(2, f =>
         {
             f.Debug.Stones(P0, "J5", "K4");
@@ -60,8 +59,8 @@ public sealed class 同格冲突Tests
 
         SimulConflict conflict = Assert.Single(report.Conflicts);
         Assert.Equal(1, conflict.EntrantOf(P1).Support);
-        Assert.Equal(2, conflict.EntrantOf(P1).Power);
-        Assert.Equal(3, conflict.EntrantOf(P0).Power);
+        Assert.Equal(3, conflict.EntrantOf(P1).Power);
+        Assert.Equal(4, conflict.EntrantOf(P0).Power);
         Assert.Equal(P0, conflict.Winner);
         Assert.Empty(conflict.Rolls);
         Assert.Equal(0, flow.DiceConsumed);
@@ -72,10 +71,10 @@ public sealed class 同格冲突Tests
     [Fact]
     public void 堡垒基础战力()
     {
-        // E3：P0 投堡垒（4）、E5 四邻无己方单位；P1 投普通单位、四邻有 D5、E4（1 + 2 = 3）。P0 胜。
-        SimulFlow flow = Started(2, f => f.Debug.Stones(P1, "D5", "E4"), order: [P0, P1], extra: [(PieceType.Fortress, 1)]);
+        // E3：P0 投要塞（基础 4）、E5 四邻无己方单位；P1 投筑工（基础 1）、四邻有 D5、E4（1 + 2 = 3）。P0 胜。
+        SimulFlow flow = Started(2, f => f.Debug.Stones(P1, "D5", "E4"), order: [P0, P1], extra: [(PieceType.Fortress, 1), (PieceType.Artisan, 1)]);
         flow.Submit(P0, Unit("E5", PieceType.Fortress));
-        flow.Submit(P1, "E5");
+        flow.Submit(P1, Unit("E5", PieceType.Artisan));
         SimulConflict conflict = Assert.Single(flow.ResolveRound().Conflicts);
 
         Assert.Equal((4, 0, 4), (conflict.EntrantOf(P0).BasePower, conflict.EntrantOf(P0).Support, conflict.EntrantOf(P0).Power));
@@ -87,7 +86,7 @@ public sealed class 同格冲突Tests
     [Fact]
     public void 多人并列掷骰()
     {
-        // E4：P0、P1、P2 争 E5，战力 2 / 2 / 1（P0 有 D5、P1 有 E4 相接，P2 没有）。P2 先出局；P0、P1 掷骰 3 : 3，重掷 5 : 2，P0 胜。
+        // E4：P0、P1、P2 争 E5，盾卫战力 3 / 3 / 2（P0 有 D5、P1 有 E4 相接，P2 没有）。P2 先出局；P0、P1 掷骰 3 : 3，重掷 5 : 2，P0 胜。
         SimulFlow flow = Started(3, f =>
         {
             f.Debug.Stones(P0, "D5");
@@ -98,14 +97,14 @@ public sealed class 同格冲突Tests
         flow.Submit(P2, "E5");
         SimulConflict conflict = Assert.Single(flow.ResolveRound().Conflicts);
 
-        Assert.Equal([2, 2, 1], conflict.Entrants.Select(e => e.Power));
+        Assert.Equal([3, 3, 2], conflict.Entrants.Select(e => e.Power));
         Assert.Equal(2, conflict.Rolls.Length);
         Assert.Equal([new SimulDieRoll(P0, 3), new SimulDieRoll(P1, 3)], conflict.Rolls[0]);
         Assert.Equal([new SimulDieRoll(P0, 5), new SimulDieRoll(P1, 2)], conflict.Rolls[1]);
         Assert.Equal(P0, conflict.Winner);
         Assert.Equal(4, flow.DiceConsumed);
         Assert.Equal(P0, flow.OwnerAt("E5"));
-        Assert.Equal("E5：P0 2 : P1 2 : P2 1，掷骰 3 : 3 → 5 : 2，P0 胜", conflict.Describe());
+        Assert.Equal("E5：P0 3 : P1 3 : P2 2，掷骰 3 : 3 → 5 : 2，P0 胜", conflict.Describe());
     }
 
     [Fact]

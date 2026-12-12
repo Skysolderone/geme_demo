@@ -87,6 +87,135 @@ public static class TerrainWriter
         return map with { TerrainData = terrain };
     }
 
+    /// <summary>
+    /// 新玩法（simul-unit-redesign）专用永久改地唯一写入口：不修改经典 <see cref="Apply"/> 与不可逆语义，
+    /// 所有新玩法永久改地（架桥/拆桥/开土路/抬高地/定高/焦化岩台/蒸发浅滩/立栅/震碎栅栏）全部集中在此构造新 <see cref="TerrainData"/>。
+    /// </summary>
+    public static MapData ApplySimulTerraforms(MapData map, IEnumerable<SimulTerraformOp> ops)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(ops);
+        ImmutableArray<SimulTerraformOp> list = [.. ops];
+        if (list.IsEmpty)
+        {
+            return map;
+        }
+
+        TerrainData before = map.TerrainData;
+        var heights = new Dictionary<Coord, int>(before.Heights);
+        var surfaces = new Dictionary<Coord, Surface>(before.Surfaces);
+        var bridges = new HashSet<Coord>(before.Bridges);
+        var fences = new HashSet<FenceEdge>(before.Fences);
+
+        foreach (SimulTerraformOp op in list)
+        {
+            switch (op.Kind)
+            {
+                case SimulTerraformKind.SetBridge:
+                    RequireInMap(map, op.Cell);
+                    Surface sBridge = surfaces.TryGetValue(op.Cell, out Surface sb) ? sb : Surface.Grass;
+                    if (sBridge != Surface.DeepWater)
+                    {
+                        throw new SiegeRuleException($"架桥目标必须是深水格：{op.Cell.ToNotation()}。");
+                    }
+
+                    bridges.Add(op.Cell);
+                    break;
+
+                case SimulTerraformKind.RemoveBridge:
+                    RequireInMap(map, op.Cell);
+                    bridges.Remove(op.Cell);
+                    break;
+
+                case SimulTerraformKind.SetSurface:
+                    RequireInMap(map, op.Cell);
+                    if (op.Surface == Surface.Grass)
+                    {
+                        surfaces.Remove(op.Cell);
+                    }
+                    else
+                    {
+                        surfaces[op.Cell] = op.Surface;
+                    }
+
+                    if (op.Surface != Surface.DeepWater)
+                    {
+                        bridges.Remove(op.Cell);
+                    }
+
+                    break;
+
+                case SimulTerraformKind.RaiseHeight:
+                    RequireInMap(map, op.Cell);
+                    int cur = heights.TryGetValue(op.Cell, out int h) ? h : 0;
+                    int next = Math.Clamp(cur + op.Height, 0, TerrainData.MaxHeight);
+                    if (next == 0)
+                    {
+                        heights.Remove(op.Cell);
+                    }
+                    else
+                    {
+                        heights[op.Cell] = next;
+                    }
+
+                    break;
+
+                case SimulTerraformKind.SetHeight:
+                    RequireInMap(map, op.Cell);
+                    if (op.Height < 0 || op.Height > TerrainData.MaxHeight)
+                    {
+                        throw new SiegeRuleException($"地形高度必须在 0–{TerrainData.MaxHeight} 之间：{op.Cell.ToNotation()} 为 {op.Height}。");
+                    }
+
+                    if (op.Height == 0)
+                    {
+                        heights.Remove(op.Cell);
+                    }
+                    else
+                    {
+                        heights[op.Cell] = op.Height;
+                    }
+
+                    break;
+
+                case SimulTerraformKind.AddFence:
+                    RequireInMap(map, op.Edge.A);
+                    RequireInMap(map, op.Edge.B);
+                    if (!Adjacency.AreAdjacent(op.Edge.A, op.Edge.B))
+                    {
+                        throw new SiegeRuleException($"立栅两端必须几何相邻：{op.Edge}。");
+                    }
+
+                    fences.Add(op.Edge);
+                    break;
+
+                case SimulTerraformKind.RemoveFence:
+                    RequireInMap(map, op.Edge.A);
+                    RequireInMap(map, op.Edge.B);
+                    fences.Remove(op.Edge);
+                    break;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(ops), op.Kind, "未知新玩法改地类型。");
+            }
+        }
+
+        var terrain = new TerrainData(
+            heights.ToImmutableDictionary(),
+            surfaces.ToImmutableDictionary(),
+            bridges.ToImmutableHashSet(),
+            fences.ToImmutableHashSet());
+        return map with { TerrainData = terrain };
+    }
+
+    private static void RequireInMap(MapData map, Coord c)
+    {
+        if (!map.Contains(c))
+        {
+            throw new SiegeRuleException($"改地目标超出地图范围：{c.ToNotation()}。");
+        }
+    }
+
     /// <summary>按给定地形校验一次改造的动作前提；不通过即抛 <see cref="SiegeRuleException"/>。</summary>
     private static void RequirePrecondition(TerrainData terrain, TerrainEdit edit)
     {

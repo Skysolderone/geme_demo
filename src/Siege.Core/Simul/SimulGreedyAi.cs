@@ -79,7 +79,7 @@ public static class SimulGreedyAi
         int limit = prep.DeployLimit;
         prep.Clear();
 
-        BigInteger start = PowerAfter(view, roster, me, []);
+        BigInteger start = view.Power is not null ? view.Power.Of(me).Total : PowerAfter(view, roster, me, []);
         BigInteger current = start;
         int evaluated = 0;
         while (prep.Placements.Length < limit)
@@ -293,8 +293,8 @@ public static class SimulGreedyAi
     /// <summary>"只有自己落下" <paramref name="placements"/> 之后，本人的新玩法势力。</summary>
     private static BigInteger PowerAfter(SimulPublicView view, IReadOnlyDictionary<PlayerId, PlayerStatus> roster, PlayerId me, IEnumerable<Placement> placements)
     {
-        GameBoard board = SimulRules.ProjectAlone(view.Board, me, placements);
-        PowerSnapshot @base = PowerCalculator.Compute(board, roster, view.ScoringVersion);
-        return SimulRules.Power(board, LifeShapeReport.Analyze(board), @base).Of(me).Total;
+        int birthZone = view.Board.Map.BirthBoardAt(view.Board.Map.CentralEntrance) ?? 0;
+        (GameBoard board, SimulFieldMap field, ImmutableArray<Group> groups) = SimulRules.ProjectAloneWithField(view.Board, me, placements, birthZone, view.Round);
+        return SimulPowerCalculator.ComputeTotalFor(board, LifeShapeReport.Analyze(board), me, roster, view.ScoringVersion, field, groups);
     }
 }

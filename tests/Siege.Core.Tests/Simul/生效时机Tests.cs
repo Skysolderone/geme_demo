@@ -72,7 +72,7 @@ public sealed class 生效时机Tests
         SimulRoundReport report = flow.ResolveRound();
 
         SimulConflictEntrant p0 = Assert.Single(report.Conflicts).EntrantOf(P0);
-        Assert.Equal((1, 2, 0, 3), (p0.BasePower, p0.Support, p0.RelicBonus, p0.Power));
+        Assert.Equal((2, 2, 0, 4), (p0.BasePower, p0.Support, p0.RelicBonus, p0.Power));
         Assert.Equal(SimulRelicChangeKind.Acquired, Assert.Single(report.ChangesOf(id)).Change);
         Assert.Equal(5, flow.Loadout(P0).Relic(id).AcquiredRound);
     }

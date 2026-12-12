@@ -31,6 +31,8 @@ public sealed class HandLedger
     private readonly RandomStream _recruit;
     private readonly List<RecruitTurnRecord> _records = [];
     private readonly int _artisanWeight;
+    private readonly ImmutableArray<PieceType> _customPoolOrder;
+    private readonly int[]? _customSamplingTable;
     private int _sequence;
 
     /// <summary>对局内容集（more-pieces-relics D8）：决定征募棋池有哪些类型。与匠人权重一样全程只在这里持有一份。</summary>
@@ -68,6 +70,70 @@ public sealed class HandLedger
 
             var state = new PlayerState();
             state.Hand[PieceType.Basic] = new HandEntry(InitialBasicCount, 0);
+
+            _players.Add(player, state);
+        }
+
+        if (_players.Count == 0)
+        {
+            throw new ArgumentException("至少需要一名玩家。", nameof(players));
+        }
+
+        _recruit = seed.Stream(GameSeed.Recruit);
+        Debug = new HandDebugAccess(this);
+    }
+
+    /// <summary>
+    /// 新玩法专用自定义棋池与开局手牌构造重载：与经典模式完全隔离，继续只消费 <see cref="GameSeed.Recruit"/> 子流。
+    /// </summary>
+    internal HandLedger(
+        IEnumerable<PlayerId> players,
+        GameSeed seed,
+        ImmutableArray<PieceType> customPoolOrder,
+        int[] customSamplingTable,
+        IEnumerable<(PieceType Type, int Count)> initialHand)
+    {
+        ArgumentNullException.ThrowIfNull(players);
+        ArgumentNullException.ThrowIfNull(customSamplingTable);
+        ArgumentNullException.ThrowIfNull(initialHand);
+        if (customPoolOrder.IsDefaultOrEmpty || customPoolOrder.Length != customSamplingTable.Length)
+        {
+            throw new ArgumentException("自定义棋池与权重表长度必须一致且非空。", nameof(customSamplingTable));
+        }
+
+        (PieceType Type, int Count)[] initList = [.. initialHand];
+        foreach ((PieceType _, int count) in initList)
+        {
+            if (count <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(initialHand), count, "开局手牌数量必须为正。");
+            }
+        }
+
+        _artisanWeight = RecruitWeights.DefaultArtisanWeight;
+        ContentSet = ContentSets.Default;
+        _customPoolOrder = customPoolOrder;
+        _customSamplingTable = [.. customSamplingTable];
+
+        foreach (PlayerId player in players)
+        {
+            if (_players.ContainsKey(player))
+            {
+                throw new ArgumentException($"玩家 {player} 重复。", nameof(players));
+            }
+
+            var state = new PlayerState();
+            foreach ((PieceType type, int count) in initList)
+            {
+                if (state.Hand.TryGetValue(type, out HandEntry existing))
+                {
+                    state.Hand[type] = new HandEntry(existing.Carried + count, 0);
+                }
+                else
+                {
+                    state.Hand[type] = new HandEntry(count, 0);
+                }
+            }
 
             _players.Add(player, state);
         }
@@ -509,11 +575,12 @@ public sealed class HandLedger
             throw new SiegeRuleException($"玩家 {player} 本小回合的征募候选已经抽过。");
         }
 
-        int[] table = RecruitWeights.SamplingTable(_artisanWeight, ContentSet);
+        int[] table = _customSamplingTable ?? RecruitWeights.SamplingTable(_artisanWeight, ContentSet);
+        ImmutableArray<PieceType> order = _customSamplingTable is not null ? _customPoolOrder : [.. RecruitWeights.Order];
         ImmutableArray<PieceType>.Builder candidates = ImmutableArray.CreateBuilder<PieceType>(state.Snapshot!.RevealCount);
         for (int i = 0; i < state.Snapshot.RevealCount; i++)
         {
-            candidates.Add(RecruitWeights.Order[_recruit.WeightedPick(table)]);
+            candidates.Add(order[_recruit.WeightedPick(table)]);
         }
 
         state.Turn.Predrawn = candidates.MoveToImmutable();

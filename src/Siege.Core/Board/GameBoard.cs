@@ -706,6 +706,23 @@ public sealed partial class GameBoard
     }
 
     /// <summary>
+    /// 新玩法（simul-unit-redesign）专用多子协同永久改地写入口：经 <see cref="TerrainWriter.ApplySimulTerraforms"/> 换上新地形，
+    /// 并通过 <see cref="ReplaceMap(MapData, MapTables?)"/> 整表重建 <see cref="MapTables"/>，彻底避免跨格震碎栅栏或高度变化后的局部缓存遗漏。
+    /// </summary>
+    internal void ApplySimulTerraforms(IEnumerable<SimulTerraformOp> ops)
+    {
+        ArgumentNullException.ThrowIfNull(ops);
+        SimulTerraformOp[] list = [.. ops];
+        if (list.Length == 0)
+        {
+            return;
+        }
+
+        MapData edited = TerrainWriter.ApplySimulTerraforms(Map, list);
+        ReplaceMap(edited, MapTables.DeriveSimul(_tables, edited, list));
+    }
+
+    /// <summary>
     /// 战场导出（board-link-mode D1）：当前地图的可落子格连通分量，按地图实例记忆化（<see cref="Battlefields.Of"/>）。
     /// 改造换上新地图即自动换一份；棋串 / 气 / 覆盖 / 活形不读它。
     /// </summary>

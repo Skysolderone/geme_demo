@@ -35,6 +35,7 @@ public sealed class SimulFlow
     private readonly SimulRelicLedger _relics;
     private GameBoard _s0;
     private LifeShapeReport _s0Life;
+    private SimulFieldMap _s0Field;
     private SimulOrderFormation? _formation;
     private ImmutableArray<SimulMapRelic> _landedThisRound = [];
     private RelicForecast? _forecastThisRound;
@@ -47,7 +48,7 @@ public sealed class SimulFlow
         Seed = seed;
         Options = options;
         _players = players;
-        Hands = new HandLedger(players, seed, options.ArtisanWeight, options.ContentSet);
+        Hands = new HandLedger(players, seed, SimulUnitCatalog.SamplingPoolOrder, SimulUnitCatalog.SamplingTable(), SimulUnitCatalog.InitialHand);
         Scoreboard = new PowerScoreboard();
         Flags = new FlagPlanting(map, players, TimeSpan.Zero, seed);
         _setup = seed.Stream(GameSeed.Setup);
@@ -66,6 +67,8 @@ public sealed class SimulFlow
 
         _s0 = board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
+        _s0Field = SimulFieldMap.Compute(_s0);
+        Field = _s0Field;
         Debug = new SimulDebugAccess(this);
     }
 
@@ -195,6 +198,12 @@ public sealed class SimulFlow
 
     /// <summary>最近一次的新玩法势力；插旗阶段为 <c>null</c>。</summary>
     public SimulPowerSnapshot? Power { get; private set; }
+
+    /// <summary>当前正式盘面的动态地图场域层。</summary>
+    public SimulFieldMap Field { get; private set; }
+
+    /// <summary>回合开始时刻的动态地图场域层（同格冲突仅读它）。</summary>
+    public SimulFieldMap RoundStartField => _s0Field;
 
     /// <summary>已结算回合的报告，按回合先后。</summary>
     public IReadOnlyList<SimulRoundReport> Reports => _reports;
@@ -476,16 +485,15 @@ public sealed class SimulFlow
             CloseHandTurn(batch.Player, batch.Placements);
         }
 
-        // 5. 冲突：只读 S0。
+        // 5. 冲突：只读 S0 盘面与 S0 动态场域。
         // 读锁定的信物配置，按槽位顺序应用（战鼓 +1、军旗 ×2）。
         ImmutableArray<SimulConflict> conflicts = SimulRules.ResolveConflicts(_s0, batches, _dice,
-            p => _relics.EffectiveOrdered(p, Round));
+            p => _relics.EffectiveOrdered(p, Round), _s0Field);
         Dictionary<Coord, PlayerId> winnerAt = conflicts.ToDictionary(c => c.Cell, c => c.Winner);
 
-        // 6. 落下：存活的部署同时放上正式盘面，再应用存活的改造（结算顺位靠前者优先，同目标的后者作废）。
+        // 6. 落下与多子协同永久改地（先于按顺位围杀，D3 / D5）。
         var landed = ImmutableArray.CreateBuilder<SimulLanded>();
         var editOutcomes = ImmutableArray.CreateBuilder<SimulEditOutcome>();
-        var applied = new List<TerrainEdit>();
         foreach (SimulRevealedBatch batch in batches)
         {
             foreach (Placement p in batch.Placements)
@@ -495,47 +503,29 @@ public sealed class SimulFlow
                 {
                     landed.Add(new SimulLanded(batch.Player, p));
                 }
-
-                if (p.Edit is { } edit)
-                {
-                    SimulEditVoidReason? voided = !survives ? SimulEditVoidReason.ConflictLost
-                        : applied.Contains(edit) ? SimulEditVoidReason.DuplicateTarget
-                        : null;
-                    if (voided is null)
-                    {
-                        applied.Add(edit);
-                    }
-
-                    editOutcomes.Add(new SimulEditOutcome(batch.Player, p.Coord, edit, voided));
-                }
             }
         }
 
-        foreach (SimulLanded l in landed)
+        ImmutableArray<SimulLanded> landedArr = landed.ToImmutable();
+        foreach (SimulLanded l in landedArr)
         {
             Board.Place(l.Placement.Coord, l.Player, l.Placement.Type);
         }
 
-        Board.ApplyTerrainEdits(applied);
+        (ImmutableArray<SimulTerraformOp> appliedTerraforms, ImmutableArray<SimulTerraformOutcome> terraformOutcomes) =
+            SimulTerraformResolver.Resolve(Board, order, landedArr, p => _seats[p].BirthZone!.Value, Round);
+        Board.ApplySimulTerraforms(appliedTerraforms);
 
-        // 7. 围杀：按结算顺位逐人提走非本人的无气整体；再孤立自绝（仍然无气的整体，不论属于谁）。
-        var captures = ImmutableArray.CreateBuilder<SimulCaptureStep>();
-        foreach (PlayerId p in order)
-        {
-            ImmutableArray<CapturedStone> removed = CaptureResolver.FindCaptured(Board, p);
-            Board.RemoveStones(removed.Select(s => s.Coord));
-            captures.Add(new SimulCaptureStep(p, removed));
-        }
-
-        ImmutableArray<CapturedStone> isolated = Isolated(Board);
-        Board.RemoveStones(isolated.Select(s => s.Coord));
-        captures.Add(new SimulCaptureStep(null, isolated));
+        // 7. 动态链式围杀：每次顺位或孤立自绝移除单位后立刻重算动态场域层。
+        (ImmutableArray<SimulCaptureStep> captures, SimulFieldMap fieldAfterCapture) =
+            SimulCaptureResolver.Resolve(Board, order);
 
         // 信物的失去与取得（J2 / L4）：围杀完成之后、算势力之前。
         ImmutableArray<SimulRelicChange> relicChanges = _relics.Settle(Board, Round);
 
-        // 8. 活形锁定与势力。
-        Recalculate();
+        // 8. 活形锁定与势力（基于终算场域）。
+        Field = fieldAfterCapture;
+        Recalculate(fieldAfterCapture);
         LifeShapeReport life = LifeShapeReport.Analyze(Board);
 
         // 9. 终局判定（先命中的为准）。
@@ -579,8 +569,8 @@ public sealed class SimulFlow
                 .OrderBy(c => c),
         ];
 
-        var report = new SimulRoundReport(settledRound, order, batches, conflicts, landed.ToImmutable(), editOutcomes.ToImmutable(),
-            captures.ToImmutable(), finalPower, end)
+        var report = new SimulRoundReport(settledRound, order, batches, conflicts, landedArr, editOutcomes.ToImmutable(),
+            captures, finalPower, end)
         {
             OrderFormation = currentFormation,
             RelicsLanded = currentLanded,
@@ -595,6 +585,8 @@ public sealed class SimulFlow
             LockedRemoved = lockedRemoved,
             NextOrder = nextOrder,
             NextOrderFormation = nextFormation,
+            Terraforms = terraformOutcomes,
+            FieldAfter = fieldAfterCapture,
         };
         _reports.Add(report);
 
@@ -620,7 +612,26 @@ public sealed class SimulFlow
             ScoringVersion = Options.ScoringVersion,
             Relics = Relics(),
             Endgame = Endgame?.View(),
+            Field = Field,
         };
+    }
+
+    /// <summary>准备阶段按观察者当前暂放（+ 可选悬停格）即时推演蓝图差异，零副作用。</summary>
+    public SimulBlueprintDiff PreviewBlueprint(PlayerId viewer, Placement? hover = null)
+    {
+        Require(viewer);
+        if (Phase != SimulPhase.InProgress || Stage != SimulStage.Prep)
+        {
+            return SimulBlueprintDiff.Empty;
+        }
+
+        Seat seat = _seats[viewer];
+        if (seat.Status != PlayerStatus.Active || seat.BirthZone is not { } zone)
+        {
+            return SimulBlueprintDiff.Empty;
+        }
+
+        return SimulBlueprintPreview.Compute(_s0, _s0Field, viewer, zone, Round, seat.Staged, hover);
     }
 
     /// <summary>v0.1 §6.2 公开手牌（类型与数量，不含暂放与征召候选）。</summary>
@@ -661,6 +672,8 @@ public sealed class SimulFlow
         _readAtStart = read.ToImmutable();
         _s0 = Board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
+        _s0Field = SimulFieldMap.Compute(_s0);
+        Field = _s0Field;
         foreach (PlayerId p in _order)
         {
             Seat seat = _seats[p];
@@ -746,10 +759,11 @@ public sealed class SimulFlow
         return [.. removed.Values];
     }
 
-    private void Recalculate()
+    private void Recalculate(SimulFieldMap? field = null)
     {
-        PowerSnapshot @base = Scoreboard.Recalculate(Board, Roster, Math.Max(Round, 1), Options.ScoringVersion);
-        Power = SimulRules.Power(Board, LifeShapeReport.Analyze(Board), @base);
+        SimulFieldMap resolved = field ?? SimulFieldMap.Compute(Board);
+        Field = resolved;
+        Power = SimulPowerCalculator.Compute(Board, LifeShapeReport.Analyze(Board), Roster, Options.ScoringVersion, resolved);
     }
 
     private void Finish(SimulEndReason reason)
@@ -865,9 +879,11 @@ public sealed class SimulFlow
 
         _s0 = Board.Clone();
         _s0Life = LifeShapeReport.Analyze(_s0);
+        _s0Field = SimulFieldMap.Compute(_s0);
+        Field = _s0Field;
         if (Phase != SimulPhase.FlagPlanting)
         {
-            Recalculate();
+            Recalculate(_s0Field);
         }
     }
 
