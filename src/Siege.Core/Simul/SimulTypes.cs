@@ -328,6 +328,12 @@ public sealed record SimulRoundReport(
     /// <summary>本回合多子协同永久改地去向记录（simul-unit-redesign）。</summary>
     public ImmutableArray<SimulTerraformOutcome> Terraforms { get; init; } = [];
 
+    /// <summary>回合开始时（S0）的动态地图场域层（供表现层 Phase 2.5 共鸣差分）。</summary>
+    public SimulFieldMap? FieldBefore { get; init; }
+
+    /// <summary>落盘与永久改地后、顺位围杀前的动态地图场域层（供表现层 Phase 2.5 亮起与 Phase 3 崩解差分）。</summary>
+    public SimulFieldMap? FieldPreCapture { get; init; }
+
     /// <summary>本回合结算终算后的动态地图场域层。</summary>
     public SimulFieldMap? FieldAfter { get; init; }
 }

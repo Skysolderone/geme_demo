@@ -259,14 +259,6 @@ public sealed partial class GameBoard
             : _tables.CoverageTargets(i, c);
     }
 
-    /// <summary>新玩法覆盖关系查询（经 <see cref="Adjacency.CoverageTargets(MapData, Coord, bool, bool, bool)"/> 唯一实现导出）。</summary>
-    internal ImmutableArray<Coord> SimulCoverTargets(Coord c, bool farReach, bool ignoreSourceSurface, bool includeForest)
-    {
-        RequireInBounds(c);
-        bool relicFarReach = farReach || (_relics is not null && RelicAtIndex(Index(c)) is { Kind: PieceRelics.RelicKind.Watchtower });
-        return Adjacency.CoverageTargets(Map, c, relicFarReach, ignoreSourceSurface, includeForest);
-    }
-
     /// <summary>该格所属棋串；空格或障碍返回 <c>null</c>。</summary>
     public Group? GroupAt(Coord c)
     {
@@ -727,7 +719,7 @@ public sealed partial class GameBoard
         }
 
         MapData edited = TerrainWriter.ApplySimulTerraforms(Map, list);
-        ReplaceMap(edited);
+        ReplaceMap(edited, MapTables.DeriveSimul(_tables, edited, list));
     }
 
     /// <summary>

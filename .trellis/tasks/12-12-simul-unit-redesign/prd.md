@@ -88,13 +88,3 @@
 | **阶段 2（AI 与 Sim）** | 新玩法贪心 AI 适配多子估值与改地意识、`Siege.Sim simul` 日志与统计 | AI 零随机且只读公开视图 + 私有句柄；`Siege.Sim simul` 20 局冒烟零崩溃、零死循环，多子效果与改地均有实际触发 |
 | **阶段 3（Presentation & Godot）** | 图鉴/盲盒品质适配、悬停虚线蓝图、Phase 2.5 演出与 3D 场域特效 | `Siege.Godot.csproj` 零警告；`--simul-check`、`--simul-recruit` 与经典 `--auto-demo` 全部退出码 `0` |
 | **阶段 4（后续独立任务）** | 8 枚全新 Blender Q 版雕塑模型与透明立绘 | 待阶段 3 实机试玩手感和玩法定型后再单独开立项 |
-
----
-
-## 六、已执行验收记录（阶段 1–3）
-
-- **阶段 1–2（Core / AI / Sim）**：`Siege.Sim` 20 局并行冒烟零报错、`dotnet build siege.sln -c Release` 零警告、`dotnet test` 2360 通过 / 0 失败（含 1 条既有 `[Skip]`）。
-- **阶段 3（Presentation & Godot）**：
-  - `dotnet build src/godot/Siege.Godot.csproj -c Debug`：0 警告、0 错误。
-  - `openspec validate simul-unit-redesign --strict` & `openspec validate --specs --strict`：全部通过（35/35）。
-  - Godot Headless 顺序实机自检全部退出码 `0`：`--simul-check --map=link:1:4 --no-carry`（失败 0 条）、`--simul --auto-demo --map=link:5:4 --rounds=6 --seed=1 --mute --no-carry`、`--auto-demo --rounds=4 --seed=5 --mute --no-carry`（自检 5 条、失败 0 条）。

@@ -31,7 +31,7 @@ public sealed class 落下与地形改造Tests
         Assert.Empty(report.Terraforms);
         Assert.True(flow.Map.TerrainData.IsUnbridgedDeepWater(Coord.Parse("D4")));
         Assert.True(flow.Map.TerrainData.IsUnbridgedDeepWater(Coord.Parse("E4")));
-        Assert.Equal(20, flow.HandCount(P0)); // C4 照常保留，F4 落败照样扣牌（22 初始 - 2 = 20）
+        Assert.Equal(20, flow.HandCount(P0)); // 20 + 2 筑工 - 2 支出（C4 照常保留，F4 落败照样扣牌）
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class 落下与地形改造Tests
         SimulFlow flow = Started(2, f =>
         {
             f.Debug.Stones(P1, "D5", "C5", "D6");   // 给 P1 的 D5 与 D4 留足气，避免围杀
-            f.Debug.Stones(P0, "E5", "F5", "F6");
+            f.Debug.Stones(P0, "E5", "F5", "F6");   // E4 留空，使 P1 与 P0 的磐石工程都优先指向唯一敌占外缘边 D5-E5
         }, order: [P1, P0], extra: [(PieceType.Artisan, 1)]);
         // 注：在 Started(..., extra: [(Artisan, 1)]) 里 P0/P1 都会发到 1 个 Artisan（Debug.SeedHand 对全员生效）
         flow.Submit(P1, Unit("D4", PieceType.Artisan));

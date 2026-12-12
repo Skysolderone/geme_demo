@@ -5,6 +5,7 @@ using Siege.Core.Board;
 using Siege.Core.Match;
 using Siege.Core.PieceRelics;
 using Siege.Core.Scoring;
+using Siege.Core.Simul;
 using Siege.Presentation.Text;
 
 namespace Siege.Presentation.Show;
@@ -102,10 +103,23 @@ public sealed record SimulPresentationState(
     int TerritoryRelicPermille,
     SimulSummaryOverlayState? SummaryOverlay,
     int RankingSyncPermille,
-    ShowMask BoardMask,
-    SimulResonancePlan? ActiveResonance = null,
-    int ResonancePermille = 0)
+    ShowMask BoardMask)
 {
+    /// <summary>Phase 2.5 正在播放的永久改地与多子共鸣节拍。</summary>
+    public SimulResonancePlan? ActiveResonance { get; init; }
+
+    /// <summary>Phase 2.5 进度（0..1000）。</summary>
+    public int ResonancePermille { get; init; }
+
+    /// <summary>当前帧盘面应绘制的动态场域层。</summary>
+    public SimulFieldOverlayView ActiveFieldOverlay { get; init; } = SimulFieldOverlayView.Empty;
+
+    /// <summary>Phase 3 围杀导致节点碎裂消散中的场域。</summary>
+    public SimulFieldCollapsePlan? CollapsingFields { get; init; }
+
+    /// <summary>Phase 3 崩解消散进度（0..1000）。</summary>
+    public int CollapsePermille { get; init; }
+
     public static readonly SimulPresentationState Idle = new(
         SimulPhaseKind.None,
         0,
@@ -122,9 +136,7 @@ public sealed record SimulPresentationState(
         0,
         null,
         0,
-        ShowMask.Empty,
-        null,
-        0);
+        ShowMask.Empty);
 }
 
 /// <summary>
@@ -316,17 +328,22 @@ public sealed class SimulPresentationDirector
             }
         }
 
-        if (plan.Resonance is { DurationMs: > 0 } res)
+        if (!plan.Resonance.IsEmpty && Crossed(plan.Resonance.StartMs))
         {
-            if (Crossed(res.StartMs))
-            {
-                cues.Add(SimulShowCue.ResonancePulse);
-            }
-
-            if (Crossed(res.StartMs + (res.DurationMs / 2)))
+            if (!plan.Resonance.AppliedTerraforms.IsEmpty)
             {
                 cues.Add(SimulShowCue.TerraformApply);
             }
+
+            if (plan.Resonance.HasNewFields)
+            {
+                cues.Add(SimulShowCue.FieldResonance);
+            }
+        }
+
+        if (!plan.CaptureGroups.IsEmpty && !plan.CollapsedFields.IsEmpty && Crossed(plan.CaptureStartMs))
+        {
+            cues.Add(SimulShowCue.FieldCollapse);
         }
 
         foreach (SimulCaptureGroupPlan g in plan.CaptureGroups)
@@ -508,15 +525,22 @@ public sealed class SimulPresentationDirector
         // Phase 2 活跃冲突状态
         SimulActiveConflictState? activeConflict = EvaluateConflict(plan, t);
 
-        // Phase 2.5
-        SimulResonancePlan? activeResonance = plan.Resonance is { DurationMs: > 0 } res
-            && t >= res.StartMs
-            && t < res.StartMs + res.DurationMs
-            ? res
+        // Phase 2.5 活跃共鸣与自动改地状态
+        SimulResonancePlan? activeResonance = !plan.Resonance.IsEmpty
+            && t >= plan.Resonance.StartMs
+            && t < plan.Resonance.StartMs + plan.Resonance.DurationMs
+            ? plan.Resonance
             : null;
         int resonancePermille = activeResonance is not null
             ? RatioPermille(t - activeResonance.StartMs, activeResonance.DurationMs)
             : 0;
+
+        int fieldShiftMs = !plan.Resonance.IsEmpty ? plan.Resonance.StartMs : plan.ConflictEndMs;
+        SimulFieldOverlayView activeFieldOverlay = t < fieldShiftMs
+            ? plan.FieldBeforeOverlay
+            : t < plan.CaptureEndMs
+                ? plan.FieldPreCaptureOverlay
+                : plan.FieldAfterOverlay;
 
         // Phase 3 活跃围杀动画 & 渐隐千分比
         SimulActiveCaptureState? activeCapture = null;
@@ -536,6 +560,11 @@ public sealed class SimulPresentationDirector
                 break;
             }
         }
+
+        SimulFieldCollapsePlan? collapsingFields = activeCapture is not null && !plan.CollapsedFields.IsEmpty
+            ? plan.CollapsedFields
+            : null;
+        int collapsePermille = collapsingFields is not null ? activeCapture!.ProgressPermille : 0;
 
         // Phase 4
         SimulTerritoryRelicPlan? activeTr = plan.TerritoryRelic.DurationMs > 0
@@ -579,9 +608,14 @@ public sealed class SimulPresentationDirector
             trPermille,
             summaryOverlay,
             syncPermille,
-            mask,
-            activeResonance,
-            resonancePermille);
+            mask)
+        {
+            ActiveResonance = activeResonance,
+            ResonancePermille = resonancePermille,
+            ActiveFieldOverlay = activeFieldOverlay,
+            CollapsingFields = collapsingFields,
+            CollapsePermille = collapsePermille,
+        };
     }
 
     private static SimulActiveConflictState? EvaluateConflict(SimulSettlementPlan plan, int t)
@@ -816,10 +850,10 @@ public sealed class SimulPresentationDirector
             return SimulPhaseKind.Conflict;
         }
 
-        if (plan.Resonance is { DurationMs: > 0 } res && t < res.StartMs + res.DurationMs)
+        if (!plan.Resonance.IsEmpty && t < plan.Resonance.StartMs + plan.Resonance.DurationMs)
         {
-            elapsed = t - res.StartMs;
-            duration = res.DurationMs;
+            elapsed = t - plan.Resonance.StartMs;
+            duration = plan.Resonance.DurationMs;
             return SimulPhaseKind.Resonance;
         }
 

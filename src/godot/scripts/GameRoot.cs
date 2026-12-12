@@ -8,7 +8,6 @@ using Siege.Core.Board;
 using Siege.Core.Board.Maps;
 using Siege.Core.Match;
 using Siege.Core.Recruit;
-using Siege.Core.Simul;
 using Siege.Presentation.Camera;
 using Siege.Presentation.Diagnostics;
 using Siege.Presentation.Hand;
@@ -2048,20 +2047,9 @@ public sealed partial class GameRoot : Node3D
         {
             _hover = hover;
             _board.SetCursor(hover);
-            string readout = HoverReadout.Of(hover, CurrentWorld.Board());
-            if (_simul is { } simul)
-            {
-                SimulBlueprintDiff diff = simul.CanEdit && !ShowPlaying ? simul.BlueprintForHover(hover) : SimulBlueprintDiff.Empty;
-                _board.SetSimulBlueprint(diff);
-                string bp = SimulTexts.BlueprintSummary(diff);
-                if (bp.Length > 0)
-                {
-                    readout = readout.Length > 0 ? $"{readout} · {bp}" : bp;
-                }
-            }
-
-            _hud.SetHoverReadout(readout);
+            _hud.SetHoverReadout(HoverReadout.Of(hover, CurrentWorld.Board()));
             _board.SetFlagPreview(null, false);
+            OnSimulHoverChanged(hover);
         }
     }
 

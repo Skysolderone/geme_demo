@@ -125,16 +125,26 @@ public sealed class SimulFieldMap
         ImmutableArray<SimulLineEffect> lines,
         ImmutableArray<SimulSanctuaryEffect> sanctuaries,
         ImmutableArray<SimulComboEffect> combos,
-        ImmutableArray<SimulAuraEffect> auras)
+        ImmutableArray<SimulAuraEffect> auras,
+        bool hasAnyShieldWalls = false,
+        bool hasAnyObeliskLinks = false,
+        bool hasAnyVerdantGroves = false)
     {
         _byPlayer = byPlayer;
         Lines = lines;
         Sanctuaries = sanctuaries;
         Combos = combos;
         Auras = auras;
+        HasAnyShieldWalls = hasAnyShieldWalls;
+        HasAnyObeliskLinks = hasAnyObeliskLinks;
+        HasAnyVerdantGroves = hasAnyVerdantGroves;
     }
 
     public static SimulFieldMap Empty { get; } = new([], [], [], [], []);
+
+    internal bool HasAnyShieldWalls { get; }
+    internal bool HasAnyObeliskLinks { get; }
+    internal bool HasAnyVerdantGroves { get; }
 
     /// <summary>全部激活的直线几何效果（按玩家、类型、起点、终点序）。</summary>
     public ImmutableArray<SimulLineEffect> Lines { get; }
@@ -153,17 +163,11 @@ public sealed class SimulFieldMap
     {
         ArgumentNullException.ThrowIfNull(board);
         var stonesByPlayer = new SortedDictionary<PlayerId, List<(Coord Coord, SimulUnitType Type)>>();
-        bool needPhysicalGroups = false;
         foreach (Coord c in board.OccupiedCoords())
         {
-            if (board[c].Occupant is { } occ)
+            if (board.OccupantAt(c) is { } occ)
             {
                 SimulUnitType unit = SimulUnitCodec.FromCarrier(occ.Type);
-                if (unit is SimulUnitType.Geomancer or SimulUnitType.Obelisk or SimulUnitType.Astrolabe)
-                {
-                    needPhysicalGroups = true;
-                }
-
                 if (!stonesByPlayer.TryGetValue(occ.Owner, out List<(Coord, SimulUnitType)>? list))
                 {
                     list = [];
@@ -179,34 +183,51 @@ public sealed class SimulFieldMap
             return Empty;
         }
 
-        var groupByCoord = new Dictionary<Coord, Group>();
-        if (needPhysicalGroups)
-        {
-            foreach (Group g in board.AllGroups())
-            {
-                foreach (Coord s in g.Stones)
-                {
-                    groupByCoord[s] = g;
-                }
-            }
-        }
+        Dictionary<Coord, Group>? groupByCoord = null;
 
         var byPlayer = new Dictionary<PlayerId, PlayerFieldState>();
         var allLines = ImmutableArray.CreateBuilder<SimulLineEffect>();
         var allSanctuaries = ImmutableArray.CreateBuilder<SimulSanctuaryEffect>();
         var allCombos = ImmutableArray.CreateBuilder<SimulComboEffect>();
         var allAuras = ImmutableArray.CreateBuilder<SimulAuraEffect>();
+        bool anyShieldWalls = false;
+        bool anyObeliskLinks = false;
+        bool anyVerdantGroves = false;
 
         foreach ((PlayerId owner, List<(Coord Coord, SimulUnitType Type)> units) in stonesByPlayer)
         {
+            int[] counts = new int[8];
+            foreach ((_, SimulUnitType ut) in units)
+            {
+                counts[(int)ut]++;
+            }
+
+            int shieldN = counts[(int)SimulUnitType.Shieldbearer];
+            int towerN = counts[(int)SimulUnitType.Watchtower];
+            int geoN = counts[(int)SimulUnitType.Geomancer];
+            int bastionN = counts[(int)SimulUnitType.Bastion];
+            int obeliskN = counts[(int)SimulUnitType.Obelisk];
+            int forgeN = counts[(int)SimulUnitType.MagmaForge];
+            int astroN = counts[(int)SimulUnitType.Astrolabe];
+
             var state = new PlayerFieldState();
             byPlayer[owner] = state;
-            var unitTypeAt = units.ToDictionary(u => u.Coord, u => u.Type);
-            var registeredEffects = new List<(int EffectId, HashSet<Coord> Cells)>();
+            var unitTypeAt = new Dictionary<Coord, SimulUnitType>(units.Count);
+            foreach ((Coord uc, SimulUnitType ut) in units)
+            {
+                unitTypeAt[uc] = ut;
+            }
+
+            var registeredEffects = astroN > 0 ? new List<(int EffectId, HashSet<Coord> Cells)>() : null;
             int nextEffectId = 0;
 
             void RegisterEffect(IEnumerable<Coord> cells)
             {
+                if (registeredEffects is null)
+                {
+                    return;
+                }
+
                 var set = cells.ToHashSet();
                 if (set.Count > 0)
                 {
@@ -215,356 +236,446 @@ public sealed class SimulFieldMap
             }
 
             // 1. 直线几何效应（共线只按相邻锚点配对，星穹仪可顶替 1 枚非史诗单位，禁止双星穹仪自举）。
-            foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
-                FindLineSegments(board, units, SimulUnitType.Shieldbearer, ShieldWallMinDist, ShieldWallMaxDist, LineBlocker.GroundPhysical))
+            if (shieldN > 0 && shieldN + astroN >= 2)
             {
-                var wallEdges = new HashSet<FenceEdge>();
-                bool horizontal = start.Y == end.Y;
-                foreach (Coord mid in segCells)
+                foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
+                    FindLineSegments(board, units, SimulUnitType.Shieldbearer, ShieldWallMinDist, ShieldWallMaxDist, LineBlocker.GroundPhysical))
                 {
-                    if (mid == start || mid == end)
+                    bool horizontal = start.Y == end.Y;
+                    foreach (Coord mid in segCells)
                     {
-                        continue;
-                    }
-
-                    foreach (Coord n in board.LibertyNeighbors(mid))
-                    {
-                        bool perpendicular = horizontal ? n.X == mid.X : n.Y == mid.Y;
-                        if (perpendicular)
+                        if (mid == start || mid == end)
                         {
-                            wallEdges.Add(new FenceEdge(mid, n));
+                            continue;
+                        }
+
+                        foreach (Coord n in board.LibertyNeighbors(mid))
+                        {
+                            bool perpendicular = horizontal ? n.X == mid.X : n.Y == mid.Y;
+                            if (perpendicular)
+                            {
+                                var edge = new FenceEdge(mid, n);
+                                state.ShieldWallBlockedEdges.Add(edge);
+                                state.ShieldWallTouchedCells.Add(edge.A);
+                                state.ShieldWallTouchedCells.Add(edge.B);
+                            }
                         }
                     }
-                }
 
-                state.ShieldWallBlockedEdges.UnionWith(wallEdges);
-                var line = new SimulLineEffect(owner, SimulLineKind.ShieldWall, start, end, segCells);
-                allLines.Add(line);
-                RegisterEffect(segCells);
+                    anyShieldWalls = true;
+                    var line = new SimulLineEffect(owner, SimulLineKind.ShieldWall, start, end, segCells);
+                    allLines.Add(line);
+                    RegisterEffect(segCells);
+                }
             }
 
-            foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
-                FindLineSegments(board, units, SimulUnitType.Watchtower, CorridorMinDist, CorridorMaxDist, LineBlocker.WatchtowerCorridor))
+            if (towerN > 0 && towerN + astroN >= 2)
             {
-                foreach (Coord c in segCells)
+                foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
+                    FindLineSegments(board, units, SimulUnitType.Watchtower, CorridorMinDist, CorridorMaxDist, LineBlocker.WatchtowerCorridor))
                 {
-                    if (board.Map.IsPlayable(c))
+                    foreach (Coord c in segCells)
                     {
-                        state.CrossfireCells.Add(c);
+                        if (board.Map.IsPlayable(c))
+                        {
+                            state.CrossfireCells.Add(c);
+                        }
                     }
-                }
 
-                var line = new SimulLineEffect(owner, SimulLineKind.CrossfireCorridor, start, end, segCells);
-                allLines.Add(line);
-                RegisterEffect(segCells);
+                    var line = new SimulLineEffect(owner, SimulLineKind.CrossfireCorridor, start, end, segCells);
+                    allLines.Add(line);
+                    RegisterEffect(segCells);
+                }
             }
 
-            foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
-                FindLineSegments(board, units, SimulUnitType.Bastion, CorridorMinDist, CorridorMaxDist, LineBlocker.GroundPhysical))
+            if (bastionN > 0 && bastionN + astroN >= 2)
             {
-                foreach (Coord c in segCells)
+                foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
+                    FindLineSegments(board, units, SimulUnitType.Bastion, CorridorMinDist, CorridorMaxDist, LineBlocker.GroundPhysical))
                 {
-                    state.ProtectedCells.Add(c);
-                    if (c != start && c != end && board.Map.IsPlayable(c))
+                    foreach (Coord c in segCells)
                     {
-                        state.BastionClaimedCells.Add(c);
+                        state.ProtectedCells.Add(c);
+                        if (c != start && c != end && board.Map.IsPlayable(c))
+                        {
+                            state.BastionClaimedCells.Add(c);
+                        }
                     }
-                }
 
-                var line = new SimulLineEffect(owner, SimulLineKind.BastionLine, start, end, segCells);
-                allLines.Add(line);
-                RegisterEffect(segCells);
+                    var line = new SimulLineEffect(owner, SimulLineKind.BastionLine, start, end, segCells);
+                    allLines.Add(line);
+                    RegisterEffect(segCells);
+                }
             }
 
             var leylines = new List<(Coord Start, Coord End, ImmutableArray<Coord> Cells)>();
-            foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
-                FindLineSegments(board, units, SimulUnitType.Obelisk, LeylineMinDist, LeylineMaxDist, LineBlocker.EnergyPenetrating))
+            if (obeliskN > 0 && obeliskN + astroN >= 2)
             {
-                AddObeliskLink(state.ObeliskLinks, start, end);
-                AddObeliskLink(state.ObeliskLinks, end, start);
-                leylines.Add((start, end, segCells));
-                allLines.Add(new SimulLineEffect(owner, SimulLineKind.ObeliskLeyline, start, end, segCells));
-                RegisterEffect(segCells);
+                foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in
+                    FindLineSegments(board, units, SimulUnitType.Obelisk, LeylineMinDist, LeylineMaxDist, LineBlocker.EnergyPenetrating))
+                {
+                    AddObeliskLink(state.ObeliskLinks, start, end);
+                    AddObeliskLink(state.ObeliskLinks, end, start);
+                    anyObeliskLinks = true;
+                    leylines.Add((start, end, segCells));
+                    allLines.Add(new SimulLineEffect(owner, SimulLineKind.ObeliskLeyline, start, end, segCells));
+                    RegisterEffect(segCells);
+                }
             }
 
             // 2. 三碑三角圣域（纯 long 整数叉积判定，至少 2 座真实方尖碑 + 至多 1 座星穹仪）。
-            Coord[] obeliskCandidates =
-            [
-                .. units.Where(u => u.Type is SimulUnitType.Obelisk or SimulUnitType.Astrolabe)
-                    .Select(u => u.Coord)
-                    .Order(),
-            ];
-            for (int i = 0; i < obeliskCandidates.Length; i++)
+            if (obeliskN >= 2 && obeliskN + astroN >= 3)
             {
-                for (int j = i + 1; j < obeliskCandidates.Length; j++)
+                Coord[] obeliskCandidates =
+                [
+                    .. units.Where(u => u.Type is SimulUnitType.Obelisk or SimulUnitType.Astrolabe)
+                        .Select(u => u.Coord)
+                        .Order(),
+                ];
+                for (int i = 0; i < obeliskCandidates.Length; i++)
                 {
-                    Coord a = obeliskCandidates[i];
-                    Coord b = obeliskCandidates[j];
-                    if (SimulRules.Chebyshev(a, b) > SanctuaryMaxChebyshev)
+                    for (int j = i + 1; j < obeliskCandidates.Length; j++)
                     {
-                        continue;
-                    }
-
-                    for (int k = j + 1; k < obeliskCandidates.Length; k++)
-                    {
-                        Coord c = obeliskCandidates[k];
-                        if (SimulRules.Chebyshev(a, c) > SanctuaryMaxChebyshev || SimulRules.Chebyshev(b, c) > SanctuaryMaxChebyshev)
+                        Coord a = obeliskCandidates[i];
+                        Coord b = obeliskCandidates[j];
+                        if (SimulRules.Chebyshev(a, b) > SanctuaryMaxChebyshev)
                         {
                             continue;
                         }
 
-                        int astrolabes = (unitTypeAt[a] == SimulUnitType.Astrolabe ? 1 : 0)
-                            + (unitTypeAt[b] == SimulUnitType.Astrolabe ? 1 : 0)
-                            + (unitTypeAt[c] == SimulUnitType.Astrolabe ? 1 : 0);
-                        if (astrolabes > 1)
+                        for (int k = j + 1; k < obeliskCandidates.Length; k++)
                         {
-                            continue;
-                        }
+                            Coord c = obeliskCandidates[k];
+                            if (SimulRules.Chebyshev(a, c) > SanctuaryMaxChebyshev || SimulRules.Chebyshev(b, c) > SanctuaryMaxChebyshev)
+                            {
+                                continue;
+                            }
 
-                        if (Cross(a, b, c) == 0)
-                        {
-                            continue;
-                        }
+                            int astrolabes = (unitTypeAt[a] == SimulUnitType.Astrolabe ? 1 : 0)
+                                + (unitTypeAt[b] == SimulUnitType.Astrolabe ? 1 : 0)
+                                + (unitTypeAt[c] == SimulUnitType.Astrolabe ? 1 : 0);
+                            if (astrolabes > 1)
+                            {
+                                continue;
+                            }
 
-                        ImmutableArray<Coord> triCells = TriangleCells(board, a, b, c);
-                        state.SanctuaryCells.UnionWith(triCells);
-                        allSanctuaries.Add(new SimulSanctuaryEffect(owner, a, b, c, triCells));
-                        RegisterEffect(triCells);
+                            if (Cross(a, b, c) == 0)
+                            {
+                                continue;
+                            }
+
+                            ImmutableArray<Coord> triCells = TriangleCells(board, a, b, c);
+                            state.SanctuaryCells.UnionWith(triCells);
+                            allSanctuaries.Add(new SimulSanctuaryEffect(owner, a, b, c, triCells));
+                            RegisterEffect(triCells);
+                        }
                     }
                 }
             }
 
             // 3. 实时跨兵种组合技（气边相邻 + 灵脉林阵）。
-            for (int i = 0; i < units.Count; i++)
+            bool mayHaveAdjCombo = (bastionN + towerN + shieldN + geoN + astroN >= 2) && (bastionN + towerN + geoN > 0);
+            if (mayHaveAdjCombo)
             {
-                (Coord a, SimulUnitType ta) = units[i];
-                foreach (Coord n in board.LibertyNeighbors(a))
+                for (int i = 0; i < units.Count; i++)
                 {
-                    if (!unitTypeAt.TryGetValue(n, out SimulUnitType tb) || n <= a)
+                    (Coord a, SimulUnitType ta) = units[i];
+                    if (ta is not (SimulUnitType.Bastion or SimulUnitType.Watchtower or SimulUnitType.Shieldbearer or SimulUnitType.Geomancer or SimulUnitType.Astrolabe))
                     {
                         continue;
                     }
 
-                    // 烽火要塞：要塞 + 哨塔
-                    if (MatchesPair(ta, tb, SimulUnitType.Bastion, SimulUnitType.Watchtower, out bool aIsBastion))
+                    foreach (Coord n in board.LibertyNeighbors(a))
                     {
-                        Coord bastion = aIsBastion ? a : n;
-                        Coord tower = aIsBastion ? n : a;
-                        state.FarReachCells.Add(bastion);
-                        ImmutableArray<Coord> vigilance = board.LibertyNeighbors(bastion);
-                        state.VigilanceCells.UnionWith(vigilance);
-                        ImmutableArray<Coord> cells = [bastion, tower, .. vigilance];
-                        allCombos.Add(new SimulComboEffect(owner, SimulComboKind.BeaconBastion, bastion, tower, [.. cells.Distinct().Order()]));
-                        RegisterEffect(cells);
-                    }
-
-                    // 铁壁阵线：盾卫 + 要塞
-                    if (MatchesPair(ta, tb, SimulUnitType.Shieldbearer, SimulUnitType.Bastion, out bool aIsShield))
-                    {
-                        Coord shield = aIsShield ? a : n;
-                        Coord bastion = aIsShield ? n : a;
-                        var protectedSet = new HashSet<Coord> { shield, bastion };
-                        foreach (Coord adj in board.LibertyNeighbors(shield))
+                        if (!unitTypeAt.TryGetValue(n, out SimulUnitType tb) || n <= a)
                         {
-                            if (board[adj].Occupant is null)
-                            {
-                                protectedSet.Add(adj);
-                            }
+                            continue;
                         }
 
-                        foreach (Coord adj in board.LibertyNeighbors(bastion))
+                        // 烽火要塞：要塞 + 哨塔
+                        if ((bastionN > 0 || towerN > 0) && MatchesPair(ta, tb, SimulUnitType.Bastion, SimulUnitType.Watchtower, out bool aIsBastion))
                         {
-                            if (board[adj].Occupant is null)
-                            {
-                                protectedSet.Add(adj);
-                            }
+                            Coord bastion = aIsBastion ? a : n;
+                            Coord tower = aIsBastion ? n : a;
+                            state.FarReachCells.Add(bastion);
+                            ImmutableArray<Coord> vigilance = board.LibertyNeighbors(bastion);
+                            state.VigilanceCells.UnionWith(vigilance);
+                            ImmutableArray<Coord> cells = [bastion, tower, .. vigilance];
+                            allCombos.Add(new SimulComboEffect(owner, SimulComboKind.BeaconBastion, bastion, tower, [.. cells.Distinct().Order()]));
+                            RegisterEffect(cells);
                         }
 
-                        state.ProtectedCells.UnionWith(protectedSet);
-                        ImmutableArray<Coord> cells = [.. protectedSet.Order()];
-                        allCombos.Add(new SimulComboEffect(owner, SimulComboKind.Ironwall, shield, bastion, cells));
-                        RegisterEffect(cells);
-                    }
+                        // 铁壁阵线：盾卫 + 要塞
+                        if ((shieldN > 0 || bastionN > 0) && MatchesPair(ta, tb, SimulUnitType.Shieldbearer, SimulUnitType.Bastion, out bool aIsShield))
+                        {
+                            Coord shield = aIsShield ? a : n;
+                            Coord bastion = aIsShield ? n : a;
+                            var protectedSet = new HashSet<Coord> { shield, bastion };
+                            foreach (Coord adj in board.LibertyNeighbors(shield))
+                            {
+                                if (board.OccupantAt(adj) is null)
+                                {
+                                    protectedSet.Add(adj);
+                                }
+                            }
 
-                    // 穿林伏击：哨塔 + 织地师
-                    if (MatchesPair(ta, tb, SimulUnitType.Watchtower, SimulUnitType.Geomancer, out bool aIsTower))
-                    {
-                        Coord tower = aIsTower ? a : n;
-                        Coord geo = aIsTower ? n : a;
-                        state.ForestAmbushCells.Add(tower);
-                        state.ForestAmbushCells.Add(geo);
-                        ImmutableArray<Coord> cells = [tower, geo];
-                        allCombos.Add(new SimulComboEffect(owner, SimulComboKind.ForestAmbush, tower, geo, cells));
-                        RegisterEffect(cells);
+                            foreach (Coord adj in board.LibertyNeighbors(bastion))
+                            {
+                                if (board.OccupantAt(adj) is null)
+                                {
+                                    protectedSet.Add(adj);
+                                }
+                            }
+
+                            state.ProtectedCells.UnionWith(protectedSet);
+                            ImmutableArray<Coord> cells = [.. protectedSet.Order()];
+                            allCombos.Add(new SimulComboEffect(owner, SimulComboKind.Ironwall, shield, bastion, cells));
+                            RegisterEffect(cells);
+                        }
+
+                        // 穿林伏击：哨塔 + 织地师
+                        if ((towerN > 0 || geoN > 0) && MatchesPair(ta, tb, SimulUnitType.Watchtower, SimulUnitType.Geomancer, out bool aIsTower))
+                        {
+                            Coord tower = aIsTower ? a : n;
+                            Coord geo = aIsTower ? n : a;
+                            state.ForestAmbushCells.Add(tower);
+                            state.ForestAmbushCells.Add(geo);
+                            ImmutableArray<Coord> cells = [tower, geo];
+                            allCombos.Add(new SimulComboEffect(owner, SimulComboKind.ForestAmbush, tower, geo, cells));
+                            RegisterEffect(cells);
+                        }
                     }
                 }
             }
 
             // 灵脉林阵：织地师（或星穹仪顶替，此时端点必须为真实方尖碑）与气脉端点同整体或切比雪夫距离 ≤ 2
-            foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in leylines)
+            if (leylines.Count > 0 && geoN + astroN > 0)
             {
-                bool endpointsHaveAstrolabe = unitTypeAt[start] == SimulUnitType.Astrolabe || unitTypeAt[end] == SimulUnitType.Astrolabe;
-                Coord? catalyst = null;
-                foreach ((Coord u, SimulUnitType ut) in units)
+                foreach ((Coord start, Coord end, ImmutableArray<Coord> segCells) in leylines)
                 {
-                    if (u == start || u == end)
+                    bool endpointsHaveAstrolabe = unitTypeAt[start] == SimulUnitType.Astrolabe || unitTypeAt[end] == SimulUnitType.Astrolabe;
+                    Coord? catalyst = null;
+                    foreach ((Coord u, SimulUnitType ut) in units)
                     {
-                        continue;
+                        if (u == start || u == end)
+                        {
+                            continue;
+                        }
+
+                        bool isGeo = ut == SimulUnitType.Geomancer || (!endpointsHaveAstrolabe && ut == SimulUnitType.Astrolabe);
+                        if (!isGeo)
+                        {
+                            continue;
+                        }
+
+                        bool nearStart = SimulRules.Chebyshev(u, start) <= AuraRadius || SamePhysicalGroup(board, ref groupByCoord, u, start);
+                        bool nearEnd = SimulRules.Chebyshev(u, end) <= AuraRadius || SamePhysicalGroup(board, ref groupByCoord, u, end);
+                        if (nearStart || nearEnd)
+                        {
+                            catalyst = u;
+                            break;
+                        }
                     }
 
-                    bool isGeo = ut == SimulUnitType.Geomancer || (!endpointsHaveAstrolabe && ut == SimulUnitType.Astrolabe);
-                    if (!isGeo)
+                    if (catalyst is { } cat)
                     {
-                        continue;
-                    }
-
-                    bool nearStart = SimulRules.Chebyshev(u, start) <= AuraRadius || SamePhysicalGroup(groupByCoord, u, start);
-                    bool nearEnd = SimulRules.Chebyshev(u, end) <= AuraRadius || SamePhysicalGroup(groupByCoord, u, end);
-                    if (nearStart || nearEnd)
-                    {
-                        catalyst = u;
-                        break;
-                    }
-                }
-
-                if (catalyst is { } cat)
-                {
-                    ImmutableArray<Coord> innerPlayable = [.. segCells.Where(c => c != start && c != end && board.Map.IsPlayable(c))];
-                    if (!innerPlayable.IsEmpty)
-                    {
-                        state.SpiritForestCells.UnionWith(innerPlayable);
-                        allLines.Add(new SimulLineEffect(owner, SimulLineKind.SpiritForest, start, end, innerPlayable));
-                        allCombos.Add(new SimulComboEffect(owner, SimulComboKind.SpiritForest, cat, start, innerPlayable));
-                        RegisterEffect(innerPlayable);
+                        ImmutableArray<Coord> innerPlayable = [.. segCells.Where(c => c != start && c != end && board.Map.IsPlayable(c))];
+                        if (!innerPlayable.IsEmpty)
+                        {
+                            state.SpiritForestCells.UnionWith(innerPlayable);
+                            allLines.Add(new SimulLineEffect(owner, SimulLineKind.SpiritForest, start, end, innerPlayable));
+                            allCombos.Add(new SimulComboEffect(owner, SimulComboKind.SpiritForest, cat, start, innerPlayable));
+                            RegisterEffect(innerPlayable);
+                        }
                     }
                 }
             }
 
             // 4. 实时光环：生机林域
-            var verdantAnchors = new SortedSet<Coord>();
-            foreach ((Coord c, SimulUnitType t) in units)
+            if (geoN > 0 && geoN + astroN >= 2)
             {
-                if (t is not (SimulUnitType.Geomancer or SimulUnitType.Astrolabe))
+                var verdantAnchors = new SortedSet<Coord>();
+                for (int i = 0; i < units.Count; i++)
                 {
-                    continue;
-                }
-
-                bool hasPartner = units.Any(other =>
-                    other.Coord != c
-                    && (other.Type == SimulUnitType.Geomancer || (t == SimulUnitType.Geomancer && other.Type == SimulUnitType.Astrolabe))
-                    && (SimulRules.Chebyshev(c, other.Coord) <= AuraRadius || SamePhysicalGroup(groupByCoord, c, other.Coord)));
-                if (hasPartner)
-                {
-                    verdantAnchors.Add(c);
-                }
-            }
-
-            if (verdantAnchors.Count > 0)
-            {
-                var groveCells = new SortedSet<Coord>();
-                foreach (Coord anchor in verdantAnchors)
-                {
-                    groveCells.Add(anchor);
-                    foreach (Coord n in board.LibertyNeighbors(anchor))
-                    {
-                        groveCells.Add(n);
-                    }
-                }
-
-                state.VerdantGroveCells.UnionWith(groveCells);
-                ImmutableArray<Coord> anchors = [.. verdantAnchors];
-                ImmutableArray<Coord> cells = [.. groveCells];
-                allAuras.Add(new SimulAuraEffect(owner, SimulAuraKind.VerdantGrove, anchors, cells));
-                RegisterEffect(cells);
-            }
-
-            // 地脉熔炉相邻敌支援封锁（单体被动）
-            foreach ((Coord c, SimulUnitType t) in units)
-            {
-                if (t == SimulUnitType.MagmaForge)
-                {
-                    state.ForgeSuppressSupportCells.UnionWith(board.LibertyNeighbors(c));
-                }
-            }
-
-            // 5. 实时光环：星穹领域（与 ≥ 3 种其他不同类型同整体或切比雪夫 ≤ 2；统计域内激活多子效应数）
-            foreach ((Coord c, SimulUnitType t) in units)
-            {
-                if (t != SimulUnitType.Astrolabe)
-                {
-                    continue;
-                }
-
-                var otherTypes = new HashSet<SimulUnitType>();
-                foreach ((Coord otherCoord, SimulUnitType otherType) in units)
-                {
-                    if (otherType == SimulUnitType.Astrolabe)
+                    (Coord c, SimulUnitType t) = units[i];
+                    if (t is not (SimulUnitType.Geomancer or SimulUnitType.Astrolabe))
                     {
                         continue;
                     }
 
-                    if (SimulRules.Chebyshev(c, otherCoord) <= AuraRadius || SamePhysicalGroup(groupByCoord, c, otherCoord))
+                    bool hasPartner = false;
+                    for (int j = 0; j < units.Count; j++)
                     {
-                        otherTypes.Add(otherType);
-                    }
-                }
-
-                if (otherTypes.Count < UncalibratedAstrolabeRequiredOtherTypes)
-                {
-                    continue;
-                }
-
-                var domainCells = new List<Coord>();
-                int minX = Math.Max(0, c.X - AuraRadius);
-                int maxX = Math.Min(board.Width - 1, c.X + AuraRadius);
-                int minY = Math.Max(0, c.Y - AuraRadius);
-                int maxY = Math.Min(board.Height - 1, c.Y + AuraRadius);
-                for (int y = minY; y <= maxY; y++)
-                {
-                    for (int x = minX; x <= maxX; x++)
-                    {
-                        var cell = new Coord(x, y);
-                        if (board.Map.IsPlayable(cell))
+                        if (i == j)
                         {
-                            domainCells.Add(cell);
-                            state.AstrolabeDomainCells.Add(cell);
+                            continue;
+                        }
+
+                        (Coord oc, SimulUnitType ot) = units[j];
+                        if ((ot == SimulUnitType.Geomancer || (t == SimulUnitType.Geomancer && ot == SimulUnitType.Astrolabe))
+                            && (SimulRules.Chebyshev(c, oc) <= AuraRadius || SamePhysicalGroup(board, ref groupByCoord, c, oc)))
+                        {
+                            hasPartner = true;
+                            break;
                         }
                     }
-                }
 
-                var domainSet = domainCells.ToHashSet();
-                var activeInside = new List<int>();
-                foreach ((int eid, HashSet<Coord> eCells) in registeredEffects)
-                {
-                    if (eCells.Overlaps(domainSet))
+                    if (hasPartner)
                     {
-                        activeInside.Add(eid);
+                        verdantAnchors.Add(c);
                     }
                 }
 
-                foreach (Coord cell in domainCells)
+                if (verdantAnchors.Count > 0)
                 {
-                    if (!state.DomainEffectsAt.TryGetValue(cell, out HashSet<int>? set))
+                    var groveCells = new SortedSet<Coord>();
+                    foreach (Coord anchor in verdantAnchors)
                     {
-                        set = [];
-                        state.DomainEffectsAt[cell] = set;
+                        groveCells.Add(anchor);
+                        foreach (Coord n in board.LibertyNeighbors(anchor))
+                        {
+                            groveCells.Add(n);
+                        }
                     }
 
-                    set.UnionWith(activeInside);
+                    state.VerdantGroveCells.UnionWith(groveCells);
+                    anyVerdantGroves = true;
+                    ImmutableArray<Coord> anchors = [.. verdantAnchors];
+                    ImmutableArray<Coord> cells = [.. groveCells];
+                    allAuras.Add(new SimulAuraEffect(owner, SimulAuraKind.VerdantGrove, anchors, cells));
+                    RegisterEffect(cells);
                 }
+            }
 
-                allAuras.Add(new SimulAuraEffect(owner, SimulAuraKind.AstrolabeDomain, [c], [.. domainCells], activeInside.Count));
+            // 地脉熔炉相邻敌支援封锁（单体被动）
+            if (forgeN > 0)
+            {
+                foreach ((Coord c, SimulUnitType t) in units)
+                {
+                    if (t == SimulUnitType.MagmaForge)
+                    {
+                        state.ForgeSuppressSupportCells.UnionWith(board.LibertyNeighbors(c));
+                    }
+                }
+            }
+
+            // 5. 实时光环：星穹领域（与 ≥ 3 种其他不同类型同整体或切比雪夫 ≤ 2；统计域内激活多子效应数）
+            if (astroN > 0)
+            {
+                foreach ((Coord c, SimulUnitType t) in units)
+                {
+                    if (t != SimulUnitType.Astrolabe)
+                    {
+                        continue;
+                    }
+
+                    var otherTypes = new HashSet<SimulUnitType>();
+                    foreach ((Coord otherCoord, SimulUnitType otherType) in units)
+                    {
+                        if (otherType == SimulUnitType.Astrolabe)
+                        {
+                            continue;
+                        }
+
+                        if (SimulRules.Chebyshev(c, otherCoord) <= AuraRadius || SamePhysicalGroup(board, ref groupByCoord, c, otherCoord))
+                        {
+                            otherTypes.Add(otherType);
+                        }
+                    }
+
+                    if (otherTypes.Count < UncalibratedAstrolabeRequiredOtherTypes)
+                    {
+                        continue;
+                    }
+
+                    var domainCells = new List<Coord>();
+                    int minX = Math.Max(0, c.X - AuraRadius);
+                    int maxX = Math.Min(board.Width - 1, c.X + AuraRadius);
+                    int minY = Math.Max(0, c.Y - AuraRadius);
+                    int maxY = Math.Min(board.Height - 1, c.Y + AuraRadius);
+                    for (int y = minY; y <= maxY; y++)
+                    {
+                        for (int x = minX; x <= maxX; x++)
+                        {
+                            var cell = new Coord(x, y);
+                            if (board.Map.IsPlayable(cell))
+                            {
+                                domainCells.Add(cell);
+                                state.AstrolabeDomainCells.Add(cell);
+                            }
+                        }
+                    }
+
+                    var domainSet = domainCells.ToHashSet();
+                    var activeInside = new List<int>();
+                    foreach ((int eid, HashSet<Coord> eCells) in registeredEffects!)
+                    {
+                        if (eCells.Overlaps(domainSet))
+                        {
+                            activeInside.Add(eid);
+                        }
+                    }
+
+                    foreach (Coord cell in domainCells)
+                    {
+                        if (!state.DomainEffectsAt.TryGetValue(cell, out HashSet<int>? set))
+                        {
+                            set = [];
+                            state.DomainEffectsAt[cell] = set;
+                        }
+
+                        set.UnionWith(activeInside);
+                    }
+
+                    allAuras.Add(new SimulAuraEffect(owner, SimulAuraKind.AstrolabeDomain, [c], [.. domainCells], activeInside.Count));
+                }
             }
         }
 
-        return new SimulFieldMap(byPlayer, allLines.ToImmutable(), allSanctuaries.ToImmutable(), allCombos.ToImmutable(), allAuras.ToImmutable());
+        return new SimulFieldMap(
+            byPlayer,
+            allLines.ToImmutable(),
+            allSanctuaries.ToImmutable(),
+            allCombos.ToImmutable(),
+            allAuras.ToImmutable(),
+            anyShieldWalls,
+            anyObeliskLinks,
+            anyVerdantGroves);
     }
 
     // ---------- 规则查询接口 ----------
 
+    /// <summary>某格是否在任意敌方盾墙的切断端点上（用于跳过无关格的 Neighbor 重分配）。</summary>
+    internal bool TouchesEnemyShieldWall(PlayerId mover, Coord c)
+    {
+        if (!HasAnyShieldWalls)
+        {
+            return false;
+        }
+
+        foreach ((PlayerId owner, PlayerFieldState state) in _byPlayer)
+        {
+            if (owner != mover && state.ShieldWallTouchedCells.Contains(c))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>格 <paramref name="c"/> 上是否有属于 <paramref name="owner"/> 的双碑气脉端点。</summary>
+    internal bool HasObeliskLinkAt(PlayerId owner, Coord c) =>
+        HasAnyObeliskLinks && _byPlayer.TryGetValue(owner, out PlayerFieldState? state) && state.ObeliskLinks.ContainsKey(c);
+
     /// <summary>物理气边 (a, b) 是否被任意敌方盾墙切断。</summary>
     public bool IsShieldWallBlockedFor(PlayerId mover, Coord a, Coord b)
     {
+        if (!HasAnyShieldWalls)
+        {
+            return false;
+        }
+
         var edge = new FenceEdge(a, b);
         foreach ((PlayerId owner, PlayerFieldState state) in _byPlayer)
         {
@@ -636,6 +747,11 @@ public sealed class SimulFieldMap
     /// <summary>站在 <paramref name="stone"/> 的己方单位是否被敌方交叉火廊剥夺覆盖能力。</summary>
     public bool IsCoverageSuppressedAt(PlayerId owner, Coord stone)
     {
+        if (_byPlayer.TryGetValue(owner, out PlayerFieldState? mine) && mine.ProtectedCells.Contains(stone))
+        {
+            return false;
+        }
+
         foreach ((PlayerId other, PlayerFieldState state) in _byPlayer)
         {
             if (other != owner && state.CrossfireCells.Contains(stone))
@@ -649,7 +765,7 @@ public sealed class SimulFieldMap
 
     /// <summary>站在 <paramref name="stone"/> 的己方单位是否具备距离 2 远距覆盖（哨塔自身或烽火要塞）。</summary>
     public bool HasFarReach(GameBoard board, PlayerId owner, Coord stone) =>
-        (board[stone].Occupant is { } o && SimulUnitCodec.TryFromCarrier(o.Type, out SimulUnitType u) && u == SimulUnitType.Watchtower)
+        (board.OccupantAt(stone) is { } o && SimulUnitCodec.TryFromCarrier(o.Type, out SimulUnitType u) && u == SimulUnitType.Watchtower)
         || (_byPlayer.TryGetValue(owner, out PlayerFieldState? state) && state.FarReachCells.Contains(stone));
 
     /// <summary>站在 <paramref name="stone"/> 的己方单位是否可穿透林地覆盖（穿林伏击）。</summary>
@@ -742,9 +858,9 @@ public sealed class SimulFieldMap
     }
 
     /// <summary>
-    /// 共线相邻锚点配对（允许星穹仪顶替 1 枚非史诗锚点，严禁双星穹仪互配）。
+    /// 共线相邻锚点配对（允许星穹仪顶替 1 枚非史诗锚点，严禁双星穹仪互配）。无 LINQ 分配实现。
     /// </summary>
-    internal static IEnumerable<(Coord Start, Coord End, ImmutableArray<Coord> Cells)> FindLineSegments(
+    internal static List<(Coord Start, Coord End, ImmutableArray<Coord> Cells)> FindLineSegments(
         GameBoard board,
         IReadOnlyList<(Coord Coord, SimulUnitType Type)> units,
         SimulUnitType targetType,
@@ -752,39 +868,46 @@ public sealed class SimulFieldMap
         int maxDist,
         LineBlocker blocker)
     {
-        var candidates = units
-            .Where(u => u.Type == targetType || (SimulUnitCatalog.IsNonEpic(targetType) && u.Type == SimulUnitType.Astrolabe))
-            .ToList();
+        bool allowAstro = SimulUnitCatalog.IsNonEpic(targetType);
+        var candidates = new List<(Coord Coord, SimulUnitType Type)>();
+        for (int i = 0; i < units.Count; i++)
+        {
+            (Coord Coord, SimulUnitType Type) u = units[i];
+            if (u.Type == targetType || (allowAstro && u.Type == SimulUnitType.Astrolabe))
+            {
+                candidates.Add(u);
+            }
+        }
+
+        var results = new List<(Coord Start, Coord End, ImmutableArray<Coord> Cells)>();
         if (candidates.Count < 2)
         {
-            yield break;
+            return results;
         }
 
         // 横向（同 Y 按 X 升序相邻对）
-        foreach (IGrouping<int, (Coord Coord, SimulUnitType Type)> row in candidates.GroupBy(u => u.Coord.Y).OrderBy(g => g.Key))
+        candidates.Sort((a, b) => a.Coord.Y != b.Coord.Y ? a.Coord.Y.CompareTo(b.Coord.Y) : a.Coord.X.CompareTo(b.Coord.X));
+        for (int i = 0; i + 1 < candidates.Count; i++)
         {
-            (Coord Coord, SimulUnitType Type)[] ordered = [.. row.OrderBy(u => u.Coord.X)];
-            for (int i = 0; i + 1 < ordered.Length; i++)
+            if (candidates[i].Coord.Y == candidates[i + 1].Coord.Y
+                && TryBuildSegment(board, candidates[i], candidates[i + 1], minDist, maxDist, blocker, out ImmutableArray<Coord> cells))
             {
-                if (TryBuildSegment(board, ordered[i], ordered[i + 1], minDist, maxDist, blocker, out ImmutableArray<Coord> cells))
-                {
-                    yield return (ordered[i].Coord, ordered[i + 1].Coord, cells);
-                }
+                results.Add((candidates[i].Coord, candidates[i + 1].Coord, cells));
             }
         }
 
         // 纵向（同 X 按 Y 升序相邻对）
-        foreach (IGrouping<int, (Coord Coord, SimulUnitType Type)> col in candidates.GroupBy(u => u.Coord.X).OrderBy(g => g.Key))
+        candidates.Sort((a, b) => a.Coord.X != b.Coord.X ? a.Coord.X.CompareTo(b.Coord.X) : a.Coord.Y.CompareTo(b.Coord.Y));
+        for (int i = 0; i + 1 < candidates.Count; i++)
         {
-            (Coord Coord, SimulUnitType Type)[] ordered = [.. col.OrderBy(u => u.Coord.Y)];
-            for (int i = 0; i + 1 < ordered.Length; i++)
+            if (candidates[i].Coord.X == candidates[i + 1].Coord.X
+                && TryBuildSegment(board, candidates[i], candidates[i + 1], minDist, maxDist, blocker, out ImmutableArray<Coord> cells))
             {
-                if (TryBuildSegment(board, ordered[i], ordered[i + 1], minDist, maxDist, blocker, out ImmutableArray<Coord> cells))
-                {
-                    yield return (ordered[i].Coord, ordered[i + 1].Coord, cells);
-                }
+                results.Add((candidates[i].Coord, candidates[i + 1].Coord, cells));
             }
         }
+
+        return results;
     }
 
     private static bool TryBuildSegment(
@@ -886,8 +1009,22 @@ public sealed class SimulFieldMap
         return false;
     }
 
-    private static bool SamePhysicalGroup(Dictionary<Coord, Group> groupByCoord, Coord a, Coord b) =>
-        groupByCoord.TryGetValue(a, out Group? ga) && groupByCoord.TryGetValue(b, out Group? gb) && ReferenceEquals(ga, gb);
+    private static bool SamePhysicalGroup(GameBoard board, ref Dictionary<Coord, Group>? groupByCoord, Coord a, Coord b)
+    {
+        if (groupByCoord is null)
+        {
+            groupByCoord = new Dictionary<Coord, Group>();
+            foreach (Group g in board.AllGroups())
+            {
+                foreach (Coord s in g.Stones)
+                {
+                    groupByCoord[s] = g;
+                }
+            }
+        }
+
+        return groupByCoord.TryGetValue(a, out Group? ga) && groupByCoord.TryGetValue(b, out Group? gb) && ReferenceEquals(ga, gb);
+    }
 
     private static long Cross(Coord a, Coord b, Coord c) =>
         ((long)(b.X - a.X) * (c.Y - a.Y)) - ((long)(b.Y - a.Y) * (c.X - a.X));
@@ -940,6 +1077,7 @@ public sealed class SimulFieldMap
     private sealed class PlayerFieldState
     {
         internal HashSet<FenceEdge> ShieldWallBlockedEdges { get; } = [];
+        internal HashSet<Coord> ShieldWallTouchedCells { get; } = [];
         internal HashSet<Coord> CrossfireCells { get; } = [];
         internal HashSet<Coord> BastionClaimedCells { get; } = [];
         internal HashSet<Coord> ProtectedCells { get; } = [];

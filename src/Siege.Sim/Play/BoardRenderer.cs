@@ -7,6 +7,7 @@ using Siege.Core.PieceRelics;
 using Siege.Core.Preview;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
+using Siege.Core.Simul;
 
 namespace Siege.Sim.Play;
 
@@ -70,6 +71,24 @@ internal sealed class BoardRenderer
         PieceType.Boundary => "界碑",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "未知棋子类型。"),
     };
+
+    /// <summary>新玩法（simul-unit-redesign）八单位终端字符与中文名（与经典 <see cref="Letter"/> / <see cref="Name"/> 隔离）。</summary>
+    public static char SimulLetter(SimulUnitType unit) => unit switch
+    {
+        SimulUnitType.Shieldbearer => 'D',
+        SimulUnitType.Builder => 'Z',
+        SimulUnitType.Watchtower => 'W',
+        SimulUnitType.Geomancer => 'G',
+        SimulUnitType.Bastion => 'B',
+        SimulUnitType.Obelisk => 'O',
+        SimulUnitType.MagmaForge => 'M',
+        SimulUnitType.Astrolabe => 'A',
+        _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "未知新玩法单位。"),
+    };
+
+    public static string SimulName(SimulUnitType unit) => SimulUnitCatalog.DisplayName(unit);
+
+    public static string SimulName(PieceType carrier) => SimulUnitCatalog.DisplayName(carrier);
 
     public static bool TryParseType(string text, out PieceType type)
     {

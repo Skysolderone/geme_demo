@@ -26,4 +26,4 @@
 - [x] 3.3 补齐 Presentation / Godot 守门测试并执行全套验收：
   - `dotnet build src/godot/Siege.Godot.csproj`（0 警告）
   - Godot Headless `--simul-check`、`--simul --auto-demo` 与经典 `--auto-demo` 全部退出码 `0`
-  - 代码与自动化验收全部完成；实机窗口截图预览与 OpenSpec `archive` 按流程待用户确认后再执行
+  - 完成实机视觉截图验收后归档本 OpenSpec 变更

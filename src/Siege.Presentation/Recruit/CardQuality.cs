@@ -1,4 +1,5 @@
 using Siege.Core.Board;
+using Siege.Core.Simul;
 
 namespace Siege.Presentation.Recruit;
 
@@ -147,6 +148,21 @@ public sealed class CardQualityResolver
     /// <summary>清空全部兵种覆盖。</summary>
     public void ClearAllOverrides() => _overrides.Clear();
 
+    /// <summary>写入新玩法 8 种专属单位的品质覆盖表（盾卫/筑工普通、哨塔/织地师精良、要塞/方尖碑稀有、地脉熔炉/星穹仪史诗）。</summary>
+    public CardQualityResolver ApplySimulOverrides()
+    {
+        foreach (SimulUnitType unit in SimulUnitCatalog.Order)
+        {
+            CardQualityTier tier = (CardQualityTier)(int)SimulUnitCatalog.RarityOf(unit);
+            SetTypeOverride(SimulUnitCodec.ToCarrier(unit), tier);
+        }
+
+        return this;
+    }
+
+    /// <summary>构造已预设新玩法 8 单位品质覆盖表的解析器（经典 <see cref="DefaultFor"/> 保持不变）。</summary>
+    public static CardQualityResolver ForSimul() => new CardQualityResolver().ApplySimulOverrides();
+
     /// <summary>按 4 级优先级解析一张征召卡的品质档位。</summary>
     public CardQualityTier Resolve(PieceType type, IReadOnlyDictionary<string, string>? instanceContext = null)
     {
@@ -168,26 +184,6 @@ public sealed class CardQualityResolver
         }
 
         return DefaultFor(type);
-    }
-
-    /// <summary>创建新玩法 8 单位品质解析器（映射 <see cref="Core.Simul.SimulUnitCatalog.RarityOf"/> 到卡面品质档位）。</summary>
-    public static CardQualityResolver ForSimul()
-    {
-        var resolver = new CardQualityResolver();
-        foreach (Core.Simul.SimulUnitType unit in Core.Simul.SimulUnitCatalog.Order)
-        {
-            CardQualityTier tier = Core.Simul.SimulUnitCatalog.RarityOf(unit) switch
-            {
-                Core.Simul.SimulUnitRarity.Common => CardQualityTier.Common,
-                Core.Simul.SimulUnitRarity.Uncommon => CardQualityTier.Uncommon,
-                Core.Simul.SimulUnitRarity.Rare => CardQualityTier.Rare,
-                Core.Simul.SimulUnitRarity.Epic => CardQualityTier.Epic,
-                _ => CardQualityTier.Common,
-            };
-            resolver.SetTypeOverride(Core.Simul.SimulUnitCodec.ToCarrier(unit), tier);
-        }
-
-        return resolver;
     }
 
     /// <summary>第 4 优先级：覆盖全部 10 种单位的默认品质映射。</summary>

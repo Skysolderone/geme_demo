@@ -198,19 +198,30 @@ public static class HudPanelRows
             OrderHintText);
     }
 
-    /// <summary>手牌的一行；<paramref name="discard"/> 为真表示本人正处于整理手牌（弃牌）阶段。<paramref name="simulMode"/> 为真时映射新玩法 8 单位文案。</summary>
-    public static HandRowView HandRow(OwnHandRowView row, bool discard, bool simulMode = false)
+    /// <summary>手牌的一行；<paramref name="discard"/> 为真表示本人正处于整理手牌（弃牌）阶段。</summary>
+    public static HandRowView HandRow(OwnHandRowView row, bool discard)
     {
         ArgumentNullException.ThrowIfNull(row);
-        string display = simulMode ? SimulTexts.UnitName(row.Type) : row.Name;
-        string effect = simulMode ? SimulTexts.UnitEffect(row.Type) : row.EffectText;
         string count = row.PendingGained > 0 ? $"×{row.Count}（新 {row.PendingGained}）" : $"×{row.Count}";
         return new HandRowView(
             row.Type,
-            discard ? $"弃掉整类：{display}" : display,
+            discard ? $"弃掉整类：{row.Name}" : row.Name,
             count,
-            effect,
+            row.EffectText,
             discard ? ButtonKind.Danger : ButtonKind.Default);
+    }
+
+    /// <summary>新玩法手牌的一行：将载体类型替换为新玩法 8 专属单位名称与效果。</summary>
+    public static HandRowView SimulHandRow(OwnHandRowView row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        string count = row.PendingGained > 0 ? $"×{row.Count}（新 {row.PendingGained}）" : $"×{row.Count}";
+        return new HandRowView(
+            row.Type,
+            SimulTexts.UnitName(row.Type),
+            count,
+            SimulTexts.UnitEffect(row.Type),
+            ButtonKind.Default);
     }
 
     /// <summary>征募面板的头部文字。</summary>
@@ -229,7 +240,18 @@ public static class HudPanelRows
     /// 征募面板的一个候选行。<paramref name="ownHand"/> MUST 是本机玩家自己的私有手牌（只用来标"已有 ×N / 新类型"）。
     /// 已选优先于不可选：已选的候选在 Core 里 <c>IsSelectable</c> 也为假，但它是确认态，不是被挡住。
     /// </summary>
-    public static RecruitRowView RecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand, bool simulMode = false)
+    public static RecruitRowView RecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand) =>
+        BuildRecruitRow(candidate, ownHand, Labels.Piece, Labels.PieceEffect);
+
+    /// <summary>新玩法征募面板的一个候选行：展示 8 专属单位名称与多子效果说明。</summary>
+    public static RecruitRowView SimulRecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand) =>
+        BuildRecruitRow(candidate, ownHand, SimulTexts.UnitName, SimulTexts.UnitEffect);
+
+    private static RecruitRowView BuildRecruitRow(
+        RecruitCandidateView candidate,
+        HandPrivateView ownHand,
+        Func<PieceType, string> nameOf,
+        Func<PieceType, string> effectOf)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(ownHand);
@@ -237,13 +259,11 @@ public static class HudPanelRows
             : candidate.IsSelectable ? RecruitRowState.Pickable
             : RecruitRowState.Blocked;
         int have = ownHand.CountOf(candidate.Type);
-        string title = simulMode ? SimulTexts.UnitName(candidate.Type) : Labels.Piece(candidate.Type);
-        string effect = simulMode ? SimulTexts.UnitEffect(candidate.Type) : Labels.PieceEffect(candidate.Type);
         return new RecruitRowView(
             candidate.Index,
             candidate.Type,
-            $"[{candidate.Index + 1}] {title}",
-            state == RecruitRowState.Blocked && candidate.Reason is { } reason ? reason : effect,
+            $"[{candidate.Index + 1}] {nameOf(candidate.Type)}",
+            state == RecruitRowState.Blocked && candidate.Reason is { } reason ? reason : effectOf(candidate.Type),
             have > 0 ? $"已有 ×{have}" : "新类型 · 占 1 槽",
             state,
             state switch

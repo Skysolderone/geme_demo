@@ -27,7 +27,6 @@ public class 新地表判断唯一Tests
         "Siege.Core/Board/Maps/LinkMapGenerator.cs",  // 生成：组装成品时把岩石写成岩石地表（terrain-bonus 段 B 实现决策 J1），只写地图数据、不判规则
         "Siege.Core/Scoring/TerrainEffects.cs",       // 规则：terrain-bonus 地形军势修正表（唯一一份）
         "Siege.Core/Scoring/PowerCalculator.cs",      // 规则：段 1 荒漠——独占计分谓词 ScoresTerritory
-        "Siege.Core/Simul/SimulTerraformResolver.cs", // 规则：新玩法多子永久改地唯一落点（筑工开垦林地/沼泽为土路、双熔炉焦化为岩台与蒸发深水为浅滩）
         "Siege.Core/Board/Adjacency.cs",              // 规则：段 2 沼泽源、段 3 岩台远格（覆盖关系唯一实现）
         "Siege.Core/Board/GameBoard.MapTables.cs",    // 规则：段 4 浅滩——"空格能否作为气"谓词 GivesLiberty（board-link-mode 裁决 P7：派生表抽成 partial 文件，谓词随之搬入）
         "Siege.Presentation/Layers/LayerContents.cs", // 表现：盘面层差集原因查表（沼泽源）

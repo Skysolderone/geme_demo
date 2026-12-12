@@ -111,8 +111,8 @@ public static class SimulProjection
         {
             RoundCap = flow.RoundCap,
             ScoringVersion = flow.Options.ScoringVersion,
-            Tier = board.BaseMap.Tier,
-            RoundCapIsDefault = flow.RoundCap == MatchOptions.DefaultRoundCapFor(board.BaseMap.Tier),
+            Tier = MapTier.Small,
+            RoundCapIsDefault = flow.RoundCap == MatchOptions.DefaultRoundCapFor(MapTier.Small),
         };
 
         var supplement = new PublicSupplement(serialized, flow.Round, liberties, Structures(flow), CurrentOrderReport: null, NextOrderForecast: null);

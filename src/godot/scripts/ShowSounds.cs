@@ -67,6 +67,9 @@ public partial class ShowSounds : Node
         (SimulShowCue.DiceWin, Wave.Sine, 987.77, 1318.5, 220, 9, 0.50),
         (SimulShowCue.ClashAttack, Wave.Noise, 0, 0, 110, 26, 0.52),
         (SimulShowCue.ClashKo, Wave.Sine, 260, 110, 210, 14, 0.55),
+        (SimulShowCue.TerraformApply, Wave.Sine, 196, 392, 240, 9, 0.54),
+        (SimulShowCue.FieldResonance, Wave.Sine, 659.25, 987.77, 230, 8, 0.46),
+        (SimulShowCue.FieldCollapse, Wave.Noise, 0, 0, 180, 15, 0.50),
         (SimulShowCue.CaptureBoom, Wave.Noise, 0, 0, 170, 16, 0.58),
         (SimulShowCue.TerritoryLock, Wave.Sine, 587.33, 880, 200, 10, 0.42),
         (SimulShowCue.RelicGain, Wave.Sine, 1046.5, 1567.98, 220, 8, 0.45),
@@ -77,8 +80,6 @@ public partial class ShowSounds : Node
         (SimulShowCue.ScoreRoll, Wave.Triangle, 660, 880, 110, 24, 0.38),
         (SimulShowCue.RankSwap, Wave.Sine, 783.99, 1046.5, 180, 12, 0.44),
         (SimulShowCue.RankingSync, Wave.Sine, 523.25, 783.99, 220, 10, 0.44),
-        (SimulShowCue.ResonancePulse, Wave.Sine, 440, 659.25, 220, 9, 0.44),
-        (SimulShowCue.TerraformApply, Wave.Triangle, 330, 523.25, 240, 10, 0.50),
     ];
 
     private static readonly (RecruitRevealCue Cue, Wave Wave, double StartHz, double EndHz, int DurationMs, double DecayPerSecond, double Gain)[] RecruitVoiceSpecs =

@@ -30,6 +30,25 @@ public sealed record SimulHandInfoPanelView(OwnHandAreaView Own, ImmutableArray<
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(publicHandCounts);
         HandInfoPanelView basePanel = HandInfoPanelView.Build(world);
+        OwnHandAreaView own = basePanel.Own with
+        {
+            Rows =
+            [
+                .. basePanel.Own.Rows.Select(r =>
+                {
+                    string name = SimulTexts.UnitName(r.Type);
+                    string text = r.PendingGained > 0
+                        ? $"{name} ×{r.Count}（其中 {r.PendingGained} 枚为本轮新征募）"
+                        : $"{name} ×{r.Count}";
+                    return r with
+                    {
+                        Name = name,
+                        Text = text,
+                        EffectText = SimulTexts.UnitEffect(r.Type),
+                    };
+                }),
+            ],
+        };
         ImmutableArray<SimulOpponentHandAreaView> opponents =
         [
             .. basePanel.Opponents.Select(o =>
@@ -41,10 +60,10 @@ public sealed record SimulHandInfoPanelView(OwnHandAreaView Own, ImmutableArray<
                 [
                     .. counts.Where(kv => kv.Value > 0).Select(kv => new SimulOpponentHandRowView(
                         kv.Key,
-                        Labels.Piece(kv.Key),
+                        SimulTexts.UnitName(kv.Key),
                         kv.Value,
-                        SimulTexts.HandRow(Labels.Piece(kv.Key), kv.Value),
-                        Labels.PieceEffect(kv.Key))),
+                        SimulTexts.HandRow(SimulTexts.UnitName(kv.Key), kv.Value),
+                        SimulTexts.UnitEffect(kv.Key))),
                 ];
                 return new SimulOpponentHandAreaView(
                     o.Player,
@@ -55,6 +74,6 @@ public sealed record SimulHandInfoPanelView(OwnHandAreaView Own, ImmutableArray<
                     o.StatusText);
             }),
         ];
-        return new SimulHandInfoPanelView(basePanel.Own, opponents);
+        return new SimulHandInfoPanelView(own, opponents);
     }
 }

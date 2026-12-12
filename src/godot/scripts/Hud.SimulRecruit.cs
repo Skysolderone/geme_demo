@@ -13,9 +13,9 @@ namespace Siege.Godot;
 
 public sealed partial class Hud
 {
-    private const float SimulBlindRecruitWidthPx = 780f;
-    private const float SimulCardWidthPx = 138f;
-    private const float SimulCardHeightPx = 216f;
+    private const float SimulBlindRecruitWidthPx = 860f;
+    private const float SimulCardWidthPx = 154f;
+    private const float SimulCardHeightPx = 268f;
     private const float SimulRecruitFooterHeightPx = 42f;
 
     /// <summary>点击了一张盲盒征召卡（背面只翻开，正面可选时拾取）。</summary>
@@ -140,7 +140,7 @@ public sealed partial class Hud
 
         foreach (RecruitCandidateView candidate in panel.Candidates)
         {
-            RecruitRowView row = HudPanelRows.RecruitRow(candidate, ownHand, simulMode: true);
+            RecruitRowView row = HudPanelRows.SimulRecruitRow(candidate, ownHand);
             RecruitCardVisualState? cardState = snap.Cards.FirstOrDefault(c => c.Index == candidate.Index);
             CardQualityTier quality = cardState?.Quality ?? session.RecruitReveal.QualityResolver.Resolve(candidate.Type);
             SimulCardWidget widget = CreateSimulBlindCard(row, quality);
@@ -178,6 +178,7 @@ public sealed partial class Hud
         button.CustomMinimumSize = new Vector2(SimulCardWidthPx, SimulCardHeightPx);
         button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         button.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        button.ClipContents = true;
 
         StyleBox backStyle;
         if (Ui.LoadUiTexture("card_back_wood.png") is { } backTex)
@@ -271,8 +272,8 @@ public sealed partial class Hud
         frontFace.AddChild(topRow);
 
         Color ink = blocked ? Ui.MutedText : picked ? Ui.Accent : Ui.InfoText;
-        var iconCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0f, 56f) };
-        iconCenter.AddChild(PieceIcon.Portrait(row.Type, 52f, framed: true, modulate: blocked ? new Color(1f, 1f, 1f, 0.55f) : null));
+        var iconCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0f, 48f) };
+        iconCenter.AddChild(PieceIcon.Portrait(row.Type, 44f, framed: true, modulate: blocked ? new Color(1f, 1f, 1f, 0.55f) : null));
         frontFace.AddChild(iconCenter);
 
         Label nameLabel = Ui.Text(row.NameText, ink, UiTheme.Small);

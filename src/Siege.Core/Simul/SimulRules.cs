@@ -428,16 +428,8 @@ public static class SimulRules
     public static GameBoard ProjectAlone(GameBoard s0, PlayerId player, IEnumerable<Placement> placements, int birthZone = 0, int round = 4) =>
         ProjectAloneWithField(s0, player, placements, birthZone, round).Board;
 
-    /// <summary>同 <see cref="ProjectAlone"/>，并一并返回终算动态场域以供 AI 估值复用，避免重复计算。</summary>
-    internal static (GameBoard Board, SimulFieldMap Field) ProjectAloneWithField(
-        GameBoard s0, PlayerId player, IEnumerable<Placement> placements, int birthZone = 0, int round = 4)
-    {
-        (GameBoard board, SimulFieldMap field, _) = ProjectAloneWithDetails(s0, player, placements, birthZone, round);
-        return (board, field);
-    }
-
-    /// <summary>同 <see cref="ProjectAloneWithField"/>，并附带本回合生效的永久改地条数，避免候选遍历重复克隆盘面。</summary>
-    internal static (GameBoard Board, SimulFieldMap Field, int AppliedTerraforms) ProjectAloneWithDetails(
+    /// <summary>同 <see cref="ProjectAlone"/>，并一并返回终算动态场域、整体配列与生效改地条数以供 AI 估值复用，避免重复计算。</summary>
+    internal static (GameBoard Board, SimulFieldMap Field, ImmutableArray<Group> Groups, int AppliedTerraforms) ProjectAloneWithField(
         GameBoard s0, PlayerId player, IEnumerable<Placement> placements, int birthZone = 0, int round = 4)
     {
         ArgumentNullException.ThrowIfNull(s0);
@@ -452,8 +444,8 @@ public static class SimulRules
 
         (ImmutableArray<SimulTerraformOp> ops, _) = SimulTerraformResolver.Resolve(board, [player], landed.ToImmutable(), _ => birthZone, round);
         board.ApplySimulTerraforms(ops);
-        (_, SimulFieldMap finalField) = SimulCaptureResolver.Resolve(board, [player]);
-        return (board, finalField, ops.Length);
+        (_, SimulFieldMap finalField, ImmutableArray<Group> finalGroups) = SimulCaptureResolver.ResolveWithGroups(board, [player]);
+        return (board, finalField, finalGroups, ops.Length);
     }
 
     /// <summary>占满（J2-9 第 2 条）：盘面上不存在"非活形锁定的空可部署格"。活形内部格不需要补。</summary>

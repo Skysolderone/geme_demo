@@ -1,14 +1,30 @@
 using System.Collections.Immutable;
 using Siege.Core.Board;
 using Siege.Core.PieceRelics;
+using Siege.Core.Simul;
+using Siege.Presentation.Recruit;
 
 namespace Siege.Presentation.Text;
 
 /// <summary>玩法图鉴「核心规则」页的一段条目。</summary>
 public sealed record CodexSection(string Title, string Badge, string Summary, ImmutableArray<string> Bullets);
 
-/// <summary>玩法图鉴「单位图鉴」页的一个兵种条目。</summary>
+/// <summary>玩法图鉴「经典单位」页的只读条目（供设置与图鉴完整性契约校验）。</summary>
 public sealed record CodexUnitEntry(PieceType Type, string Name, string RoleTag, string Effect);
+
+/// <summary>玩法图鉴「单位图鉴」页的一个专属单位/建筑条目。</summary>
+public sealed record CodexSimulUnitEntry(
+    SimulUnitType Unit,
+    PieceType CarrierType,
+    CardQualityTier Quality,
+    string Name,
+    string KindTag,
+    string RoleTag,
+    string StatsTag,
+    string Effect);
+
+/// <summary>玩法图鉴「多子协同」页的一条多子地图协同/改地条目。</summary>
+public sealed record CodexSimulSynergyEntry(string Category, string Name, string Trigger, string Effect);
 
 /// <summary>玩法图鉴「信物图鉴」页的一个信物条目。</summary>
 public sealed record CodexRelicEntry(RelicKind Kind, string Name, bool IsRare, string Effect);
@@ -30,13 +46,13 @@ public static class CodexCatalog
     [
         new(
             "同时部署 · 回合流转",
-            "核心玩法",
-            "全员背对背选卡与部署，所有玩家部署提交完成后统一揭晓并结束本回合。",
+            "多子共鸣",
+            "全员背对背选卡并同时部署，8 种专属单位在紧凑浮空岛上即时织就连线、圣域、光环与永久改地。",
             [
-                "选图与选出生点：按人数生成紧凑浮空岛，开局后各自盲选出生座位。",
-                "构筑与开放期：前 3 回合仅限在本方出生区 / 出生座内构筑，第 4 回合起全图开放。",
-                "盲盒征召与同时部署：每回合按先手固定结算顺位并抽取盲盒，各玩家同时配置信物槽并暂放单位（基础上限 3 个，同区不相邻）。",
-                "全部提交即结算：所有参赛玩家提交部署后立即揭晓，冲突拼点、按顺位围杀并重算活形势力，随即结束本回合。",
+                "选图与选出生点：按人数生成紧凑浮空岛，开局后各自盲选出生座位并进入悬停蓝图预览。",
+                "盲盒征召与同时部署：8 种专属单位分属四档品质（含万能星穹仪）；按顺位抽卡与同区隔一格部署（基础上限 3 个）。",
+                "冲突与动态重算：同格冲突只读回合初盘面与场域；围杀提子后即时重算场域，支撑节点失守将触发连锁崩解。",
+                "自动永久改地：筑工、盾卫、熔炉成阵直接改变桥梁、土路、高程、浅滩与石栅，无手动改造指令。",
             ]),
         new(
             "领地覆盖与胜负计分",
@@ -60,7 +76,7 @@ public static class CodexCatalog
             ]),
     ];
 
-    /// <summary>全部十种可部署单位的图鉴条目。</summary>
+    /// <summary>全部十种可部署单位的图鉴条目（保留完整目录供基础覆盖测试核对）。</summary>
     public static ImmutableArray<CodexUnitEntry> Units { get; } =
     [
         new(PieceType.Basic, Labels.Piece(PieceType.Basic), "基础填充", Labels.PieceEffect(PieceType.Basic)),
@@ -75,18 +91,49 @@ public static class CodexCatalog
         new(PieceType.Boundary, Labels.Piece(PieceType.Boundary), "守土防线", Labels.PieceEffect(PieceType.Boundary)),
     ];
 
-    /// <summary>新玩法（同时部署）八种单位的图鉴条目，名称与效果取自 <see cref="SimulTexts"/>。</summary>
-    public static ImmutableArray<CodexUnitEntry> SimulUnits { get; } =
+    /// <summary>同时部署 8 种专属单位与建筑图鉴（只读目录，品质与文案均与对局同步）。</summary>
+    public static ImmutableArray<CodexSimulUnitEntry> SimulUnits { get; } = BuildSimulUnits();
+
+    private static ImmutableArray<CodexSimulUnitEntry> BuildSimulUnits()
+    {
+        CardQualityResolver resolver = CardQualityResolver.ForSimul();
+        return
+        [
+            .. SimulUnitCatalog.Order.Select(unit =>
+            {
+                PieceType carrier = SimulUnitCodec.ToCarrier(unit);
+                return new CodexSimulUnitEntry(
+                    unit,
+                    carrier,
+                    resolver.Resolve(carrier),
+                    SimulTexts.UnitName(unit),
+                    SimulTexts.UnitKindTag(unit),
+                    SimulTexts.UnitRoleTag(unit),
+                    SimulTexts.UnitStatsTag(unit),
+                    SimulTexts.UnitEffect(unit));
+            }),
+        ];
+    }
+
+    /// <summary>四大类多子地图联动总览（几何连线/圣域、跨兵种组合、实时光环、自动永久改地）。</summary>
+    public static ImmutableArray<CodexSimulSynergyEntry> SimulSynergies { get; } =
     [
-        .. Core.Simul.SimulUnitCatalog.Order.Select(u =>
-        {
-            PieceType carrier = Core.Simul.SimulUnitCodec.ToCarrier(u);
-            return new CodexUnitEntry(
-                carrier,
-                SimulTexts.UnitName(carrier),
-                SimulTexts.UnitRoleTag(carrier),
-                SimulTexts.UnitEffect(carrier));
-        }),
+        new("空间几何", "盾墙连线", "同阵营双盾卫同列/行间隔 2–3 格（无障碍且高差 < 2）", "单向切断非己方跨越该线的气边；己方通行无阻"),
+        new("空间几何", "交叉火廊", "双哨塔同列/行间隔 2–4 格（无遮挡高峰）", "整廊纳入己方覆盖，廊内敌方冲突战力 −2 且禁覆"),
+        new("空间几何", "石城防线", "双要塞同列/行间隔 2–4 格（无障碍且高差 < 2）", "线内空格己方独占，整线免疫敌方高地压制与远距覆盖"),
+        new("空间几何", "双碑气脉", "双方尖碑同列/行间隔 2–5 格（无视障碍深水）", "跨地形合为同一整体共享退路与军势"),
+        new("空间几何", "三角圣域", "三座不共线方尖碑两两切比雪夫 ≤ 5", "纯整数叉积域内空格独占，内部整体 ×1.5（不叠乘）"),
+        new("实时组合", "烽火要塞", "要塞与哨塔气边相邻", "要塞获直线距离 2 远距覆盖，四邻敌方冲突 −1"),
+        new("实时组合", "铁壁阵线", "盾卫与要塞气边相邻", "自身及共有邻接空格免疫敌方高地压制与火廊减益"),
+        new("实时组合", "穿林伏击", "哨塔与织地师气边相邻", "产生覆盖穿透林地阻挡，可将林地纳入覆盖目标"),
+        new("实时组合", "灵脉林阵", "织地师与方尖碑同整体或切比雪夫 ≤ 2", "气脉连线覆灵林，敌方禁覆且线内友军基础军势 +2"),
+        new("实时光环", "生机林域", "同整体 ≥ 2 枚或两枚织地师切比雪夫 ≤ 2", "域内荒漠计分、空浅滩算气、友军军势 +1、敌方禁支援"),
+        new("实时光环", "星穹领域", "星穹仪同整体或切比雪夫 ≤ 2 集齐 3 类友军", "5×5 域内己方冲突 +2；域内每 1 个激活效果令己方领地 +1"),
+        new("永久改地", "双筑工直连", "双筑工 2–4 格（含至少 1 枚新落盘，d5 构筑期限本岛）", "全未架桥深水永久架桥，否则将沿线林地/沼泽开为土路"),
+        new("永久改地", "三筑工抬高地", "3 枚筑工构成 2×2 L 形", "优先抬高空缺第 4 格（否则抬高拐角格）高程 +1，上限 2"),
+        new("永久改地", "磐石工程", "筑工与盾卫气边相邻", "沿共有物理四邻尚未立栅的气边按优先级永久筑起石栅栏"),
+        new("永久改地", "破壁工坊", "筑工与地脉熔炉气边相邻", "优先拆毁邻敌木桥还原深水，无桥则抬升邻敌空格为陡崖"),
+        new("永久改地", "双熔炉裂变", "双地脉熔炉同列/行间隔 2–4 格", "林沼焦化为岩台、深水蒸发为浅滩，并永久震碎沿线石栅"),
     ];
 
     /// <summary>全部五种信物的图鉴条目。</summary>

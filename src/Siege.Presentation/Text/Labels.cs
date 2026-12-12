@@ -208,13 +208,13 @@ public static class Labels
 
     /// <summary>新局面板选新玩法时的开头说明。</summary>
     public static string SimulIntro =>
-        "同时部署：盲选出生座位后开局，全员同时准备、同时揭晓；同一格有多人部署时比战力（基础战力 + 回合开始时相接的己方单位数），并列掷骰。"
-        + $"每回合部署上限基础 {Core.Simul.SimulRules.DeployLimit} 个单位，插槽里生效的号令信物每件 +1；同区落点之间至少隔一格；活形内部格双方都不能部署。"
-        + "地图上会刷出信物：单位占住信物所在格即取得；取得后的下一回合起，装在插槽里的信物才生效；失去那一格就失去信物。"
-        + "全部玩家提交部署后统一结算并结束本回合；全灭不判负，可部署格占满、全员一回合不部署或到回合上限即终局。";
+        $"同时部署：全员同时准备、同时揭晓；采用 8 种专属单位与建筑，同类成线或围合三角圣域、跨兵种实时联动与光环，并由多子自动永久改地。"
+        + $"每回合部署上限基础 {Core.Simul.SimulRules.DeployLimit} 个，生效号令每件 +1；同岛落点间隔一格；活形内部格双方禁入。"
+        + "同格冲突只读回合初盘面与场域，并列掷骰；围杀后实时重算场域，支撑节点失守将触发连锁崩解。"
+        + "全灭不判负；可部署格占满、全员一回合不部署或到回合上限即终局。采用紧凑浮空岛地形。";
 
-    /// <summary>旧占位提示（已开放大图，仅保留属性避免破坏外部引用）。</summary>
-    public static string SimulTierLocked => "同时部署已开放大陆大图与浮空岛小图。";
+    /// <summary>旧占位提示（已统一紧凑浮空岛，仅保留属性避免破坏外部引用）。</summary>
+    public static string SimulTierLocked => "采用统一紧凑浮空岛。";
 
     /// <summary>新玩法的回合标题。</summary>
     public static string SimulRoundTitle(int round) => $"第 {round} 回合";

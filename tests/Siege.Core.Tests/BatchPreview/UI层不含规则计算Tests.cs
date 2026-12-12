@@ -6,6 +6,7 @@ using Siege.Core.Match;
 using Siege.Core.Preview;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
+using Siege.Core.Simul;
 using static Siege.Core.Tests.PresentationFixtures;
 
 namespace Siege.Core.Tests.BatchPreview;
@@ -22,9 +23,10 @@ public class UI层不含规则计算Tests
         typeof(LibertySnapshot), typeof(global::Siege.Core.Match.InitiativeOrder), typeof(FinalStandings), typeof(Adjacency), typeof(MapValidator),
         typeof(HandLedger), typeof(PlayerHandAccess), typeof(PowerScoreboard),
         typeof(MatchFlow), typeof(MatchRunner), typeof(SettlementDriver), typeof(StagedBatch), typeof(BoardHistory), typeof(FlagPlanting),
+        typeof(SimulTerraformResolver), typeof(SimulCaptureResolver), typeof(SimulPowerCalculator), typeof(SimulBlueprintPreview),
     ];
 
-    /// <summary>只读类型上的计算 / 写入方法：盘面的棋串、气、邻接、写盘；覆盖表的重算；倍率的乘法取整。</summary>
+    /// <summary>只读类型上的计算 / 写入方法：盘面的棋串、气、邻接、写盘；覆盖表的重算；倍率的乘法取整；新玩法规则入口（保留只读常量/上限 <c>DeployLimit</c> 给文案复用）。</summary>
     private static readonly (Type Type, string Name)[] ForbiddenMembers =
     [
         (typeof(GameBoard), nameof(GameBoard.GroupAt)),
@@ -40,7 +42,17 @@ public class UI层不含规则计算Tests
         (typeof(GameBoard), nameof(GameBoard.Clear)),
         (typeof(GameBoard), nameof(GameBoard.RemoveStones)),
         (typeof(GameBoard), nameof(GameBoard.Clone)),
+        (typeof(GameBoard), nameof(GameBoard.ApplySimulTerraforms)),
         (typeof(CoverageMap), nameof(CoverageMap.Compute)),
+        (typeof(SimulFieldMap), nameof(SimulFieldMap.Compute)),
+        (typeof(SimulRules), nameof(SimulRules.Validate)),
+        (typeof(SimulRules), nameof(SimulRules.ResolveConflicts)),
+        (typeof(SimulRules), nameof(SimulRules.ProjectAlone)),
+        (typeof(SimulRules), nameof(SimulRules.ProjectAloneWithField)),
+        (typeof(SimulRules), nameof(SimulRules.DeployableCells)),
+        (typeof(SimulRules), nameof(SimulRules.IsFull)),
+        (typeof(SimulRules), nameof(SimulRules.IsLocked)),
+        (typeof(SimulRules), nameof(SimulRules.Power)),
         (typeof(Multiplier), nameof(Multiplier.Apply)),
     ];
 

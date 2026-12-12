@@ -17,6 +17,11 @@ public static class SimulCaptureResolver
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(field);
 
+        if (!field.TouchesEnemyShieldWall(owner, c) && !field.HasObeliskLinkAt(owner, c))
+        {
+            return board.LibertyNeighbors(c);
+        }
+
         var set = new SortedSet<Coord>();
         foreach (Coord n in board.LibertyNeighbors(c))
         {
@@ -44,8 +49,9 @@ public static class SimulCaptureResolver
             return true;
         }
 
-        return board[c].IsPlayableEmpty
-            && !board.Map.TerrainData.IsUnbridgedDeepWater(c)
+        return field.HasAnyVerdantGroves
+            && board.IsPlayableEmptyFast(c)
+            && board.IsShallowsCell(c)
             && field.IsInVerdantGrove(owner, c);
     }
 
@@ -55,18 +61,25 @@ public static class SimulCaptureResolver
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(field);
 
-        var visited = new HashSet<Coord>();
+        if (!field.HasAnyObeliskLinks && !AnyOccupiedTouchesEnemyShieldWall(board, field))
+        {
+            return board.AllGroups();
+        }
+
+        int width = board.Width;
+        var visited = new bool[width * board.Height];
         var groups = ImmutableArray.CreateBuilder<Group>();
+        var queue = new Queue<Coord>();
         foreach (Coord start in board.OccupiedCoords())
         {
-            if (visited.Contains(start) || board[start].Occupant is not { } occ)
+            int si = (start.Y * width) + start.X;
+            if (visited[si] || board.OccupantAt(start) is not { } occ)
             {
                 continue;
             }
 
-            var queue = new Queue<Coord>();
-            var stones = new SortedSet<Coord>();
-            visited.Add(start);
+            var stones = new List<Coord>();
+            visited[si] = true;
             queue.Enqueue(start);
             stones.Add(start);
 
@@ -75,19 +88,39 @@ public static class SimulCaptureResolver
                 Coord cur = queue.Dequeue();
                 foreach (Coord n in EffectiveLibertyNeighbors(board, field, occ.Owner, cur))
                 {
-                    if (!visited.Contains(n) && board[n].Occupant is { } other && other.Owner == occ.Owner)
+                    int ni = (n.Y * width) + n.X;
+                    if (!visited[ni] && board.OccupantAt(n) is { } other && other.Owner == occ.Owner)
                     {
-                        visited.Add(n);
+                        visited[ni] = true;
                         queue.Enqueue(n);
                         stones.Add(n);
                     }
                 }
             }
 
+            stones.Sort();
             groups.Add(new Group(occ.Owner, [.. stones]));
         }
 
         return groups.ToImmutable();
+    }
+
+    private static bool AnyOccupiedTouchesEnemyShieldWall(GameBoard board, SimulFieldMap field)
+    {
+        if (!field.HasAnyShieldWalls)
+        {
+            return false;
+        }
+
+        foreach (Coord c in board.OccupiedCoords())
+        {
+            if (board.OccupantAt(c) is { } occ && field.TouchesEnemyShieldWall(occ.Owner, c))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>计算整体 <paramref name="group"/> 在动态场域 <paramref name="field"/> 下的全部有效气。</summary>
@@ -117,18 +150,47 @@ public static class SimulCaptureResolver
         GameBoard board,
         ImmutableArray<PlayerId> order)
     {
+        (ImmutableArray<SimulCaptureStep> steps, _, SimulFieldMap finalField, _) = ResolveDetailed(board, order);
+        return (steps, finalField);
+    }
+
+    /// <summary>同 <see cref="Resolve"/>，并一并返回围杀前初始场域与终算场域供演出规划差分。</summary>
+    internal static (ImmutableArray<SimulCaptureStep> Steps, SimulFieldMap InitialField, SimulFieldMap FinalField) ResolveWithInitialField(
+        GameBoard board,
+        ImmutableArray<PlayerId> order)
+    {
+        (ImmutableArray<SimulCaptureStep> steps, SimulFieldMap initialField, SimulFieldMap finalField, _) = ResolveDetailed(board, order);
+        return (steps, initialField, finalField);
+    }
+
+    /// <summary>同 <see cref="Resolve"/>，并一并返回最终整体数组以供推演复用。</summary>
+    internal static (ImmutableArray<SimulCaptureStep> Steps, SimulFieldMap FinalField, ImmutableArray<Group> FinalGroups) ResolveWithGroups(
+        GameBoard board,
+        ImmutableArray<PlayerId> order)
+    {
+        (ImmutableArray<SimulCaptureStep> steps, _, SimulFieldMap finalField, ImmutableArray<Group> finalGroups) = ResolveDetailed(board, order);
+        return (steps, finalField, finalGroups);
+    }
+
+    private static (ImmutableArray<SimulCaptureStep> Steps, SimulFieldMap InitialField, SimulFieldMap FinalField, ImmutableArray<Group> FinalGroups) ResolveDetailed(
+        GameBoard board,
+        ImmutableArray<PlayerId> order)
+    {
         ArgumentNullException.ThrowIfNull(board);
 
         SimulFieldMap field = SimulFieldMap.Compute(board);
+        SimulFieldMap initialField = field;
+        ImmutableArray<Group> currentGroups = EffectiveGroups(board, field);
         var steps = ImmutableArray.CreateBuilder<SimulCaptureStep>();
 
         foreach (PlayerId capturer in order)
         {
-            ImmutableArray<CapturedStone> removed = FindCapturedNonOwner(board, field, capturer);
+            ImmutableArray<CapturedStone> removed = FindCapturedNonOwner(board, field, currentGroups, capturer);
             if (!removed.IsEmpty)
             {
                 board.RemoveStones(removed.Select(s => s.Coord));
                 field = SimulFieldMap.Compute(board);
+                currentGroups = EffectiveGroups(board, field);
             }
 
             steps.Add(new SimulCaptureStep(capturer, removed));
@@ -137,7 +199,7 @@ public static class SimulCaptureResolver
         var isolatedAll = new SortedDictionary<Coord, CapturedStone>();
         while (true)
         {
-            ImmutableArray<CapturedStone> roundRemoved = FindAllCaptured(board, field);
+            ImmutableArray<CapturedStone> roundRemoved = FindAllCaptured(board, field, currentGroups);
             if (roundRemoved.IsEmpty)
             {
                 break;
@@ -150,25 +212,42 @@ public static class SimulCaptureResolver
             }
 
             field = SimulFieldMap.Compute(board);
+            currentGroups = EffectiveGroups(board, field);
         }
 
         steps.Add(new SimulCaptureStep(null, [.. isolatedAll.Values]));
-        return (steps.ToImmutable(), field);
+        return (steps.ToImmutable(), initialField, field, currentGroups);
     }
 
-    private static ImmutableArray<CapturedStone> FindCapturedNonOwner(GameBoard board, SimulFieldMap field, PlayerId capturer)
+    private static bool HasAnyEffectiveLiberty(GameBoard board, SimulFieldMap field, Group group)
+    {
+        foreach (Coord stone in group.Stones)
+        {
+            foreach (Coord n in EffectiveLibertyNeighbors(board, field, group.Owner, stone))
+            {
+                if (EffectiveGivesLiberty(board, field, group.Owner, n))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static ImmutableArray<CapturedStone> FindCapturedNonOwner(GameBoard board, SimulFieldMap field, ImmutableArray<Group> groups, PlayerId capturer)
     {
         var removed = new SortedDictionary<Coord, CapturedStone>();
-        foreach (Group group in EffectiveGroups(board, field))
+        foreach (Group group in groups)
         {
-            if (group.Owner == capturer || !EffectiveLiberties(board, field, group).IsEmpty)
+            if (group.Owner == capturer || HasAnyEffectiveLiberty(board, field, group))
             {
                 continue;
             }
 
             foreach (Coord c in group.Stones)
             {
-                Occupant occ = board[c].Occupant ?? throw new SiegeRuleException($"整体与盘面不一致：{c.ToNotation()} 已为空。");
+                Occupant occ = board.OccupantAt(c) ?? throw new SiegeRuleException($"整体与盘面不一致：{c.ToNotation()} 已为空。");
                 removed[c] = new CapturedStone(c, occ.Owner, occ.Type);
             }
         }
@@ -176,19 +255,19 @@ public static class SimulCaptureResolver
         return [.. removed.Values];
     }
 
-    private static ImmutableArray<CapturedStone> FindAllCaptured(GameBoard board, SimulFieldMap field)
+    private static ImmutableArray<CapturedStone> FindAllCaptured(GameBoard board, SimulFieldMap field, ImmutableArray<Group> groups)
     {
         var removed = new SortedDictionary<Coord, CapturedStone>();
-        foreach (Group group in EffectiveGroups(board, field))
+        foreach (Group group in groups)
         {
-            if (!EffectiveLiberties(board, field, group).IsEmpty)
+            if (HasAnyEffectiveLiberty(board, field, group))
             {
                 continue;
             }
 
             foreach (Coord c in group.Stones)
             {
-                Occupant occ = board[c].Occupant ?? throw new SiegeRuleException($"整体与盘面不一致：{c.ToNotation()} 已为空。");
+                Occupant occ = board.OccupantAt(c) ?? throw new SiegeRuleException($"整体与盘面不一致：{c.ToNotation()} 已为空。");
                 removed[c] = new CapturedStone(c, occ.Owner, occ.Type);
             }
         }

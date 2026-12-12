@@ -86,22 +86,21 @@ public static class SimulBlueprintPreview
 
         SimulFieldMap projected = SimulFieldMap.Compute(clone);
 
-        var baseLines = s0Field.Lines.ToHashSet();
-        var baseSanctuaries = s0Field.Sanctuaries.ToHashSet();
-        var baseCombos = s0Field.Combos.ToHashSet();
-        var baseAuras = s0Field.Auras.ToHashSet();
+        var baseLines = s0Field.Lines.Select(l => (l.Owner, l.Kind, l.Start, l.End)).ToHashSet();
+        var baseSanctuaries = s0Field.Sanctuaries.Select(s => (s.Owner, s.A, s.B, s.C)).ToHashSet();
+        var baseCombos = s0Field.Combos.Select(c => (c.Owner, c.Kind, c.Primary, c.Secondary)).ToHashSet();
 
         return new SimulBlueprintDiff(
-            [.. projected.Lines.Where(l => l.Owner == player && !baseLines.Contains(l))],
-            [.. projected.Sanctuaries.Where(s => s.Owner == player && !baseSanctuaries.Contains(s))],
-            [.. projected.Combos.Where(c => c.Owner == player && !baseCombos.Contains(c))],
-            [.. projected.Auras.Where(a => a.Owner == player && !baseAuras.Contains(a))],
+            [.. projected.Lines.Where(l => l.Owner == player && !baseLines.Contains((l.Owner, l.Kind, l.Start, l.End)))],
+            [.. projected.Sanctuaries.Where(s => s.Owner == player && !baseSanctuaries.Contains((s.Owner, s.A, s.B, s.C)))],
+            [.. projected.Combos.Where(c => c.Owner == player && !baseCombos.Contains((c.Owner, c.Kind, c.Primary, c.Secondary)))],
+            [.. projected.Auras.Where(a => a.Owner == player && !s0Field.Auras.Any(b => b.Owner == a.Owner && b.Kind == a.Kind && b.Anchors.SequenceEqual(a.Anchors)))],
             [.. terraforms.Where(t => t.Applied)]);
     }
 
     private static bool IsPlaceableOnBoard(GameBoard board, Placement p) =>
         board.Contains(p.Coord)
-        && board.Map.IsPlayable(p.Coord)
+        && board.Map.IsLand(p.Coord)
         && board[p.Coord].Occupant is null
         && SimulUnitCodec.IsValidCarrier(p.Type);
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
 
@@ -8,18 +9,17 @@ namespace Siege.Godot;
 
 /// <summary>
 /// 玩法说明与图鉴覆盖面板：主标题页、选图页顶栏与对局内菜单均可打开。
-/// 包含四页：核心规则 / 单位图鉴（3D 棋子立绘）/ 信物图鉴 / 地形与高度（统一绘本卡通色块）。
+/// 包含五页：核心规则 / 单位图鉴（8 种专属单位与建筑）/ 多子协同 / 信物图鉴 / 地形与高度（统一绘本卡通色块）。
 /// </summary>
 public sealed partial class Hud
 {
-    private static readonly string[] CodexTabTitles = ["核心规则", "单位图鉴", "信物图鉴", "地形与高度"];
+    private static readonly string[] CodexTabTitles = ["核心规则", "单位图鉴", "多子协同", "信物图鉴", "地形与高度"];
 
     private Control? _codexRoot;
     private PanelContainer? _codexPanel;
     private readonly List<Button> _codexTabButtons = [];
     private readonly List<VBoxContainer> _codexTabPages = [];
     private int _codexTab;
-    private bool _codexSimulMode;
 
     /// <summary>点图鉴「关闭」。</summary>
     public event Action? CodexClosePressed;
@@ -30,19 +30,9 @@ public sealed partial class Hud
     /// <summary>图鉴面板在屏幕上的矩形。</summary>
     public Rect2 CodexRect => _codexPanel?.GetGlobalRect() ?? default;
 
-    /// <summary>打开图鉴页并切换到指定标签页（默认第 0 页「核心规则」）。<paramref name="simulMode"/> 为真时展示新玩法 8 单位。</summary>
-    public void ShowCodex(int initialTab = 0, bool simulMode = false)
+    /// <summary>打开图鉴页并切换到指定标签页（默认第 0 页「核心规则」）。</summary>
+    public void ShowCodex(int initialTab = 0)
     {
-        if (_codexRoot is not null && _codexSimulMode != simulMode)
-        {
-            _codexRoot.QueueFree();
-            _codexRoot = null;
-            _codexPanel = null;
-            _codexTabButtons.Clear();
-            _codexTabPages.Clear();
-        }
-
-        _codexSimulMode = simulMode;
         if (_codexRoot is null)
         {
             BuildCodex();
@@ -110,9 +100,7 @@ public sealed partial class Hud
         title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         titleBody.AddChild(title);
         titleBody.AddChild(Ui.Text(
-            _codexSimulMode
-                ? "核心规则 · 八种单位 · 五种信物 · 九种地表与三档高程修正"
-                : "核心规则 · 十种单位 · 五种信物 · 九种地表与三档高程修正",
+            "核心规则 · 八种专属单位 · 十六项多子协同 · 五种信物 · 地表与高程",
             Ui.SecondaryMutedText,
             UiTheme.Caption));
         body.AddChild(titleBar);
@@ -145,7 +133,8 @@ public sealed partial class Hud
         scroll.AddChild(host);
 
         BuildCodexRulesTab(host);
-        BuildCodexUnitsTab(host);
+        BuildCodexSimulUnitsTab(host);
+        BuildCodexSimulSynergiesTab(host);
         BuildCodexRelicsTab(host);
         BuildCodexTerrainTab(host);
 
@@ -209,7 +198,7 @@ public sealed partial class Hud
         }
     }
 
-    private void BuildCodexUnitsTab(VBoxContainer host)
+    private void BuildCodexSimulUnitsTab(VBoxContainer host)
     {
         VBoxContainer page = NewCodexPage(host);
         var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -217,32 +206,77 @@ public sealed partial class Hud
         grid.AddThemeConstantOverride("v_separation", 8);
         page.AddChild(grid);
 
-        foreach (CodexUnitEntry unit in _codexSimulMode ? CodexCatalog.SimulUnits : CodexCatalog.Units)
+        foreach (CodexSimulUnitEntry unit in CodexCatalog.SimulUnits)
         {
+            CardQualityStyle q = CardQualityStyles.For(unit.Quality);
             (PanelContainer card, VBoxContainer cardBody) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space0);
             card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 10);
-            row.AddChild(PieceIcon.Portrait(unit.Type, 60f, framed: true));
+            row.AddChild(PieceIcon.Portrait(unit.CarrierType, 60f, framed: true));
 
             var info = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
             info.AddThemeConstantOverride("separation", 3);
             var titleRow = new HBoxContainer();
-            titleRow.AddThemeConstantOverride("separation", 8);
+            titleRow.AddThemeConstantOverride("separation", 6);
             Label name = Ui.Text(unit.Name, Ui.InfoText, UiTheme.BodyFontPx + 1);
             name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             titleRow.AddChild(name);
 
+            var qBadge = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var qStyle = new StyleBoxFlat
+            {
+                BgColor = Color.FromHtml(q.BadgeBgHex),
+                ContentMarginLeft = 6,
+                ContentMarginRight = 6,
+                ContentMarginTop = 1,
+                ContentMarginBottom = 1,
+            };
+            qStyle.SetCornerRadiusAll(4);
+            qBadge.AddThemeStyleboxOverride("panel", qStyle);
+            qBadge.AddChild(Ui.Text(q.Name, Color.FromHtml(q.BadgeFgHex), UiTheme.Caption));
+            titleRow.AddChild(qBadge);
+
             (PanelContainer tag, VBoxContainer tagBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space1, UiTheme.Space0);
-            tagBody.AddChild(Ui.Text(unit.RoleTag, Ui.SecondaryText, UiTheme.Caption));
+            tagBody.AddChild(Ui.Text($"{unit.KindTag} · {unit.RoleTag}", Ui.SecondaryText, UiTheme.Caption));
             titleRow.AddChild(tag);
             info.AddChild(titleRow);
 
+            info.AddChild(Ui.Text(unit.StatsTag, Ui.Accent, UiTheme.Caption));
             info.AddChild(Ui.Text(unit.Effect, Ui.MutedText, UiTheme.Caption, wrap: true));
             row.AddChild(info);
             cardBody.AddChild(row);
             grid.AddChild(card);
+        }
+    }
+
+    private void BuildCodexSimulSynergiesTab(VBoxContainer host)
+    {
+        VBoxContainer page = NewCodexPage(host);
+        var synGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        synGrid.AddThemeConstantOverride("h_separation", 10);
+        synGrid.AddThemeConstantOverride("v_separation", 8);
+        page.AddChild(synGrid);
+
+        foreach (CodexSimulSynergyEntry entry in CodexCatalog.SimulSynergies)
+        {
+            (PanelContainer card, VBoxContainer body) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space1);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var top = new HBoxContainer();
+            top.AddThemeConstantOverride("separation", 6);
+            Label name = Ui.Text(entry.Name, Ui.InfoText, UiTheme.BodyFontPx);
+            name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            top.AddChild(name);
+
+            (PanelContainer catPill, VBoxContainer catBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space1, UiTheme.Space0);
+            catBody.AddChild(Ui.Text(entry.Category, Ui.PanelTop, UiTheme.Caption));
+            top.AddChild(catPill);
+            body.AddChild(top);
+            body.AddChild(Ui.Text($"触发：{entry.Trigger}", Ui.InfoText, UiTheme.Caption, wrap: true));
+            body.AddChild(Ui.Text(entry.Effect, Ui.MutedText, UiTheme.Caption, wrap: true));
+            synGrid.AddChild(card);
         }
     }
 
