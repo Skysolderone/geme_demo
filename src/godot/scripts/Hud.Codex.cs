@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Siege.Presentation.Recruit;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
 
@@ -8,11 +9,11 @@ namespace Siege.Godot;
 
 /// <summary>
 /// 玩法说明与图鉴覆盖面板：主标题页、选图页顶栏与对局内菜单均可打开。
-/// 包含四页：核心规则 / 单位图鉴（3D 棋子立绘）/ 信物图鉴 / 地形与高度（统一绘本卡通色块）。
+/// 包含五页：核心规则 / 经典单位 / 新玩法图鉴 / 信物图鉴 / 地形与高度（统一绘本卡通色块）。
 /// </summary>
 public sealed partial class Hud
 {
-    private static readonly string[] CodexTabTitles = ["核心规则", "单位图鉴", "信物图鉴", "地形与高度"];
+    private static readonly string[] CodexTabTitles = ["核心规则", "经典单位", "新玩法图鉴", "信物图鉴", "地形与高度"];
 
     private Control? _codexRoot;
     private PanelContainer? _codexPanel;
@@ -98,7 +99,7 @@ public sealed partial class Hud
         Label title = Ui.Text("玩法说明与图鉴", Ui.PanelTop, UiTheme.Title);
         title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         titleBody.AddChild(title);
-        titleBody.AddChild(Ui.Text("核心规则 · 十种单位 · 五种信物 · 九种地表与三档高程修正", Ui.SecondaryMutedText, UiTheme.Caption));
+        titleBody.AddChild(Ui.Text("核心规则 · 经典十单位 · 新玩法八单位与多子联动 · 五种信物 · 地表高程", Ui.SecondaryMutedText, UiTheme.Caption));
         body.AddChild(titleBar);
 
         // 标签栏。
@@ -130,6 +131,7 @@ public sealed partial class Hud
 
         BuildCodexRulesTab(host);
         BuildCodexUnitsTab(host);
+        BuildCodexSimulTab(host);
         BuildCodexRelicsTab(host);
         BuildCodexTerrainTab(host);
 
@@ -227,6 +229,89 @@ public sealed partial class Hud
             row.AddChild(info);
             cardBody.AddChild(row);
             grid.AddChild(card);
+        }
+    }
+
+    private void BuildCodexSimulTab(VBoxContainer host)
+    {
+        VBoxContainer page = NewCodexPage(host);
+        Label unitsHead = Ui.Heading("新玩法专属 8 单位与建筑（四档品质）");
+        page.AddChild(unitsHead);
+
+        var unitGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        unitGrid.AddThemeConstantOverride("h_separation", 10);
+        unitGrid.AddThemeConstantOverride("v_separation", 8);
+        page.AddChild(unitGrid);
+
+        foreach (CodexSimulUnitEntry unit in CodexCatalog.SimulUnits)
+        {
+            CardQualityStyle q = CardQualityStyles.For(unit.Quality);
+            (PanelContainer card, VBoxContainer cardBody) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space0);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 10);
+            row.AddChild(PieceIcon.Portrait(unit.CarrierType, 60f, framed: true));
+
+            var info = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            info.AddThemeConstantOverride("separation", 3);
+            var titleRow = new HBoxContainer();
+            titleRow.AddThemeConstantOverride("separation", 6);
+            Label name = Ui.Text(unit.Name, Ui.InfoText, UiTheme.BodyFontPx + 1);
+            name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            titleRow.AddChild(name);
+
+            var qBadge = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var qStyle = new StyleBoxFlat
+            {
+                BgColor = Color.FromHtml(q.BadgeBgHex),
+                ContentMarginLeft = 6,
+                ContentMarginRight = 6,
+                ContentMarginTop = 1,
+                ContentMarginBottom = 1,
+            };
+            qStyle.SetCornerRadiusAll(4);
+            qBadge.AddThemeStyleboxOverride("panel", qStyle);
+            qBadge.AddChild(Ui.Text(q.Name, Color.FromHtml(q.BadgeFgHex), UiTheme.Caption));
+            titleRow.AddChild(qBadge);
+
+            (PanelContainer tag, VBoxContainer tagBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space1, UiTheme.Space0);
+            tagBody.AddChild(Ui.Text($"{unit.KindTag} · {unit.RoleTag}", Ui.SecondaryText, UiTheme.Caption));
+            titleRow.AddChild(tag);
+            info.AddChild(titleRow);
+
+            info.AddChild(Ui.Text(unit.StatsTag, Ui.Accent, UiTheme.Caption));
+            info.AddChild(Ui.Text(unit.Effect, Ui.MutedText, UiTheme.Caption, wrap: true));
+            row.AddChild(info);
+            cardBody.AddChild(row);
+            unitGrid.AddChild(card);
+        }
+
+        page.AddChild(Ui.OrnateDivider(6f));
+        page.AddChild(Ui.Heading("四大类多子地图效果与自动永久改地"));
+        var synGrid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        synGrid.AddThemeConstantOverride("h_separation", 10);
+        synGrid.AddThemeConstantOverride("v_separation", 8);
+        page.AddChild(synGrid);
+
+        foreach (CodexSimulSynergyEntry entry in CodexCatalog.SimulSynergies)
+        {
+            (PanelContainer card, VBoxContainer body) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space1);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            var top = new HBoxContainer();
+            top.AddThemeConstantOverride("separation", 6);
+            Label name = Ui.Text(entry.Name, Ui.InfoText, UiTheme.BodyFontPx);
+            name.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            top.AddChild(name);
+
+            (PanelContainer catPill, VBoxContainer catBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space1, UiTheme.Space0);
+            catBody.AddChild(Ui.Text(entry.Category, Ui.PanelTop, UiTheme.Caption));
+            top.AddChild(catPill);
+            body.AddChild(top);
+            body.AddChild(Ui.Text($"触发：{entry.Trigger}", Ui.InfoText, UiTheme.Caption, wrap: true));
+            body.AddChild(Ui.Text(entry.Effect, Ui.MutedText, UiTheme.Caption, wrap: true));
+            synGrid.AddChild(card);
         }
     }
 

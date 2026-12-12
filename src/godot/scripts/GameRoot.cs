@@ -2069,6 +2069,7 @@ public sealed partial class GameRoot : Node3D
             _hud.SetHoverReadout(HoverReadout.Of(hover, CurrentWorld.Board()));
             // 大图插旗阶段（big-map D9）：光标处画 9×9 出生圈 / 13×13 构筑范围的预览，合规与否只问 Core 的唯一实现。
             _board.SetFlagPreview(_session.AwaitingZone && _session.IsLargeMap ? hover : null, hover is { } at && _session.IsLegalFlagCell(at));
+            OnSimulHoverChanged(hover);
         }
     }
     /// <summary>

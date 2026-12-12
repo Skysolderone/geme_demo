@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Siege.Core.Board;
+using Siege.Core.Simul;
 using Siege.Presentation.Show;
 using Siege.Presentation.Visibility;
 
@@ -97,7 +98,13 @@ public sealed partial class BoardView
             AddConflictActors(conf, ref shakePermille);
         }
 
-        // 4. Phase 3：围杀/自绝脉冲环
+        // 4. Phase 2.5：永久改地冲击波与多子场域共鸣亮起
+        if (state.ActiveResonance is { } res)
+        {
+            AddResonanceFx(res, state.ResonancePermille, ref shakePermille);
+        }
+
+        // 5. Phase 3：围杀/自绝脉冲环 + 场域节点崩解碎裂粒子
         if (state.ActiveCapture is { } cap)
         {
             float p = Math.Clamp(cap.ProgressPermille / 1000f, 0f, 1f);
@@ -105,6 +112,11 @@ public sealed partial class BoardView
             foreach (Coord cell in cap.Cells)
             {
                 AddRingMarker(cell, 0.34f + (p * 0.22f), capColor, yLift: 0.06f);
+            }
+
+            if (state.CollapsingFields is { IsEmpty: false } collapsed)
+            {
+                AddCollapseFx(collapsed, state.CollapsePermille);
             }
         }
 
@@ -381,6 +393,126 @@ public sealed partial class BoardView
             Position = pos,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
+    }
+
+    private void AddResonanceFx(SimulResonancePlan res, int permille, ref int shakePermille)
+    {
+        float p = Math.Clamp(permille / 1000f, 0f, 1f);
+        float pulse = MathF.Sin(p * MathF.PI);
+
+        foreach (SimulTerraformOutcome tf in res.AppliedTerraforms)
+        {
+            Coord target = tf.Op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence
+                ? tf.Op.Edge.A
+                : tf.Op.Cell;
+            Color tfColor = new(1f, 0.78f, 0.26f, (1f - (p * 0.65f)) * 0.90f);
+            AddRingMarker(target, 0.30f + (p * 0.30f), tfColor, yLift: 0.08f);
+            var pillar = new CylinderMesh
+            {
+                TopRadius = 0.14f,
+                BottomRadius = 0.28f,
+                Height = 0.9f + (pulse * 0.7f),
+                RadialSegments = 10,
+            };
+            var mat = new StandardMaterial3D
+            {
+                AlbedoColor = tfColor with { A = pulse * 0.52f },
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            };
+            _simulShowRoot!.AddChild(new MeshInstance3D
+            {
+                Mesh = pillar,
+                MaterialOverride = mat,
+                Position = CenterOf(target) + new Vector3(0f, 0.45f, 0f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+            if (p < 0.45f)
+            {
+                shakePermille = Math.Max(shakePermille, 650);
+            }
+        }
+
+        foreach (SimulLineEffect line in res.NewLines)
+        {
+            Color col = LineColorOf(line.Kind, line.Owner) with { A = pulse * 0.85f };
+            AddRingMarker(line.Start, 0.36f + (p * 0.14f), col, yLift: 0.07f);
+            AddRingMarker(line.End, 0.36f + (p * 0.14f), col, yLift: 0.07f);
+        }
+
+        foreach (SimulSanctuaryEffect s in res.NewSanctuaries)
+        {
+            Color col = new Color(1f, 0.88f, 0.38f, pulse * 0.88f);
+            AddRingMarker(s.A, 0.42f + (p * 0.12f), col, yLift: 0.08f);
+            AddRingMarker(s.B, 0.42f + (p * 0.12f), col, yLift: 0.08f);
+            AddRingMarker(s.C, 0.42f + (p * 0.12f), col, yLift: 0.08f);
+        }
+
+        foreach (SimulComboEffect combo in res.NewCombos)
+        {
+            Color col = ComboColorOf(combo.Kind, combo.Owner) with { A = pulse * 0.85f };
+            AddRingMarker(combo.Primary, 0.34f + (p * 0.14f), col, yLift: 0.07f);
+            AddRingMarker(combo.Secondary, 0.34f + (p * 0.14f), col, yLift: 0.07f);
+        }
+
+        foreach (SimulAuraEffect aura in res.NewAuras)
+        {
+            Color col = AuraColorOf(aura.Kind, aura.Owner, alpha: pulse * 0.85f);
+            foreach (Coord anchor in aura.Anchors)
+            {
+                AddRingMarker(anchor, 0.48f + (p * 0.22f), col, yLift: 0.08f);
+            }
+        }
+    }
+
+    private void AddCollapseFx(SimulFieldCollapsePlan collapsed, int permille)
+    {
+        float p = Math.Clamp(permille / 1000f, 0f, 1f);
+        float alpha = (1f - p) * 0.85f;
+        var shardMesh = new BoxMesh { Size = new Vector3(0.11f, 0.11f, 0.11f) };
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.95f, 0.42f, 0.32f, alpha),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        };
+
+        void EmitShardPair(Coord c)
+        {
+            Vector3 pos = CenterOf(c);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                _simulShowRoot!.AddChild(new MeshInstance3D
+                {
+                    Mesh = shardMesh,
+                    MaterialOverride = mat,
+                    Position = pos + new Vector3(k * p * 0.28f, 0.18f + (p * 0.45f), p * 0.18f),
+                    RotationDegrees = new Vector3(p * 120f, p * 160f, k * p * 90f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            }
+        }
+
+        foreach (SimulLineEffect line in collapsed.CollapsedLines)
+        {
+            EmitShardPair(line.Start);
+            EmitShardPair(line.End);
+        }
+
+        foreach (SimulSanctuaryEffect s in collapsed.CollapsedSanctuaries)
+        {
+            EmitShardPair(s.A);
+            EmitShardPair(s.B);
+            EmitShardPair(s.C);
+        }
+
+        foreach (SimulAuraEffect aura in collapsed.CollapsedAuras)
+        {
+            foreach (Coord anchor in aura.Anchors)
+            {
+                EmitShardPair(anchor);
+            }
+        }
     }
 
     private static void ClearChildren(Node parent)

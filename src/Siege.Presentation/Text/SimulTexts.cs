@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Siege.Core.Board;
 using Siege.Core.PieceRelics;
 using Siege.Core.Scoring;
@@ -65,12 +66,157 @@ public static class SimulTexts
     /// <summary>围杀或孤立自绝地图飘字。</summary>
     public static string ShowCaptureCallout(bool selfCapture) => selfCapture ? "自绝" : "围杀";
 
+    /// <summary>围杀导致连线/圣域/光环节点崩解时的地图飘字。</summary>
+    public const string FieldCollapseCallout = "场域崩解";
+
+    // ---------- 新玩法 8 专属单位、多子场域、自动改地与悬停蓝图（禁止出现"棋盘/棋子/大回合"） ----------
+
+    /// <summary>新玩法单位名称（经载体解码；非新玩法载体回退默认名）。</summary>
+    public static string UnitName(SimulUnitType unit) => SimulUnitCatalog.DisplayName(unit);
+
+    /// <summary>新玩法单位名称。</summary>
+    public static string UnitName(PieceType carrier) =>
+        SimulUnitCodec.TryFromCarrier(carrier, out SimulUnitType unit) ? UnitName(unit) : Labels.Piece(carrier);
+
+    /// <summary>新玩法单位定位类别标签（单位 / 建筑）。</summary>
+    public static string UnitKindTag(SimulUnitType unit) =>
+        SimulUnitCatalog.CategoryOf(unit) == SimulUnitCategory.Building ? "建筑" : "单位";
+
+    /// <summary>新玩法单位图鉴简短标签。</summary>
+    public static string UnitRoleTag(SimulUnitType unit) => unit switch
+    {
+        SimulUnitType.Shieldbearer => "盾墙前排",
+        SimulUnitType.Builder => "协同改地",
+        SimulUnitType.Watchtower => "远距火廊",
+        SimulUnitType.Geomancer => "生机林域",
+        SimulUnitType.Bastion => "石城核心",
+        SimulUnitType.Obelisk => "气脉圣域",
+        SimulUnitType.MagmaForge => "封援熔毁",
+        SimulUnitType.Astrolabe => "万能星穹",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "未知新玩法单位。"),
+    };
+
+    /// <summary>新玩法单位基础战力与基础军势标签。</summary>
+    public static string UnitStatsTag(SimulUnitType unit) =>
+        $"战力 {SimulUnitCatalog.BaseConflictPower(unit)} · 军势 {SimulUnitCatalog.BaseScorePower(unit)}";
+
+    /// <summary>新玩法 8 种专属单位的卡牌与图鉴效果文案（只陈述规则，禁止出现旧词）。</summary>
+    public static string UnitEffect(SimulUnitType unit) => unit switch
+    {
+        SimulUnitType.Shieldbearer => "冲突战力 2 / 军势 1；同列行 2–3 格成「盾墙」单向切断敌气；邻筑工立石栅；邻要塞成「铁壁阵线」。",
+        SimulUnitType.Builder => "冲突战力 1 / 军势 1；双筑工 2–4 格自动架桥或开土路；三筑工成角抬高地；邻盾卫立栅；邻熔炉拆桥隆崖。",
+        SimulUnitType.Watchtower => "冲突战力 2 / 军势 1；直线远距覆盖 2 格且冲突四邻 +1 支援；双哨塔 2–4 格成「交叉火廊」；邻要塞成「烽火要塞」。",
+        SimulUnitType.Geomancer => "冲突战力 1 / 军势 1；无视沼泽岩石阻挡照常覆盖；2 枚近距/同整体展开「生机林域」；邻方尖碑化气脉为「灵脉林阵」。",
+        SimulUnitType.Bastion => "冲突战力 4 / 军势 4；双要塞 2–4 格成「石城防线」独占空格并免疫高地/远距压制；邻哨塔或盾卫触发重防组合。",
+        SimulUnitType.Obelisk => "冲突战力 1 / 军势 1；双碑 2–5 格连「双碑气脉」跨地形合整体共享气；三碑围出「三角圣域」独占空格且整体 ×1.5。",
+        SimulUnitType.MagmaForge => "冲突战力 3 / 军势 2；阻断气边相邻敌方冲突支援；双熔炉 2–4 格焦化林沼、蒸发深水并碎栅；邻筑工触发「破壁工坊」。",
+        SimulUnitType.Astrolabe => "冲突战力 2 / 军势 2；万能节点可顶替 1 枚非史诗单位成线/三角/组合；附近集齐 3 类友军展开 5×5「星穹领域」。",
+        _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "未知新玩法单位。"),
+    };
+
+    /// <summary>新玩法载体单位效果文案。</summary>
+    public static string UnitEffect(PieceType carrier) =>
+        SimulUnitCodec.TryFromCarrier(carrier, out SimulUnitType unit) ? UnitEffect(unit) : Labels.PieceEffect(carrier);
+
+    /// <summary>几何连线效果中文名。</summary>
+    public static string LineName(SimulLineKind kind) => kind switch
+    {
+        SimulLineKind.ShieldWall => "盾墙",
+        SimulLineKind.CrossfireCorridor => "交叉火廊",
+        SimulLineKind.BastionLine => "石城防线",
+        SimulLineKind.ObeliskLeyline => "双碑气脉",
+        SimulLineKind.SpiritForest => "灵脉林阵",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知连线类型。"),
+    };
+
+    /// <summary>跨兵种组合技效果中文名。</summary>
+    public static string ComboName(SimulComboKind kind) => kind switch
+    {
+        SimulComboKind.BeaconBastion => "烽火要塞",
+        SimulComboKind.Ironwall => "铁壁阵线",
+        SimulComboKind.ForestAmbush => "穿林伏击",
+        SimulComboKind.SpiritForest => "灵脉林阵",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知组合类型。"),
+    };
+
+    /// <summary>实时光环效果中文名。</summary>
+    public static string AuraName(SimulAuraKind kind) => kind switch
+    {
+        SimulAuraKind.VerdantGrove => "生机林域",
+        SimulAuraKind.AstrolabeDomain => "星穹领域",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知光环类型。"),
+    };
+
+    /// <summary>自动永久协同改地配方中文名。</summary>
+    public static string TerraformRecipeName(SimulTerraformRecipe recipe) => recipe switch
+    {
+        SimulTerraformRecipe.DualBuilderBridge => "双筑工架桥",
+        SimulTerraformRecipe.DualBuilderRoad => "双筑工开土路",
+        SimulTerraformRecipe.TripleBuilderRaise => "三筑工抬高地",
+        SimulTerraformRecipe.StoneworkFence => "磐石工程立栅",
+        SimulTerraformRecipe.BreachDemolishBridge => "破壁工坊拆桥",
+        SimulTerraformRecipe.BreachRaiseCliff => "破壁工坊隆崖",
+        SimulTerraformRecipe.DualMagmaForge => "双熔炉焦土碎栅",
+        _ => throw new ArgumentOutOfRangeException(nameof(recipe), recipe, "未知协同改地配方。"),
+    };
+
+    /// <summary>一条自动协同改地的简洁摘要（供蓝图预览与结算浮标）。</summary>
+    public static string TerraformSummary(SimulTerraformOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        string target = outcome.Op.Kind switch
+        {
+            SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence => Labels.Edge(outcome.Op.Edge),
+            _ => outcome.Op.Cell.ToNotation(),
+        };
+        return $"{TerraformRecipeName(outcome.Recipe)} · {target}";
+    }
+
+    /// <summary>把内核算出的蓝图差异格式化为右侧预演面板的条目列表（纯文案拼接，不做规则判断）。</summary>
+    public static ImmutableArray<string> BlueprintSummaryLines(SimulBlueprintDiff diff)
+    {
+        ArgumentNullException.ThrowIfNull(diff);
+        if (diff.IsEmpty)
+        {
+            return [];
+        }
+
+        var lines = ImmutableArray.CreateBuilder<string>();
+        foreach (SimulLineEffect line in diff.NewLines)
+        {
+            lines.Add($"连线 · {LineName(line.Kind)} {line.Start.ToNotation()}–{line.End.ToNotation()}");
+        }
+
+        foreach (SimulSanctuaryEffect s in diff.NewSanctuaries)
+        {
+            lines.Add($"圣域 · {s.A.ToNotation()}–{s.B.ToNotation()}–{s.C.ToNotation()}（{s.Cells.Length} 格）");
+        }
+
+        foreach (SimulComboEffect c in diff.NewCombos)
+        {
+            lines.Add($"组合 · {ComboName(c.Kind)} {c.Primary.ToNotation()}+{c.Secondary.ToNotation()}");
+        }
+
+        foreach (SimulAuraEffect a in diff.NewAuras)
+        {
+            lines.Add($"光环 · {AuraName(a.Kind)}（{a.Cells.Length} 格）");
+        }
+
+        foreach (SimulTerraformOutcome tf in diff.ExpectedTerraforms)
+        {
+            lines.Add($"改地 · {TerraformSummary(tf)}");
+        }
+
+        return lines.ToImmutable();
+    }
+
     /// <summary>当前结算阶段名称。</summary>
     public static string ShowPhaseLabel(Presentation.Show.SimulPhaseKind phase) => phase switch
     {
         Presentation.Show.SimulPhaseKind.Order => "行动顺位",
         Presentation.Show.SimulPhaseKind.Placement => "揭晓部署",
         Presentation.Show.SimulPhaseKind.Conflict => "同格冲突",
+        Presentation.Show.SimulPhaseKind.Resonance => "场域共鸣与改地",
         Presentation.Show.SimulPhaseKind.Capture => "围杀结算",
         Presentation.Show.SimulPhaseKind.TerritoryRelic => "领地与信物",
         Presentation.Show.SimulPhaseKind.Summary => "回合总结",
@@ -93,7 +239,7 @@ public static class SimulTexts
     }
 
     /// <summary>准备阶段的按键提示。</summary>
-    public const string KeysHint = "点格暂放 · 右键撤回一枚 · E 换改造目标 · Enter 提交 · P 本回合不部署 · C 清空暂放 · Backspace 撤回提交";
+    public const string KeysHint = "点格暂放 · 悬停预览多子蓝图 · 右键撤回一枚 · Enter 提交 · P 本回合不部署 · C 清空暂放 · Backspace 撤回提交";
 
     /// <summary>本人已提交、等待其他玩家时的提示。</summary>
     public const string WaitingOthers = "已提交，等待其他玩家";

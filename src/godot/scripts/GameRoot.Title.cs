@@ -70,7 +70,7 @@ public sealed partial class GameRoot
 
     private void OpenCodex()
     {
-        _hud.ShowCodex();
+        _hud.ShowCodex(_simulMode || _simul is not null ? 2 : 0);
         _dirty = true;
     }
 

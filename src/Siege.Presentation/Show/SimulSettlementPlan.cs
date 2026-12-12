@@ -17,6 +17,7 @@ public enum SimulPhaseKind
     Order,
     Placement,
     Conflict,
+    Resonance,
     Capture,
     TerritoryRelic,
     Summary,
@@ -36,6 +37,9 @@ public enum SimulShowCue
     DiceWin,
     ClashAttack,
     ClashKo,
+    TerraformApply,
+    FieldResonance,
+    FieldCollapse,
     CaptureBoom,
     TerritoryLock,
     RelicGain,
@@ -131,6 +135,36 @@ public sealed record SimulConflictPlan(
     ImmutableArray<SimulConflictEntrantPlan> Entrants,
     SimulConflictDicePlan? Dice);
 
+/// <summary>Phase 2.5：落盘与冲突声明之后的自动永久改地及多子场域共鸣节拍（无变化时 0 ms 自动跳过）。</summary>
+public sealed record SimulResonancePlan(
+    int StartMs,
+    int DurationMs,
+    ImmutableArray<SimulTerraformOutcome> AppliedTerraforms,
+    ImmutableArray<SimulLineEffect> NewLines,
+    ImmutableArray<SimulSanctuaryEffect> NewSanctuaries,
+    ImmutableArray<SimulComboEffect> NewCombos,
+    ImmutableArray<SimulAuraEffect> NewAuras)
+{
+    public static readonly SimulResonancePlan Empty = new(0, 0, [], [], [], [], []);
+
+    public bool HasNewFields =>
+        !NewLines.IsEmpty || !NewSanctuaries.IsEmpty || !NewCombos.IsEmpty || !NewAuras.IsEmpty;
+
+    public bool IsEmpty => DurationMs <= 0 || (AppliedTerraforms.IsEmpty && !HasNewFields);
+}
+
+/// <summary>Phase 3：因关键节点被围杀移除而断裂消散的多子地图效果。</summary>
+public sealed record SimulFieldCollapsePlan(
+    ImmutableArray<SimulLineEffect> CollapsedLines,
+    ImmutableArray<SimulSanctuaryEffect> CollapsedSanctuaries,
+    ImmutableArray<SimulAuraEffect> CollapsedAuras)
+{
+    public static readonly SimulFieldCollapsePlan Empty = new([], [], []);
+
+    public bool IsEmpty =>
+        CollapsedLines.IsEmpty && CollapsedSanctuaries.IsEmpty && CollapsedAuras.IsEmpty;
+}
+
 /// <summary>Phase 3：围杀或孤立自绝的一步（900 ms，多枚按 80 ms 错开）。</summary>
 public sealed record SimulCaptureGroupPlan(
     PlayerId? By,
@@ -211,7 +245,23 @@ public sealed record SimulSettlementPlan(
     SimulSummaryPlan Summary,
     SimulRankingSyncPlan RankingSync)
 {
+    /// <summary>Phase 2.5 多子共鸣与自动改地节拍（无变化自动跳过）。</summary>
+    public SimulResonancePlan Resonance { get; init; } = SimulResonancePlan.Empty;
+
+    /// <summary>Phase 3 因节点移除而碎裂消散的连线/圣域/光环。</summary>
+    public SimulFieldCollapsePlan CollapsedFields { get; init; } = SimulFieldCollapsePlan.Empty;
+
+    /// <summary>回合开始时（S0）盘面的动态场域叠层。</summary>
+    public SimulFieldOverlayView FieldBeforeOverlay { get; init; } = SimulFieldOverlayView.Empty;
+
+    /// <summary>Phase 2.5 落盘与改地之后、围杀之前的新增动态场域叠层。</summary>
+    public SimulFieldOverlayView FieldPreCaptureOverlay { get; init; } = SimulFieldOverlayView.Empty;
+
+    /// <summary>Phase 3 围杀重算并稳定后的终态动态场域叠层。</summary>
+    public SimulFieldOverlayView FieldAfterOverlay { get; init; } = SimulFieldOverlayView.Empty;
+
     public const int OrderShiftMs = 900;
+    public const int ResonanceMs = 900;
     public const int SeatGapMs = 500;
     public const int WaveLeadMs = 300;
     public const int PieceDropMs = 400;
@@ -341,7 +391,9 @@ public sealed record SimulSettlementPlan(
                     batch.Player,
                     p.Type,
                     p.Coord,
-                    IsBuilding: p.Type == PieceType.Fortress,
+                    IsBuilding: SimulUnitCodec.TryFromCarrier(p.Type, out SimulUnitType unit)
+                        ? SimulUnitCatalog.CategoryOf(unit) == SimulUnitCategory.Building
+                        : p.Type == PieceType.Fortress,
                     IsContested: contested,
                     ArrivalIndex: arr,
                     TotalContenders: total,
@@ -404,7 +456,7 @@ public sealed record SimulSettlementPlan(
                     {
                         entrantBeats[entrant.Player].Add(new SimulConflictStepBeat(
                             "base",
-                            $"{Labels.Piece(entrant.Type)} 基础 {entrant.BasePower}",
+                            $"{SimulTexts.UnitName(entrant.Type)} 基础 {entrant.BasePower}",
                             entrant.BasePower,
                             entrant.BasePower,
                             null,
@@ -551,6 +603,20 @@ public sealed record SimulSettlementPlan(
 
         int conflictEnd = cursor;
 
+        // Phase 2.5: 多子自动永久改地与动态场域共鸣节拍（无变化则 0 ms 自动跳过）
+        SimulFieldOverlayView fieldBeforeOverlay = ToOverlay(report.FieldBefore);
+        SimulFieldOverlayView fieldPreCaptureOverlay = ToOverlay(report.FieldPreCapture ?? report.FieldAfter);
+        SimulFieldOverlayView fieldAfterOverlay = ToOverlay(report.FieldAfter);
+        ImmutableArray<SimulTerraformOutcome> appliedTerraforms = [.. report.Terraforms.Where(t => t.Applied)];
+        SimulResonancePlan resonance = BuildResonance(
+            cursor,
+            appliedTerraforms,
+            report.FieldBefore is not null ? fieldBeforeOverlay : SimulFieldOverlayView.Empty,
+            report.FieldBefore is not null && (report.FieldPreCapture ?? report.FieldAfter) is not null
+                ? fieldPreCaptureOverlay
+                : SimulFieldOverlayView.Empty);
+        cursor += resonance.DurationMs;
+
         // Phase 3: 按顺位围杀 + 孤立自绝
         int captureStart = cursor;
         ImmutableArray<SimulCaptureGroupPlan>.Builder capturePlans = ImmutableArray.CreateBuilder<SimulCaptureGroupPlan>();
@@ -566,6 +632,9 @@ public sealed record SimulSettlementPlan(
         }
 
         int captureEnd = cursor;
+        SimulFieldCollapsePlan collapsedFields = capturePlans.Count > 0 && report.FieldPreCapture is not null && report.FieldAfter is not null
+            ? DiffCollapse(fieldPreCaptureOverlay, fieldAfterOverlay)
+            : SimulFieldCollapsePlan.Empty;
 
         // Phase 4: 活形锁定与地图信物变化
         ImmutableArray<SimulRelicChange> gained = [.. report.RelicChanges.Where(r => r.Change == SimulRelicChangeKind.Acquired)];
@@ -598,7 +667,7 @@ public sealed record SimulSettlementPlan(
         cursor += RankingSyncMs;
         var rankingSync = new SimulRankingSyncPlan(syncStart, RankingSyncMs, summaryRows);
 
-        bool quiet = orderSteps.Count == 0 && waves.Count == 0 && conflictPlans.Count == 0 && capturePlans.Count == 0 && !hasTerritoryRelic;
+        bool quiet = orderSteps.Count == 0 && waves.Count == 0 && conflictPlans.Count == 0 && resonance.IsEmpty && capturePlans.Count == 0 && !hasTerritoryRelic;
         return new SimulSettlementPlan(
             report.Round,
             quiet,
@@ -619,7 +688,75 @@ public sealed record SimulSettlementPlan(
             captureEnd,
             territoryRelic,
             summaryPlan,
-            rankingSync);
+            rankingSync)
+        {
+            Resonance = resonance,
+            CollapsedFields = collapsedFields,
+            FieldBeforeOverlay = fieldBeforeOverlay,
+            FieldPreCaptureOverlay = fieldPreCaptureOverlay,
+            FieldAfterOverlay = fieldAfterOverlay,
+        };
+    }
+
+    private static SimulFieldOverlayView ToOverlay(SimulFieldMap? field) =>
+        field is null ? SimulFieldOverlayView.Empty : new SimulFieldOverlayView(field.Lines, field.Sanctuaries, field.Combos, field.Auras);
+
+    private static SimulResonancePlan BuildResonance(
+        int startMs,
+        ImmutableArray<SimulTerraformOutcome> appliedTerraforms,
+        SimulFieldOverlayView before,
+        SimulFieldOverlayView after)
+    {
+        ImmutableArray<SimulLineEffect> newLines = DiffNewLines(before.Lines, after.Lines);
+        ImmutableArray<SimulSanctuaryEffect> newSanctuaries = DiffNewSanctuaries(before.Sanctuaries, after.Sanctuaries);
+        ImmutableArray<SimulComboEffect> newCombos = DiffNewCombos(before.Combos, after.Combos);
+        ImmutableArray<SimulAuraEffect> newAuras = DiffNewAuras(before.Auras, after.Auras);
+
+        bool hasAny = !appliedTerraforms.IsEmpty || !newLines.IsEmpty || !newSanctuaries.IsEmpty || !newCombos.IsEmpty || !newAuras.IsEmpty;
+        return hasAny
+            ? new SimulResonancePlan(startMs, ResonanceMs, appliedTerraforms, newLines, newSanctuaries, newCombos, newAuras)
+            : SimulResonancePlan.Empty;
+    }
+
+    private static SimulFieldCollapsePlan DiffCollapse(SimulFieldOverlayView preCapture, SimulFieldOverlayView postCapture) =>
+        new(
+            DiffNewLines(postCapture.Lines, preCapture.Lines),
+            DiffNewSanctuaries(postCapture.Sanctuaries, preCapture.Sanctuaries),
+            DiffNewAuras(postCapture.Auras, preCapture.Auras));
+
+    private static ImmutableArray<SimulLineEffect> DiffNewLines(
+        ImmutableArray<SimulLineEffect> baseline,
+        ImmutableArray<SimulLineEffect> target)
+    {
+        if (target.IsEmpty) return [];
+        var seen = baseline.Select(l => (l.Owner, l.Kind, l.Start, l.End)).ToHashSet();
+        return [.. target.Where(l => !seen.Contains((l.Owner, l.Kind, l.Start, l.End)))];
+    }
+
+    private static ImmutableArray<SimulSanctuaryEffect> DiffNewSanctuaries(
+        ImmutableArray<SimulSanctuaryEffect> baseline,
+        ImmutableArray<SimulSanctuaryEffect> target)
+    {
+        if (target.IsEmpty) return [];
+        var seen = baseline.Select(s => (s.Owner, s.A, s.B, s.C)).ToHashSet();
+        return [.. target.Where(s => !seen.Contains((s.Owner, s.A, s.B, s.C)))];
+    }
+
+    private static ImmutableArray<SimulComboEffect> DiffNewCombos(
+        ImmutableArray<SimulComboEffect> baseline,
+        ImmutableArray<SimulComboEffect> target)
+    {
+        if (target.IsEmpty) return [];
+        var seen = baseline.Select(c => (c.Owner, c.Kind, c.Primary, c.Secondary)).ToHashSet();
+        return [.. target.Where(c => !seen.Contains((c.Owner, c.Kind, c.Primary, c.Secondary)))];
+    }
+
+    private static ImmutableArray<SimulAuraEffect> DiffNewAuras(
+        ImmutableArray<SimulAuraEffect> baseline,
+        ImmutableArray<SimulAuraEffect> target)
+    {
+        if (target.IsEmpty) return [];
+        return [.. target.Where(a => !baseline.Any(b => b.Owner == a.Owner && b.Kind == a.Kind && b.Anchors.SequenceEqual(a.Anchors)))];
     }
 
     private static ImmutableDictionary<Coord, Occupant> SnapshotPieces(GameBoard board)

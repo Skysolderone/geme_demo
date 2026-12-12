@@ -8,6 +8,7 @@ using Siege.Core.Simul;
 using Siege.Presentation.Hand;
 using Siege.Presentation.Hud;
 using Siege.Presentation.Layers;
+using Siege.Presentation.Preview;
 using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
 using Siege.Presentation.Style;
@@ -47,10 +48,20 @@ public sealed partial class Hud
     /// <summary>认输。</summary>
     public event Action? SimulResignPressed;
 
+    /// <summary>新玩法预览面板内专门挂载悬停多子蓝图摘要的容器，便于悬停切格时局部刷新。</summary>
+    private VBoxContainer? _simulBlueprintBox;
+
     /// <summary>
     /// 新玩法的整页刷新。<paramref name="aiThinking"/>：本机已提交、AI 正在依次决策（D7）。<paramref name="deferResult"/>：演出未播完，终局面板暂不显示。
     /// </summary>
-    public void RefreshSimul(SimulSession session, TacticalLayerState layers, HandPanelState handPanel, ShowMask? mask, bool deferResult, bool aiThinking)
+    public void RefreshSimul(
+        SimulSession session,
+        TacticalLayerState layers,
+        HandPanelState handPanel,
+        ShowMask? mask,
+        bool deferResult,
+        bool aiThinking,
+        SimulBlueprintDiff? blueprint = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(layers);
@@ -73,13 +84,62 @@ public sealed partial class Hud
         RefreshSimulHand(session, world);
         RefreshLayerButtons(layers, handPanel);
         RefreshSimulActions(session);
-        RefreshPreview(world);
+        RefreshSimulPreview(world, blueprint ?? SimulBlueprintDiff.Empty);
         RefreshLayerPanel(world, layers);
         RefreshSimulRelicLayer(session, layers);
         RefreshSimulRelicBelt(session, layers);
         RefreshSimulCenter(session, world, handPanel, deferResult);
         RefreshShowOverlay(shown);
         _notice.Text = session.Notice;
+    }
+
+    private void RefreshSimulPreview(ViewerWorld world, SimulBlueprintDiff blueprint)
+    {
+        Ui.Clear(_previewBody);
+        _simulBlueprintBox = null;
+        PreviewPresentation? preview = world.Preview();
+        bool hasBlueprint = !blueprint.IsEmpty;
+        _previewPanel.Visible = preview is not null || hasBlueprint;
+        if (preview is null && !hasBlueprint)
+        {
+            return;
+        }
+
+        if (preview is not null)
+        {
+            _previewBody.AddChild(Ui.Text($"额度 {preview.QuotaText}"));
+            foreach (HandCostView cost in preview.HandCosts)
+            {
+                string line = $"消耗 {SimulTexts.UnitName(cost.Type)} ×{cost.Used}（库存 {cost.Stock}）";
+                _previewBody.AddChild(Ui.Text(line, Ui.MutedText, UiTheme.BodyFontPx - 1));
+            }
+
+            if (preview.Failure is { } failure)
+            {
+                _previewBody.AddChild(Ui.Separator());
+                _previewBody.AddChild(Ui.Text(failure.Title, Ui.DangerText));
+                _previewBody.AddChild(Ui.Text(failure.Detail, Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true));
+            }
+        }
+
+        _simulBlueprintBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _simulBlueprintBox.AddThemeConstantOverride("separation", 2);
+        _previewBody.AddChild(_simulBlueprintBox);
+        SetSimulBlueprintPreview(blueprint);
+    }
+
+    /// <summary>悬停格变更时只刷新蓝图摘要段，不重建左侧整页 HUD。</summary>
+    public void SetSimulBlueprintPreview(SimulBlueprintDiff blueprint)
+    {
+        ArgumentNullException.ThrowIfNull(blueprint);
+        if (_simulBlueprintBox is null || !GodotObject.IsInstanceValid(_simulBlueprintBox))
+        {
+            return;
+        }
+
+        Ui.Clear(_simulBlueprintBox);
+        AddSection(_simulBlueprintBox, "多子蓝图预览", SimulTexts.BlueprintSummaryLines(blueprint), Ui.Accent);
+        _previewPanel.Visible = _previewBody.GetChildCount() > 1 || _simulBlueprintBox.GetChildCount() > 0;
     }
 
     /// <summary>
@@ -121,7 +181,7 @@ public sealed partial class Hud
         cardsRow.AddThemeConstantOverride("separation", UiTheme.Space2);
         foreach (OwnHandRowView row in own.Rows)
         {
-            HandRowView view = HudPanelRows.HandRow(row, false);
+            HandRowView view = HudPanelRows.SimulHandRow(row);
             bool selected = session.SelectedType == view.Type;
             Button button = view.Kind == ButtonKind.Default ? Ui.Toggle(string.Empty, selected) : Ui.Action(string.Empty, view.Kind);
             button.CustomMinimumSize = new Vector2(HandCardWidthPx, HandCardHeightPx);

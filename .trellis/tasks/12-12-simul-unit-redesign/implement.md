@@ -109,7 +109,7 @@ $G = "D:/software/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_
 
 ---
 
-## 五、阶段 2 完成与 20 局冒烟观测报告（回滚点 R2 待提交）
+## 五、阶段 2 完成与 20 局冒烟观测报告（已提交 R2 = 889618f1）
 
 ### 5.1 阶段 2 代码改动清单（相对 `R1 = 38812534`）
 1. `src/Siege.Core/Simul/SimulRules.cs`：扩展 `ProjectAloneWithField` 返回值增加 `int AppliedTerraforms`（本次落子触发改地操作数）。
@@ -152,3 +152,46 @@ $G = "D:/software/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_
 1. **`AstrolabeDomain`（星穹领域）`EffectCount` 爆炸**：`5×5` 域内按“每条连线/每个三角/每个组合实例”逐一累加 `EffectCount`，高密方尖碑+星穹仪阵列第 12 回合单局 `星穹奖` 最高达 `3980`（占比 `82.08%`），Smoke A 第 23 回合已达 `2907/4697`。后续数值调优阶段可考虑给 `EffectCount` 设上限、对同类效果去重，或降低倍率基数。
 2. **三角圣域组合膨胀**：方尖碑较多时 `C(k,3)` 导致第 12 回合场均 `77.6` 个三角形实例（Smoke A 第 23 回合 `229` 个）；虽然 `SimulPowerCalculator` 严格限制了 `sanctuaryExponent <= 1` 不叠乘，但作为 `EffectCount` 传入星穹领域与 AI 启发分时仍需注意。
 3. **预紧凑大图冲突密度低**：当前 `link:1:4` 四岛宽阔（约 550 格），12 回合内除抢中立信物格外极少跨岛贴身围杀（20 局合计围杀移除 `14` 个）；紧凑地图基线合流后会显著提高接敌密度。
+
+---
+
+## 六、阶段 3 完成与实机自检/截图验收报告（已获实机视觉确认，R3 待本步骤提交）
+
+### 6.1 阶段 3 代码改动清单（相对 `R2 = 889618f1`）
+1. **Core 演出与蓝图投影钩子（零经典改动）**：
+   - `src/Siege.Core/Simul/SimulCaptureResolver.cs`：新增 `ResolveWithInitialField` 统一委托内部 `ResolveDetailed`，一次性返回围杀前初始场域与围杀后终算场域。
+   - `src/Siege.Core/Simul/SimulTypes.cs` & `SimulFlow.cs`：在 `SimulRoundReport` 新增只读字段 `FieldBefore` / `FieldPreCapture`（供 Phase 2.5 共鸣与 Phase 3 崩解差分）。
+   - `src/Siege.Core/Simul/SimulPrep.cs`：新增 `PreviewBlueprint(Placement? hover = null)` 只读转发。
+2. **`Siege.Presentation` 适配（全整数毫秒与千分比、零浮点）**：
+   - `src/Siege.Presentation/Recruit/CardQuality.cs`：保留经典 `DefaultFor` 不变，新增 `ApplySimulOverrides()` / `ForSimul()` 按 `SimulUnitCatalog` 映射 8 单位至四档品质。
+   - `src/Siege.Presentation/Text/SimulTexts.cs` & `Labels.cs` & `CodexCatalog.cs`：新增 8 单位名称/定位/效果、5 类连线、4 类组合、2 类光环、5 类改地及蓝图/崩解文案；刷新 `Labels.SimulIntro`、`KeysHint` 与 `CodexCatalog.SimulUnits`（8 项）/ `SimulSynergies`（16 项），全部严格避开禁用词（`棋盘`/`棋子`/`大回合`）。
+   - `src/Siege.Presentation/Hud/HudPanelRows.cs` & `Hand/SimulHandInfo.cs`：新增 `SimulHandRow` / `SimulRecruitRow`（复用共用行构造辅助函数）并切换全员公开手牌信息行至新玩法名称/文案。
+   - `src/Siege.Presentation/Show/SimulSettlementPlan.cs` & `SimulPresentationDirector.cs`：在 Phase 2 与 Phase 3 之间插入 Phase 2.5（`SimulPhaseKind.Resonance`，`ResonanceMs = 900`，无改地与无新增场域时 0 ms 自动跳过），补齐 `TerraformApply` / `FieldResonance` / `FieldCollapse` 音效提示、`SimulFieldCollapsePlan` 与各阶段 `ActiveFieldOverlay` 切换（跳过即立即同步终态并解冻排行）。
+3. **Godot 3D 表现与 UI（`src/godot/scripts/`，坐标仅走 `CenterOf`）**：
+   - `src/godot/scripts/SimulSession.cs`：接入 `CardQualityResolver.ForSimul()`、停用旧单子 `CycleEdit`、新增 `ActiveStageType()` 与 `PreviewBlueprintAt(Coord? hover)`。
+   - `src/godot/scripts/BoardView.SimulFields.cs`（新建）：批处理绘制激活态贴地连线/双碑高空弧线/三角圣域结界与地面柔光/生机林域与星穹领域光环（`SetSimulField`），以及准备期悬停+暂放虚线蓝图预览（`SetSimulBlueprint`），带结构键缓存避免无谓重绘。
+   - `src/godot/scripts/BoardView.SimulShow.cs` & `ShowSounds.cs` & `Hud.SimulSettlement.cs`：接入 Phase 2.5 改地冲击波/共鸣脉冲光环、Phase 3 节点移除碎裂消散粒子、3 段合成提示音与屏幕投影漂浮标签（`"场域崩解"` 等）。
+   - `src/godot/scripts/GameRoot.Simul.cs` & `GameRoot.cs` & `GameRoot.Title.cs`：悬停格变化局部刷新 `OnSimulHoverChanged`；演出与准备期同步 `SetSimulField` / `SetSimulBlueprint`；图鉴默认直达新玩法标签页；更新 `--simul-check` 的 `TryStageCheckRelic` 优先征募并选用高战力新单位抢信物。
+   - `src/godot/scripts/Hud.Simul.cs` & `Hud.SimulRecruit.cs` & `Hud.Codex.cs`：切换手牌与盲盒征召卡至 8 单位文案与四档品质（并将盲盒卡高宽放大至 `154×268` + 启用裁剪防止底边遮挡）；右侧预演面板新增 `"多子蓝图预览"` 区块；玩法图鉴扩为 5 页含 `"新玩法图鉴"`。
+4. **守门与单测**：
+   - `tests/Siege.Core.Tests/BatchPreview/UI层不含规则计算Tests.cs` & `Godot层不含规则计算Tests.cs`：补齐 `SimulFieldMap.Compute`、`SimulTerraformResolver`、`SimulCaptureResolver`、`SimulPowerCalculator`、`SimulBlueprintPreview`、`SimulRules` 规则入口与 `ApplySimulTerraforms` 禁止名单。
+   - `tests/Siege.Core.Tests/Simul/SimulPresentationRedesignTests.cs`：新增 5 条阶段 3 单测（8 单位品质映射与顿点、图鉴/文案禁用词检查、Phase 2.5 插入/自动跳过与一键跳过、Phase 3 场域崩解、悬停蓝图纯投影）。
+
+### 6.2 构建、全量测试与变异验证
+- `dotnet build siege.sln -c Release`：0 警告、0 错误
+- `dotnet test tests/Siege.Core.Tests/Siege.Core.Tests.csproj -c Release --no-build --filter "Category!=Slow&Category!=Perf"`：**Passed: 2422, Failed: 0, Skipped: 1（预置跳过 `前瞻宽度为1且关闭多样候选时与高难逐步相同`）, Total: 2423**，耗时 `6m 56s`（含阶段 1 经典全部用例与 `SimulPresentationRedesignTests` 5/5）。
+- `dotnet build src/godot/Siege.Godot.csproj`：0 警告、0 错误
+- `Godot层不含规则计算Tests`（`Hud.SimulRecruit.cs` 终版修改后复验）：**3/3 通过**（16 ms）。
+- **架构守门变异验证**：
+  - **M5（`SimulSettlementPlan.cs` 内临时调用 `SimulFieldMap.Compute`）**：`UI层不含规则计算Tests.表现层不调用规则计算入口` 转红（Failed: 1, Passed: 0）→ 还原后转绿。
+  - **M6（`BoardView.SimulFields.cs` 内临时调用 `SimulFieldMap.Compute`）**：`Godot层不含规则计算Tests.Godot层不调用规则计算入口` 转红（命中 `BoardView.SimulFields.cs: SimulFieldMap.Compute`）→ 还原后转绿（3/3）。
+
+### 6.3 Godot Headless 自检与实机视觉截图（均于末次 `.cs` 修改后顺序单跑通过）
+1. **Godot Headless 三项顺序自检**：
+   - `--headless --path src/godot -- --simul-check --map=link:1:4 --no-carry`：**退出码 `0`**，`[simul-check] 有人值守路径自检：失败 0 条；通过`（覆盖新玩法盲盒品质解析、`ActiveFieldPrimitivesShown` 场域同步、信物插槽与终局清算）。
+   - `--headless --path src/godot -- --simul --auto-demo --map=link:5:4 --rounds=6 --seed=1 --mute --no-carry`：**退出码 `0`**，两条 `[simul] 探针` 全部 `通过`。
+   - `--headless --path src/godot -- --auto-demo --rounds=4 --seed=5 --mute --no-carry`：**退出码 `0`**，经典模式 `[flow] 自检 5 条，失败 0 条；通过`、`[camera] ... 通过`。
+2. **实机视觉截图验收（`1600×900` Vulkan Forward+，均退出码 `0`）**：
+   - 场域与蓝图预览（`shot_simul_fields.png`）：清晰可见多组盾墙连线光带、8 单位手牌卡面，以及右侧 `"多子蓝图预览"`（`改地 · 磐石工程立栅 · K5–K6`）与地面虚线指示框。
+   - 盲盒征召与四档品质（`shot_simul_recruit.png`）：初版截图发现卡片底部效果文案略微溢出到 `"一键翻开"`/`"完成征召"` 按钮上方；已加高卡面至 `154×268` 并开启裁剪后重拍复验，四档品质角标（普通/精良/稀有/史诗）、未翻卡背与完整效果文案排版清晰零遮挡。
+   - 新玩法图鉴页（`shot_simul_codex.png`）：打开即直达第 3 页 `"新玩法图鉴"`，8 枚专属单位与四大类多子协同卡组展示完整、字体清晰无错位。

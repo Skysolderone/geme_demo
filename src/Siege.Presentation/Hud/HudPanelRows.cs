@@ -211,6 +211,19 @@ public static class HudPanelRows
             discard ? ButtonKind.Danger : ButtonKind.Default);
     }
 
+    /// <summary>新玩法手牌的一行：将载体类型替换为新玩法 8 专属单位名称与效果。</summary>
+    public static HandRowView SimulHandRow(OwnHandRowView row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        string count = row.PendingGained > 0 ? $"×{row.Count}（新 {row.PendingGained}）" : $"×{row.Count}";
+        return new HandRowView(
+            row.Type,
+            SimulTexts.UnitName(row.Type),
+            count,
+            SimulTexts.UnitEffect(row.Type),
+            ButtonKind.Default);
+    }
+
     /// <summary>征募面板的头部文字。</summary>
     public static RecruitHeaderView RecruitHeader(RecruitPanelView panel)
     {
@@ -227,7 +240,18 @@ public static class HudPanelRows
     /// 征募面板的一个候选行。<paramref name="ownHand"/> MUST 是本机玩家自己的私有手牌（只用来标"已有 ×N / 新类型"）。
     /// 已选优先于不可选：已选的候选在 Core 里 <c>IsSelectable</c> 也为假，但它是确认态，不是被挡住。
     /// </summary>
-    public static RecruitRowView RecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand)
+    public static RecruitRowView RecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand) =>
+        BuildRecruitRow(candidate, ownHand, Labels.Piece, Labels.PieceEffect);
+
+    /// <summary>新玩法征募面板的一个候选行：展示 8 专属单位名称与多子效果说明。</summary>
+    public static RecruitRowView SimulRecruitRow(RecruitCandidateView candidate, HandPrivateView ownHand) =>
+        BuildRecruitRow(candidate, ownHand, SimulTexts.UnitName, SimulTexts.UnitEffect);
+
+    private static RecruitRowView BuildRecruitRow(
+        RecruitCandidateView candidate,
+        HandPrivateView ownHand,
+        Func<PieceType, string> nameOf,
+        Func<PieceType, string> effectOf)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(ownHand);
@@ -238,8 +262,8 @@ public static class HudPanelRows
         return new RecruitRowView(
             candidate.Index,
             candidate.Type,
-            $"[{candidate.Index + 1}] {Labels.Piece(candidate.Type)}",
-            state == RecruitRowState.Blocked && candidate.Reason is { } reason ? reason : Labels.PieceEffect(candidate.Type),
+            $"[{candidate.Index + 1}] {nameOf(candidate.Type)}",
+            state == RecruitRowState.Blocked && candidate.Reason is { } reason ? reason : effectOf(candidate.Type),
             have > 0 ? $"已有 ×{have}" : "新类型 · 占 1 槽",
             state,
             state switch

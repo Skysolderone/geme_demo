@@ -21,9 +21,9 @@
 
 ## 3. 阶段 3：表现层适配与 Godot 3D 场域交互演出
 
-- [ ] 3.1 适配 `Siege.Presentation`：新玩法 8 单位品质覆盖表、图鉴与卡牌文案、Phase 2.5 共鸣/改地演出节拍数据
-- [ ] 3.2 适配 `src/godot/`：准备阶段悬停虚线蓝图预览、3D 贴地光带/三角圣域结界/林域与星穹领域特效、Phase 2.5 共鸣与崩解动画、图鉴与盲盒卡面接入（复用阶段 1 规定的 8 枚 Q 版模型）
-- [ ] 3.3 补齐 Presentation / Godot 守门测试并执行全套验收：
+- [x] 3.1 适配 `Siege.Presentation`：新玩法 8 单位品质覆盖表、图鉴与卡牌文案、Phase 2.5 共鸣/改地演出节拍数据
+- [x] 3.2 适配 `src/godot/`：准备阶段悬停虚线蓝图预览、3D 贴地光带/三角圣域结界/林域与星穹领域特效、Phase 2.5 共鸣与崩解动画、图鉴与盲盒卡面接入（复用阶段 1 规定的 8 枚 Q 版模型）
+- [x] 3.3 补齐 Presentation / Godot 守门测试并执行全套验收：
   - `dotnet build src/godot/Siege.Godot.csproj`（0 警告）
   - Godot Headless `--simul-check`、`--simul --auto-demo` 与经典 `--auto-demo` 全部退出码 `0`
   - 完成实机视觉截图验收后归档本 OpenSpec 变更

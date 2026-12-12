@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Siege.Core.Board;
+using Siege.Core.Simul;
 using Siege.Presentation.Show;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
@@ -234,11 +235,76 @@ public sealed partial class Hud
             _simulProjectedBox.AddChild(stack);
         }
 
+        if (state.ActiveResonance is { } res)
+        {
+            int shown = 0;
+            foreach (SimulTerraformOutcome tf in res.AppliedTerraforms)
+            {
+                if (shown >= 6) break;
+                Coord at = tf.Op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence
+                    ? tf.Op.Edge.A
+                    : tf.Op.Cell;
+                if (projectCell(at) is { } pos)
+                {
+                    Label tfLabel = Ui.HintBanner(SimulTexts.TerraformRecipeName(tf.Recipe), new Color(1f, 0.84f, 0.34f, 1f));
+                    tfLabel.Position = pos + new Vector2(-56f, -64f);
+                    _simulProjectedBox.AddChild(tfLabel);
+                    shown++;
+                }
+            }
+
+            foreach (SimulLineEffect line in res.NewLines)
+            {
+                if (shown >= 6) break;
+                Coord at = line.Cells.Length > 0 ? line.Cells[line.Cells.Length / 2] : line.Start;
+                if (projectCell(at) is { } pos)
+                {
+                    Label lLabel = Ui.HintBanner(SimulTexts.LineName(line.Kind), new Color(0.45f, 0.92f, 0.96f, 1f));
+                    lLabel.Position = pos + new Vector2(-48f, -54f);
+                    _simulProjectedBox.AddChild(lLabel);
+                    shown++;
+                }
+            }
+
+            foreach (SimulSanctuaryEffect s in res.NewSanctuaries)
+            {
+                if (shown >= 6) break;
+                Coord at = s.Cells.Length > 0 ? s.Cells[s.Cells.Length / 2] : s.A;
+                if (projectCell(at) is { } pos)
+                {
+                    Label sLabel = Ui.HintBanner("三角圣域", new Color(1f, 0.90f, 0.45f, 1f));
+                    sLabel.Position = pos + new Vector2(-48f, -54f);
+                    _simulProjectedBox.AddChild(sLabel);
+                    shown++;
+                }
+            }
+
+            foreach (SimulAuraEffect aura in res.NewAuras)
+            {
+                if (shown >= 6) break;
+                Coord at = aura.Anchors.Length > 0 ? aura.Anchors[0] : aura.Cells[0];
+                if (projectCell(at) is { } pos)
+                {
+                    Label aLabel = Ui.HintBanner(SimulTexts.AuraName(aura.Kind), new Color(0.68f, 0.86f, 1f, 1f));
+                    aLabel.Position = pos + new Vector2(-48f, -68f);
+                    _simulProjectedBox.AddChild(aLabel);
+                    shown++;
+                }
+            }
+        }
+
         if (state.ActiveCapture is { } cap && cap.Cells.Length > 0 && projectCell(cap.Cells[0]) is { } capPos)
         {
             Label capLabel = Ui.HintBanner(cap.CalloutText, cap.SelfCapture ? new Color(0.95f, 0.62f, 0.25f, 1f) : new Color(0.95f, 0.28f, 0.25f, 1f));
             capLabel.Position = capPos + new Vector2(-42f, -54f);
             _simulProjectedBox.AddChild(capLabel);
+
+            if (state.CollapsingFields is { IsEmpty: false })
+            {
+                Label colLabel = Ui.HintBanner(SimulTexts.FieldCollapseCallout, new Color(1f, 0.48f, 0.36f, 1f));
+                colLabel.Position = capPos + new Vector2(-48f, -84f);
+                _simulProjectedBox.AddChild(colLabel);
+            }
         }
     }
 

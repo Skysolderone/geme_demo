@@ -150,8 +150,17 @@ public static class SimulCaptureResolver
         GameBoard board,
         ImmutableArray<PlayerId> order)
     {
-        (ImmutableArray<SimulCaptureStep> steps, SimulFieldMap finalField, _) = ResolveWithGroups(board, order);
+        (ImmutableArray<SimulCaptureStep> steps, _, SimulFieldMap finalField, _) = ResolveDetailed(board, order);
         return (steps, finalField);
+    }
+
+    /// <summary>同 <see cref="Resolve"/>，并一并返回围杀前初始场域与终算场域供演出规划差分。</summary>
+    internal static (ImmutableArray<SimulCaptureStep> Steps, SimulFieldMap InitialField, SimulFieldMap FinalField) ResolveWithInitialField(
+        GameBoard board,
+        ImmutableArray<PlayerId> order)
+    {
+        (ImmutableArray<SimulCaptureStep> steps, SimulFieldMap initialField, SimulFieldMap finalField, _) = ResolveDetailed(board, order);
+        return (steps, initialField, finalField);
     }
 
     /// <summary>同 <see cref="Resolve"/>，并一并返回最终整体数组以供推演复用。</summary>
@@ -159,9 +168,18 @@ public static class SimulCaptureResolver
         GameBoard board,
         ImmutableArray<PlayerId> order)
     {
+        (ImmutableArray<SimulCaptureStep> steps, _, SimulFieldMap finalField, ImmutableArray<Group> finalGroups) = ResolveDetailed(board, order);
+        return (steps, finalField, finalGroups);
+    }
+
+    private static (ImmutableArray<SimulCaptureStep> Steps, SimulFieldMap InitialField, SimulFieldMap FinalField, ImmutableArray<Group> FinalGroups) ResolveDetailed(
+        GameBoard board,
+        ImmutableArray<PlayerId> order)
+    {
         ArgumentNullException.ThrowIfNull(board);
 
         SimulFieldMap field = SimulFieldMap.Compute(board);
+        SimulFieldMap initialField = field;
         ImmutableArray<Group> currentGroups = EffectiveGroups(board, field);
         var steps = ImmutableArray.CreateBuilder<SimulCaptureStep>();
 
@@ -198,7 +216,7 @@ public static class SimulCaptureResolver
         }
 
         steps.Add(new SimulCaptureStep(null, [.. isolatedAll.Values]));
-        return (steps.ToImmutable(), field, currentGroups);
+        return (steps.ToImmutable(), initialField, field, currentGroups);
     }
 
     private static bool HasAnyEffectiveLiberty(GameBoard board, SimulFieldMap field, Group group)

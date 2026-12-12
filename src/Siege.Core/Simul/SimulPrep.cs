@@ -173,6 +173,9 @@ public sealed class SimulPrep
     /// <summary>本人此刻可部署的格（单枚口径：合法范围内、回合开始时为空、不是活形内部格），坐标序。批次级约束仍以 <see cref="Check"/> 为准。</summary>
     public ImmutableArray<Coord> DeployableCells() => _flow.DeployableCells(Player);
 
+    /// <summary>按当前暂放与可选悬停格推演动态场域新增与自动改地蓝图；零副作用。</summary>
+    public SimulBlueprintDiff PreviewBlueprint(Placement? hover = null) => _flow.PreviewBlueprint(Player, hover);
+
     /// <summary>预检：按回合开始盘面与本人此刻的暂放、手牌校验，返回全部不通过原因。零副作用。</summary>
     public SimulBatchCheck Check()
     {

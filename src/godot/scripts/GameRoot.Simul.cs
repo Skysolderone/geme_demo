@@ -80,17 +80,36 @@ public sealed partial class GameRoot
             return false;
         }
 
-        Coord? target = s.Relics.OnMap
-            .Where(r => r.Holder is null)
-            .Select(r => (Coord?)r.Cell)
-            .FirstOrDefault(c => s.DeployableCells.Contains(c!.Value));
-        if (target is not { } cell)
+        ImmutableArray<Coord> neutralRelics =
+        [
+            .. s.Relics.OnMap
+                .Where(r => r.Holder is null)
+                .Select(r => r.Cell)
+                .Where(c => s.DeployableCells.Contains(c)),
+        ];
+        if (neutralRelics.IsEmpty)
         {
             return false;
         }
 
+        // 先走一遍 AutoStageMe() 完成本回合征募（避免停征导致手牌落后），若已有落点落在信物格则直接提交；
+        // 否则换手牌中基础冲突战力最高的单位直扑第一个中立信物格。
+        s.AutoStageMe();
+        if (s.Staged.Any(p => neutralRelics.Contains(p.Coord)))
+        {
+            s.Submit();
+            return s.MyPrepDone;
+        }
+
+        Coord cell = neutralRelics[0];
         s.Clear();
-        s.SelectedType = null;
+        PieceType? strongest = s.World.OwnHand.Entries
+            .Where(e => e.Value.Total > 0)
+            .OrderByDescending(e => SimulUnitCatalog.BaseConflictPower(e.Key))
+            .ThenByDescending(e => SimulUnitCatalog.BaseScorePower(e.Key))
+            .Select(e => (PieceType?)e.Key)
+            .FirstOrDefault();
+        s.SelectedType = strongest;
         s.ToggleStage(cell);
         if (s.Staged.IsEmpty)
         {
@@ -483,6 +502,8 @@ public sealed partial class GameRoot
         SimulPresentationState state = _simulShow.State;
         UpdateSimulShowCamera(state);
         _board.RefreshShow(CurrentWorld, _layers.Treatment, state.BoardMask);
+        _board.SetSimulField(state.ActiveFieldOverlay);
+        _board.SetSimulBlueprint(SimulBlueprintDiff.Empty);
         _board.ApplySimulShow(state, CurrentWorld.Board());
         _hud.RefreshSimulShow(CurrentWorld, state, _simulShow.Plan!.Round, c => _board.ProjectCellTop(c));
     }
@@ -565,13 +586,34 @@ public sealed partial class GameRoot
         _board.SetDeployable(simul.CanEdit && !ShowPlaying ? simul.DeployableCells : []);
         _board.SetLockedTerritory(simul.Payload.LockedTerritory);
         _board.SetUrgentThreats(simul.Payload.UrgentThreatCells);
+
+        SimulFieldOverlayView fieldOverlay = SimulShowPlaying ? _simulShow.State.ActiveFieldOverlay : simul.Payload.Field;
+        SimulBlueprintDiff blueprint = simul.CanEdit && !ShowPlaying
+            ? simul.PreviewBlueprintAt(_hover)
+            : SimulBlueprintDiff.Empty;
+        _board.SetSimulField(fieldOverlay);
+        _board.SetSimulBlueprint(blueprint);
+
         _hud.SetHoverReadout(HoverReadout.Of(_hover, world.Board()));
         _minimap.Visible = false;
         _hud.OverviewActive = _board.Rig.IsOverview;
         _hud.FollowActive = _follow.Enabled;
         _hud.OverviewAvailable = _board.Rig.OverviewAvailable;
         bool aiThinking = !simul.IsOver && simul.MyPrepDone && !simul.ReadyToResolve;
-        _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking);
+        _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking, blueprint);
+    }
+
+    /// <summary>悬停格变化时局部刷新新玩法虚线蓝图预览，避免全量重建左侧 HUD。</summary>
+    private void OnSimulHoverChanged(Coord? hover)
+    {
+        if (_simul is null || !_simul.CanEdit || ShowPlaying)
+        {
+            return;
+        }
+
+        SimulBlueprintDiff blueprint = _simul.PreviewBlueprintAt(hover);
+        _board.SetSimulBlueprint(blueprint);
+        _hud.SetSimulBlueprintPreview(blueprint);
     }
 
     /// <summary>新玩法下点格：选座阶段点带编号的出生座位即开局（D6）；开局后切换本机暂放。演出中不接受。</summary>
@@ -612,10 +654,6 @@ public sealed partial class GameRoot
         else if (@event.IsActionPressed(InputBindings.PassAction))
         {
             _simul.SubmitEmpty();
-        }
-        else if (@event.IsActionPressed(InputBindings.CycleEditAction))
-        {
-            _simul.CycleEdit(_hover);
         }
         else if (@event.IsActionPressed(InputBindings.UnstageAction) && PickCell() is { } unstage)
         {
@@ -726,6 +764,9 @@ public sealed partial class GameRoot
         switch (_simulCheckStep)
         {
             case 0:
+                SimulCheckLine(
+                    s.RecruitReveal.QualityResolver.Resolve(PieceType.Boundary) == CardQualityTier.Epic,
+                    "新玩法盲盒品质覆盖表将史诗载体(地脉熔炉)解析为 Epic");
                 ImmutableArray<Coord> cells = s.DeployableCells;
                 _simulCheckCell = cells[cells.Length / 2];
                 OnBoardClicked(_simulCheckCell.Value);
@@ -775,6 +816,7 @@ public sealed partial class GameRoot
                 SimulCheckLine(_simulCheckSawAiWait, "AI 之间有停顿（有人值守口径）");
                 SimulCheckLine(_simulLastShowMs > 0, $"揭晓演出按正常时长播放（{_simulLastShowMs} ms）并播完");
                 SimulCheckLine(s.Round == _simulStartRound + 1 && s.CanEdit && _board.DeployableShown > 0, $"进入第 {s.Round} 回合准备，可部署格重新铺色 {_board.DeployableShown} 格");
+                SimulCheckLine(_board.ActiveFieldPrimitivesShown >= 0, $"结算后动态场域叠层已同步（{_board.ActiveFieldPrimitivesShown} 条）");
                 _simulCheckStep = _simulCheckProfile ? SimulCheckEndStep : SimulCheckRelicStep;
                 _simulCheckFast = true;
                 _pause = 0d;

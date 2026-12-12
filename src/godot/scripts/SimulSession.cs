@@ -134,8 +134,8 @@ public sealed class SimulSession
     /// <summary>征召面板是否展开（界面状态）。</summary>
     public bool RecruitOpen { get; private set; }
 
-    /// <summary>盲盒征召与回合开始横幅控制器（2026-11-21-clash-recruit-reveal-design.md）。</summary>
-    public RecruitRevealController RecruitReveal { get; } = new();
+    /// <summary>盲盒征召与回合开始横幅控制器（2026-11-21-clash-recruit-reveal-design.md；接入新玩法 8 单位品质覆盖）。</summary>
+    public RecruitRevealController RecruitReveal { get; } = new(CardQualityResolver.ForSimul());
 
     /// <summary>本机的征召面板；没打开过（或不在准备中）为 <c>null</c>。</summary>
     public RecruitPanelView? RecruitPanel => CanEdit && Prep.HandPhase == TurnPhase.Recruit ? Prep.Panel() : null;
@@ -290,27 +290,49 @@ public sealed class SimulSession
         }
     });
 
-    /// <summary>
-    /// 换改造目标：光标停在某枚已暂放的匠人上就换那一枚，否则换最后暂放的那一枚；在本人预演给出的合法目标里依次轮换，转完一圈回到不带改造。
-    /// </summary>
-    public void CycleEdit(Coord? preferred) => Guard(() =>
+    /// <summary>新玩法取消单子匠人手动改地；永久改地均在落盘后由多子协同全自动确定性执行。</summary>
+    public void CycleEdit(Coord? preferred)
     {
-        if (!CanEdit || Payload.OwnPreview is not { } preview)
+        _ = preferred;
+    }
+
+    /// <summary>当前将用于点格暂放（或悬停蓝图推演）的载体类型；全部手牌均已暂放或不可编辑时返回 <c>null</c>。</summary>
+    public PieceType? ActiveStageType()
+    {
+        if (!CanEdit)
         {
-            return;
+            return null;
         }
 
-        Placement? artisan = Prep.Placements.Where(p => p.Type == PieceType.Artisan).Cast<Placement?>()
-            .FirstOrDefault(p => preferred is { } at && p!.Value.Coord == at)
-            ?? Prep.Placements.Where(p => p.Type == PieceType.Artisan).Cast<Placement?>().LastOrDefault();
-        if (artisan is not { } a || preview.EditOptions.FirstOrDefault(o => o.ArtisanCell == a.Coord) is not { } options || options.Legal.IsEmpty)
+        SimulPrep prep = Prep;
+        return SelectedType is { } chosen && prep.Unstaged(chosen) > 0
+            ? chosen
+            : prep.Hand().Types.Where(t => prep.Unstaged(t) > 0).Cast<PieceType?>().FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 按当前已暂放单位与可选悬停格，向内核请求纯推演蓝图差异（仅当悬停格能合法暂放时叠加该悬停落子）。
+    /// 本方法不作任何规则运算，校验与蓝图推演均由内核唯一完成。
+    /// </summary>
+    public SimulBlueprintDiff PreviewBlueprintAt(Coord? hover)
+    {
+        if (!CanEdit)
         {
-            return;
+            return SimulBlueprintDiff.Empty;
         }
 
-        int index = a.Edit is { } current ? options.Legal.IndexOf(current) : -1;
-        Prep.SetEdit(a.Coord, index + 1 < options.Legal.Length ? options.Legal[index + 1] : null);
-    });
+        SimulPrep prep = Prep;
+        Placement? hoverPlacement = null;
+        if (hover is { } cell
+            && !prep.Placements.Any(p => p.Coord == cell)
+            && ActiveStageType() is { } type
+            && prep.StageRejection(cell, type) is null)
+        {
+            hoverPlacement = new Placement(cell, type);
+        }
+
+        return prep.PreviewBlueprint(hoverPlacement);
+    }
 
     /// <summary>清空暂放。</summary>
     public void Clear() => Guard(() =>

@@ -463,6 +463,7 @@ public sealed class SimulFlow
 
         Stage = SimulStage.Resolving;
         ImmutableArray<PlayerId> order = _order;
+        SimulFieldMap fieldBefore = _s0Field;
         SimulOrderFormation? currentFormation = _formation;
         ImmutableArray<SimulMapRelic> currentLanded = _landedThisRound;
         RelicForecast? currentForecast = _forecastThisRound;
@@ -517,8 +518,8 @@ public sealed class SimulFlow
         Board.ApplySimulTerraforms(appliedTerraforms);
 
         // 7. 动态链式围杀：每次顺位或孤立自绝移除单位后立刻重算动态场域层。
-        (ImmutableArray<SimulCaptureStep> captures, SimulFieldMap fieldAfterCapture) =
-            SimulCaptureResolver.Resolve(Board, order);
+        (ImmutableArray<SimulCaptureStep> captures, SimulFieldMap fieldPreCapture, SimulFieldMap fieldAfterCapture) =
+            SimulCaptureResolver.ResolveWithInitialField(Board, order);
 
         // 信物的失去与取得（J2 / L4）：围杀完成之后、算势力之前。
         ImmutableArray<SimulRelicChange> relicChanges = _relics.Settle(Board, Round);
@@ -586,6 +587,8 @@ public sealed class SimulFlow
             NextOrder = nextOrder,
             NextOrderFormation = nextFormation,
             Terraforms = terraformOutcomes,
+            FieldBefore = fieldBefore,
+            FieldPreCapture = fieldPreCapture,
             FieldAfter = fieldAfterCapture,
         };
         _reports.Add(report);
