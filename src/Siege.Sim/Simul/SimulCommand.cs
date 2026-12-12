@@ -121,7 +121,7 @@ internal static class SimulCommand
                 SimulAiDecision decision = SimulGreedyAi.Play(flow.PublicView(), flow.PrepFor(p));
                 clock.Stop();
                 write($"  {p} 部署 [{string.Join(", ", decision.Placements.Select(Describe))}]"
-                    + $" 征召 [{string.Join(",", decision.Recruited)}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms"
+                    + $" 征召 [{string.Join(",", decision.Recruited.Select(SimulUnitCatalog.DisplayName))}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms"
                     + (decision.RelicMoves.IsEmpty ? string.Empty : $" 换装 [{string.Join(" ", decision.RelicMoves)}]"));
             }
 
@@ -158,7 +158,7 @@ internal static class SimulCommand
                     string chain = e.Steps.IsDefaultOrEmpty
                         ? $"基础 {e.BasePower} + 支援 {e.Support}" + (e.RelicBonus != 0 ? $" + 信物 {e.RelicBonus}" : string.Empty)
                         : string.Join(" → ", e.Steps.Select(s => $"{s.Label}({s.Op} {s.Operand}={s.After})"));
-                    return $"{e.Player} {e.Type} [{chain}] = {e.Power}";
+                    return $"{e.Player} {SimulUnitCatalog.DisplayName(e.Type)} [{chain}] = {e.Power}";
                 }));
                 write($"  冲突 {c.Describe()}（{parts}）");
             }
@@ -168,15 +168,53 @@ internal static class SimulCommand
                 write($"  改造 {e.Player}@{e.ArtisanCell.ToNotation()} {e.Edit}：{(e.Applied ? "生效" : $"作废（{e.VoidReason}）")}");
             }
 
+            foreach (SimulTerraformOutcome t in report.Terraforms)
+            {
+                write($"  协同改地 {t.Player} {TerraformRecipeName(t.Recipe)} {t.Op}：{(t.Applied ? "生效" : $"作废（{t.VoidReason}）")}");
+            }
+
             foreach (SimulCaptureStep step in report.Captures)
             {
                 string who = step.By is { } by ? $"{by} 的顺位" : "孤立自绝";
-                write($"  围杀 {who}：" + (step.Removed.IsEmpty ? "无" : $"移除 {step.Removed.Length} 个单位 [{string.Join(", ", step.Removed)}]"));
+                write($"  围杀 {who}：" + (step.Removed.IsEmpty ? "无" : $"移除 {step.Removed.Length} 个单位 [{string.Join(", ", step.Removed.Select(DescribeCaptured))}]"));
+            }
+
+            if (report.FieldAfter is { } field)
+            {
+                List<string> fieldItems = [];
+                foreach (SimulLineEffect line in field.Lines)
+                {
+                    fieldItems.Add($"{line.Owner}:{LineKindName(line.Kind)}({line.Start.ToNotation()}-{line.End.ToNotation()})");
+                }
+
+                foreach (SimulSanctuaryEffect sanctuary in field.Sanctuaries)
+                {
+                    fieldItems.Add($"{sanctuary.Owner}:三角圣域({sanctuary.A.ToNotation()},{sanctuary.B.ToNotation()},{sanctuary.C.ToNotation()})");
+                }
+
+                foreach (SimulComboEffect combo in field.Combos)
+                {
+                    fieldItems.Add($"{combo.Owner}:{ComboKindName(combo.Kind)}({combo.Primary.ToNotation()}+{combo.Secondary.ToNotation()})");
+                }
+
+                foreach (SimulAuraEffect aura in field.Auras)
+                {
+                    fieldItems.Add($"{aura.Owner}:{AuraKindName(aura.Kind)}({string.Join("+", aura.Anchors.Select(a => a.ToNotation()))})");
+                }
+
+                if (fieldItems.Count > 0)
+                {
+                    write($"  动态场域 [{string.Join(" ", fieldItems)}]");
+                }
+
+                write($"  场域摘要 回合 {round}：连线 {field.Lines.Length} 圣域 {field.Sanctuaries.Length} 组合 {field.Combos.Length} 光环 {field.Auras.Length} 改地生效 {report.Terraforms.Count(t => t.Applied)}");
             }
 
             write("  势力 " + string.Join(" ", report.Power.Players
                 .OrderByDescending(p => p.Total).ThenBy(p => p.Player)
-                .Select(p => $"{p.Player}={p.Total}（领地 {p.ScoredTerritory.Length} + 军势 {p.GroupScore}，单位 {flow.Board.GroupsOf(p.Player).Sum(g => g.Size)}）")));
+                .Select(p => $"{p.Player}={p.Total}（领地 {p.ScoredTerritory.Length}"
+                    + (p.DomainTerritoryBonus > 0 ? $" + 星穹奖 {p.DomainTerritoryBonus}" : string.Empty)
+                    + $" + 军势 {p.GroupScore}，单位 {flow.Board.GroupsOf(p.Player).Sum(g => g.Size)}）")));
             int captured = report.Captures.Sum(s => s.Removed.Length);
             string top = string.Join(" ", report.Power.Players.OrderByDescending(p => p.Total).ThenBy(p => p.Player).Take(3).Select(p => $"{p.Player}={p.Total}"));
             foreach (SimulRelicChange change in report.RoundStartRelicChanges.Concat(report.RelicChanges))
@@ -204,7 +242,47 @@ internal static class SimulCommand
         return flow;
     }
 
-    private static string Describe(Placement p) => p.ToString();
+    private static string Describe(Placement p) => $"{SimulUnitCatalog.DisplayName(p.Type)}@{p.Coord.ToNotation()}";
+
+    private static string DescribeCaptured(CapturedStone s) => $"{s.Owner}:{SimulUnitCatalog.DisplayName(s.Type)}@{s.Coord.ToNotation()}";
+
+    private static string LineKindName(SimulLineKind kind) => kind switch
+    {
+        SimulLineKind.ShieldWall => "盾墙",
+        SimulLineKind.CrossfireCorridor => "交叉火廊",
+        SimulLineKind.BastionLine => "石城防线",
+        SimulLineKind.ObeliskLeyline => "双碑气脉",
+        SimulLineKind.SpiritForest => "灵脉林阵",
+        _ => kind.ToString(),
+    };
+
+    private static string ComboKindName(SimulComboKind kind) => kind switch
+    {
+        SimulComboKind.BeaconBastion => "烽火要塞",
+        SimulComboKind.Ironwall => "铁壁阵线",
+        SimulComboKind.ForestAmbush => "穿林伏击",
+        SimulComboKind.SpiritForest => "灵脉林阵",
+        _ => kind.ToString(),
+    };
+
+    private static string AuraKindName(SimulAuraKind kind) => kind switch
+    {
+        SimulAuraKind.VerdantGrove => "生机林域",
+        SimulAuraKind.AstrolabeDomain => "星穹领域",
+        _ => kind.ToString(),
+    };
+
+    private static string TerraformRecipeName(SimulTerraformRecipe recipe) => recipe switch
+    {
+        SimulTerraformRecipe.DualBuilderBridge => "双筑工架桥",
+        SimulTerraformRecipe.DualBuilderRoad => "双筑工开土路",
+        SimulTerraformRecipe.TripleBuilderRaise => "三筑工抬高地",
+        SimulTerraformRecipe.StoneworkFence => "磐石工程立栅",
+        SimulTerraformRecipe.BreachDemolishBridge => "破壁工坊拆桥",
+        SimulTerraformRecipe.BreachRaiseCliff => "破壁工坊隆崖",
+        SimulTerraformRecipe.DualMagmaForge => "双熔炉焦土碎栅",
+        _ => recipe.ToString(),
+    };
 
     /// <summary>终局清算（simul-c J5）：全员按 <see cref="SimulEndgameAi"/> 交完选择，写奖池、每人的去向与一行件数摘要。</summary>
     private static void WriteEndgame(SimulFlow flow, Action<string> write)
