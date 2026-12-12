@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.16.1 手绘卡通美术回归与自然地貌版 | 2026-12-12 | 正式 · Latest | `fde148f` | `Siege-windows-x64-v0.16.1.zip` | 78098530 | `D033A81EE33D67E5B5D3CBAC17D3F182B6B229E861BDDB0255928B591D04A940` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.1`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成手绘卡通 + 新自然阶梯地貌实机主图验收 |
+| v0.16.2 绘本卡通地图与手绘海图统一版 | 2026-12-12 | 正式 · Latest | `97126a9` | `Siege-windows-x64-v0.16.2.zip` | 78102161 | `C6B5D4318930DB092291BE61E89B4204B662FE46C5270C1346052995D4917258` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.2`，独立 exe headless 四项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo` 及 `--map-select --auto-demo` 17 步）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成大选图海图、小图与大图 3D 战场实机截图统一风格验收 |
+| v0.16.1 手绘卡通美术回归与自然地貌版 | 2026-12-12 | 正式 | `fde148f` | `Siege-windows-x64-v0.16.1.zip` | 78098530 | `D033A81EE33D67E5B5D3CBAC17D3F182B6B229E861BDDB0255928B591D04A940` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.1`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成手绘卡通 + 新自然阶梯地貌实机主图验收 |
 | v0.16.0 HD-2D 像素 3D 美术与地貌重构版 | 2026-12-11 | 正式 | `154642a` | `Siege-windows-x64-v0.16.0.zip` | 77331891 | `5E6456AD76FC10D38BBC4DE7AADAF394E7C04E05D34FA54D37C718D9648EC3A7` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.0`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退、`[pixel3d]` 0 缺图；源码全量 Release 测试 2385 条通过、11 条跳过、0 失败；Godot `--auto-demo --pick-check`（1934/1934 可落子格）通过；已完成实机棋子展台、大小图与设置页三档像素化截图验收 |
 | v0.15.0 手绘卡通全量视觉重制版 | 2026-12-11 | 正式 | `3edf718` | `Siege-windows-x64-v0.15.0.zip` | 78095133 | `C8A176986E25CF23C55B4CAC2A6718B6D397C341F77BB5E1FA8F3C55CF1A7038` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、`[terrain-chibi]` 回退 0 件；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check`（`link:1:4` 与 `link:1:2`）含信物拿取/调序/锁定/清算零失败通过；`openspec validate --specs --strict` 35/35 通过；快速测试 2382 条通过、1 条跳过（Release）；已完成全 15 个 2D 界面非无头实机截图验收 |
 | v0.14.0 新玩法盲盒与演出版 | 2026-12-10 | 正式 | `6a49d55` | `Siege-windows-x64-v0.14.0.zip` | 77664478 | `F655FCCC13EAAC7A2492A37CCD9D55BC30E01FB354BBD2CE1B5440EF5E006CE9` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、零报错；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check --map=link:1:2` 首回合与两段六阶段演出（9710 ms）通过（"第 12 回合之前本机拿到信物"同 main 已知失败）；快速测试 2382 条通过、1 条跳过（Release）；未实机试玩 |
@@ -46,6 +47,14 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.16.2 绘本卡通地图与手绘海图统一版（2026-12-12）
+
+将 **3D 战场地图** 与 **2D 选图海图 / 局内小地图** 全面统一为与羊皮纸 × 深板岩木界面、Q 版雕塑棋子一致的晴空绘本卡通水彩手绘风格：
+
+- **3D 战场色板与水波柔暖化**：调整 `TerrainPalette.A` 地表/土路/林地/荒漠/沼泽/岩台/岩石与坡崖配色及 `Visuals.WaterFlow` 浪花高光，维持岩石地表 Rec.601 灰度可辨门槛，使 3D 地面与 Q 版单位和羊皮纸 UI 和谐融为一体。
+- **右侧大图选图卡片化**：`Hud.MapSelect.cs` 用与左侧一致的 `Ui.Panel(PanelTier.Primary/Secondary)` 包裹右侧选点海图，顶部整合标题与图例栏、底部融入悬停读数条。
+- **8×8 连续双线性水彩手绘海图**：重构 `Minimap.BuildTerrain`（基于 `BoardView.CartographyColorOf` 与 `TerrainPalette.Current` 同源派生），呈现连续圆润海岸墨线、浅水外晕、顺滑河道、木桥纹理、水彩混合地貌与自然等高线/坡面阴影；`MapThumbnail.cs` 改为轻柔褐纱遮罩 + 带墨边暖金可插旗界线。
 
 ### v0.16.1 手绘卡通美术回归与自然地貌版（2026-12-12）
 
