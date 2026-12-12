@@ -26,6 +26,9 @@ public sealed partial class Hud
     /// <summary>菜单里点「继续」。</summary>
     public event Action? MenuContinuePressed;
 
+    /// <summary>菜单里点「玩法图鉴」。</summary>
+    public event Action? MenuCodexPressed;
+
     /// <summary>菜单里点「设置」。</summary>
     public event Action? MenuSettingsPressed;
 
@@ -97,7 +100,7 @@ public sealed partial class Hud
         _menuRoot.AddChild(dim);
 
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space3);
-        Ui.Anchor(panel, 0.5f, 0.5f, -156f, -145f, 156f, -145f);
+        Ui.Anchor(panel, 0.5f, 0.5f, -156f, -172f, 156f, -172f);
         panel.GrowVertical = Control.GrowDirection.End;
         _menuRoot.AddChild(panel);
         _menuPanel = panel;
@@ -111,6 +114,7 @@ public sealed partial class Hud
         body.AddChild(Ui.Text("对局不会暂停。", Ui.MutedText, UiTheme.BodyFontPx - 2));
         Button resume = MenuItem(body, "继续", () => MenuContinuePressed?.Invoke());
         Ui.Primary(resume);
+        MenuItem(body, "玩法图鉴", () => MenuCodexPressed?.Invoke());
         MenuItem(body, "设置", () => MenuSettingsPressed?.Invoke());
         MenuItem(body, "回到首页", () => MenuHomePressed?.Invoke());
         Button quit = MenuItem(body, "退出游戏", () => MenuQuitPressed?.Invoke());

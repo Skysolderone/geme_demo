@@ -68,6 +68,21 @@ public sealed partial class Hud
     /// <summary>点首页顶栏的"设置"（home-settings 裁决 7）。</summary>
     public event Action? SettingsPressed;
 
+    /// <summary>点选图页顶栏的"图鉴"。</summary>
+    public event Action? CodexPressed;
+
+    /// <summary>点选图页顶栏的"主标题"，返回独立开始页。</summary>
+    public event Action? MapSelectBackToTitlePressed;
+
+    /// <summary>直接显隐选图面板树（供主标题与选图页之间切换）。</summary>
+    public void SetMapSelectVisible(bool visible)
+    {
+        if (_selectRoot is not null)
+        {
+            _selectRoot.Visible = visible;
+        }
+    }
+
     /// <summary>指针悬停到大图缩略的某格（relic-sites 裁决 2）；离开缩略为 <c>null</c>。格由叠层经 <see cref="BoardGeometry.MinimapCellAt"/> 换算。</summary>
     public event Action<Coord?>? MapThumbnailHovered;
 
@@ -234,6 +249,11 @@ public sealed partial class Hud
         _selectRoot = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, Theme = Ui.BuildTheme() };
         _selectRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_selectRoot);
+        if (_codexRoot is not null)
+        {
+            MoveChild(_codexRoot, GetChildCount() - 1);   // 图鉴页先于选图搭好时（--shot-codex）仍盖在选图之上
+        }
+
         if (_settingsRoot is not null)
         {
             MoveChild(_settingsRoot, GetChildCount() - 1);   // 设置页先于首页搭好时（--settings、从带入面板返回）仍盖在首页之上
@@ -326,17 +346,26 @@ public sealed partial class Hud
         _selectRoot.AddChild(panel);
         _selectPanel = panel;
 
-        // 顶栏（深板岩木头带）：标题 + 设置（裁决 2 / 7）。
+        // 顶栏（深板岩木头带）：标题 + 图鉴 + 设置 + 返回主标题（裁决 2 / 7）。
         (PanelContainer headerBox, VBoxContainer headerBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
         var top = new HBoxContainer();
+        top.AddThemeConstantOverride("separation", 4);
         Label title = Ui.Text(HomePanelText.Title, Ui.PanelTop, UiTheme.BodyFontPx + 4);
         title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         title.VerticalAlignment = VerticalAlignment.Center;
         top.AddChild(title);
-        Button settings = Ui.Action("设置", 72);
+        Button codex = Ui.Action("图鉴", 54);
+        codex.TooltipText = "玩法说明与单位 / 信物 / 地形图鉴";
+        codex.Pressed += () => CodexPressed?.Invoke();
+        top.AddChild(codex);
+        Button settings = Ui.Action("设置", 54);
         settings.Pressed += () => SettingsPressed?.Invoke();
         top.AddChild(settings);
+        Button toTitle = Ui.Action("主标题", 64);
+        toTitle.TooltipText = "返回主标题页";
+        toTitle.Pressed += () => MapSelectBackToTitlePressed?.Invoke();
+        top.AddChild(toTitle);
         headerBody.AddChild(top);
         _mapIntroText = Ui.Text(string.Empty, Ui.SecondaryMutedText, UiTheme.BodyFontPx - 2, wrap: true);
         headerBody.AddChild(_mapIntroText);

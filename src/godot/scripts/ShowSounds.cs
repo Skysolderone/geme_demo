@@ -199,6 +199,9 @@ public partial class ShowSounds : Node
         }
     }
 
+    /// <summary>设置页声音测试用：播一声清脆的提示音。</summary>
+    public void PlayTestCue() => PlayStream(_streams[IndexOf(SoundCueKind.Relic)], 0f, 1f);
+
     private void PlayStream(AudioStreamWav stream, float volumeDb, float pitchScale)
     {
         AudioStreamPlayer? free = System.Array.Find(_players, p => !p.Playing);

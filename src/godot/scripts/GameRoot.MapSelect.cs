@@ -164,9 +164,15 @@ public sealed partial class GameRoot
         _dirty = true;
     }
 
-    /// <summary>新局界面的单帧：只同步宽高比、维持预览位姿、按需刷新；不推进对局、不采悬停与平移。</summary>
-    private void ProcessMapSelect()
+    /// <summary>新局界面的单帧：若停在主标题则驱动背景漫游；否则同步宽高比、维持预览位姿、按需刷新；不推进对局、不采悬停与平移。</summary>
+    private void ProcessMapSelect(double delta)
     {
+        if (_titleOpen)
+        {
+            StepTitleBackdrop(delta);
+            return;
+        }
+
         SyncAspect();
 
         // 一屏看不全的图切全局预览（换到外接矩形不同的图会重建相机视图模型，故逐帧核对）；一屏看全的图 ToggleOverview 不动相机。

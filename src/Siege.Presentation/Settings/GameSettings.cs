@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Siege.Core.Ai;
 using Siege.Core.Board;
 using Siege.Core.Board.Maps;
@@ -6,8 +7,8 @@ using Siege.Presentation.MapSelect;
 namespace Siege.Presentation.Settings;
 
 /// <summary>
-/// 玩家设置（home-settings 裁决 8 / 9，零引擎依赖）：音效开关、音量、全屏、带入带出开关。不可变，改一项即得一份新值；
-/// 缺省值 = 首次启动的口径（音效开、音量 100%、窗口、带入带出开）。读写只经 <see cref="SettingsText"/>，与档案 profile.json 分开存放。
+/// 玩家设置（home-settings 裁决 8 / 9，零引擎依赖）：音效开关、音量、全屏、垂直同步、窗口尺寸、镜头速度、边缘推屏、带入带出开关。
+/// 不可变，改一项即得一份新值；缺省值 = 首次启动的口径。读写只经 <see cref="SettingsText"/>，与档案 profile.json 分开存放。
 /// </summary>
 /// <remarks>
 /// 第二期（裁决 10）另记上次点「开始」时的新局选择：玩法、人数、尺寸、难度，各自可空（空 = 没记住，首页取缺省）。越界 / 未定义的值在赋值时就记成空，
@@ -18,7 +19,35 @@ public sealed record GameSettings
     /// <summary>音量上限（百分比）。</summary>
     public const int MaxVolume = 100;
 
+    /// <summary>镜头平移速度下限（百分比）。</summary>
+    public const int MinCameraSpeedPercent = 50;
+
+    /// <summary>镜头平移速度缺省值（百分比）。</summary>
+    public const int DefaultCameraSpeedPercent = 100;
+
+    /// <summary>镜头平移速度上限（百分比）。</summary>
+    public const int MaxCameraSpeedPercent = 200;
+
+    /// <summary>常用窗口分辨率预设。</summary>
+    public static ImmutableArray<(int Width, int Height, string Label)> WindowPresets { get; } =
+    [
+        (1280, 720, "1280×720"),
+        (1600, 900, "1600×900"),
+        (1920, 1080, "1920×1080"),
+    ];
+
+    /// <summary>镜头移动速度档位预设。</summary>
+    public static ImmutableArray<(int Percent, string Label)> CameraSpeedPresets { get; } =
+    [
+        (75, "舒缓"),
+        (100, "标准"),
+        (135, "灵敏"),
+    ];
+
     private readonly int _volume = MaxVolume;
+    private readonly int _windowWidth;
+    private readonly int _windowHeight;
+    private readonly int _cameraSpeed = DefaultCameraSpeedPercent;
     private readonly GameMode? _lastMode;
     private readonly int? _lastPlayers;
     private readonly MapTier? _lastTier;
@@ -39,6 +68,36 @@ public sealed record GameSettings
 
     /// <summary>全屏（缺省窗口）。</summary>
     public bool Fullscreen { get; init; }
+
+    /// <summary>垂直同步 VSync（缺省开启）。</summary>
+    public bool Vsync { get; init; } = true;
+
+    /// <summary>预设窗口宽度（0 表示沿用默认窗口大小；≥ 640 时与高度成对生效）。</summary>
+    public int WindowWidth
+    {
+        get => _windowWidth;
+        init => _windowWidth = value >= 640 ? value : 0;
+    }
+
+    /// <summary>预设窗口高度（0 表示沿用默认窗口大小；≥ 480 时与宽度成对生效）。</summary>
+    public int WindowHeight
+    {
+        get => _windowHeight;
+        init => _windowHeight = value >= 480 ? value : 0;
+    }
+
+    /// <summary>镜头移动速度百分比，50–200（越界夹紧；缺省 100）。</summary>
+    public int CameraSpeedPercent
+    {
+        get => _cameraSpeed;
+        init => _cameraSpeed = Math.Clamp(value, MinCameraSpeedPercent, MaxCameraSpeedPercent);
+    }
+
+    /// <summary>鼠标贴近窗口边缘自动平移镜头（缺省开启）。</summary>
+    public bool EdgePan { get; init; } = true;
+
+    /// <summary>是否已设置有效窗口尺寸。</summary>
+    public bool HasWindowSize => _windowWidth >= 640 && _windowHeight >= 480;
 
     /// <summary>带入带出开关（缺省开）：从下一次点「开始」起生效。</summary>
     public bool CarryOn { get; init; } = true;
@@ -77,4 +136,13 @@ public sealed record GameSettings
         ArgumentNullException.ThrowIfNull(choice);
         return this with { LastMode = choice.Mode, LastPlayers = choice.Players, LastTier = choice.Tier, LastDifficulty = choice.Difficulty };
     }
+
+    /// <summary>恢复画面、声音、操控与带入偏好为缺省值，同时保留已记住的上次开局选择。</summary>
+    public GameSettings ResetPreferences() => Default with
+    {
+        LastMode = LastMode,
+        LastPlayers = LastPlayers,
+        LastTier = LastTier,
+        LastDifficulty = LastDifficulty,
+    };
 }

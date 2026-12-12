@@ -145,6 +145,8 @@ public sealed partial class GameRoot : Node3D
         // 未给时有人值守进新局界面、无人值守取 link:1:4（MapCatalog.DefaultId）；选项拼错、值解析不了、地图解析不了或校验不过，都在建局之前报错退出，MUST NOT 静默回落到缺省值。
         ulong seed;
         int rounds;
+        bool mapSelect;
+        string? mapId;
         try
         {
             var args = new LaunchArgs(OS.GetCmdlineUserArgs(), OS.GetCmdlineArgs());
@@ -202,7 +204,7 @@ public sealed partial class GameRoot : Node3D
 
             // --map-select：强制进入选图界面（仅用于截图 / 自检；可再给 --map=<标识> 预选一项）。
             // 配 --screenshot 截选图界面；配 --auto-demo 则先把选图操作自动走一遍（SelfCheckMapSelect）再照常演示。
-            bool mapSelect = args.Flag("map-select");
+            mapSelect = args.Flag("map-select");
             seed = args.Value<ulong>("seed", "无符号整数种子", t => ulong.TryParse(t, out ulong v) ? v : null)
                 ?? (_autoDemo || args.Flag("simul-check") ? 20260915UL : (ulong)Stopwatch.GetTimestamp());   // --simul-check 也取固定种子（simul-b B3：信物步骤要可复现）
 
@@ -213,7 +215,7 @@ public sealed partial class GameRoot : Node3D
 
             // --cell-limit=K：AI 候选格上限（0 = 不限制）；未给出由 Core 按地图的可落子格数取缺省值。
             int? cellLimit = args.Value<int>("cell-limit", "非负整数（AI 候选格上限，0 = 不限制）", t => int.TryParse(t, out int v) && v >= 0 ? v : null);
-            string? mapId = args.Text("map", "地图标识（link:<地图种子>:<人数>）");
+            mapId = args.Text("map", "地图标识（link:<地图种子>:<人数>）");
             ReadScreenshotArg(args.Text("screenshot", "截图路径[:第几帧]"));
 
             // --profile=<档案路径> / --no-carry / --carry-preview=：带入带出（carry-in-out D10，见 GameRoot.Carry）。自动化模式一律关闭、不读写档案。
@@ -267,6 +269,8 @@ public sealed partial class GameRoot : Node3D
             _mute = args.Flag("mute");
             // --settings：截图时在新局面板之上打开设置页（home-settings，见 GameRoot.Settings）。
             ReadSettingsArgs(args);
+            // --shot-title / --shot-codex：独立主标题落地页与玩法图鉴页截图。
+            ReadTitleArgs(args);
             // --home-check / --shot-menu / --shot-result：对局内菜单与回到首页的自检和截图（home-settings 第二期，见 GameRoot.Menu）。
             ReadMenuArgs(args);
             // 新玩法（同时决策，simul-a A3）的命令行入口，见 GameRoot.Simul.ReadSimulArgs：--simul / --simul-hold= / --simul-check。
@@ -276,6 +280,7 @@ public sealed partial class GameRoot : Node3D
 
             CheckRevealArgs(mapSelect);
             CheckMenuArgs(mapSelect, rounds);
+            CheckTitleArgs(mapSelect);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
             {
                 throw new System.FormatException("--shot-recruit-collapsed 须与 --auto-demo 和 --screenshot= 同用。");
@@ -508,11 +513,15 @@ public sealed partial class GameRoot : Node3D
         ConnectSimul();
         ConnectSettings();
         ConnectMenu();
+        ConnectTitleAndCodex();
+        _titleOpen = _shotTitle || (Selecting && _attended && !mapSelect && mapId is null && _homeArrived is null);
         ShowCarryPreview();
         if (_settingsShot)
         {
             OpenSettings();   // --settings：截图前在新局面板之上打开设置页（与按钮同一入口）
         }
+
+        ShowTitleAndCodexShots();
 
         if (_homeArrived is { DirectStart: true })
         {
@@ -802,7 +811,7 @@ public sealed partial class GameRoot : Node3D
             // 选图 / 补给阶段：不推进对局、不采悬停与平移；只剩定帧截图这一条无人值守路径（--map-select --screenshot、--carry-preview=supply --screenshot）。
             if (Selecting)
             {
-                ProcessMapSelect();
+                ProcessMapSelect(delta);
             }
             else
             {
@@ -1131,6 +1140,13 @@ public sealed partial class GameRoot : Node3D
 
         if (Selecting)
         {
+            if (_titleOpen)
+            {
+                _hud.ShowTitle(VersionText(), _homeProfileLine, SettingsViewNow().LastChoiceSummary);
+                return;
+            }
+
+            _hud.HideTitle();
             // PreviewThumbnail 先于 _previewBoard 求值（参数自左向右）：两者按标识一起缓存。
             // 首页的地图摘要与全文、档案条都经 HomePanelText（home-settings 裁决 4 / 5）；档案条只在进入首页 / 返回 / 切开关时重算，这里不读文件。
             DefaultBoardView home = _session.World.Board();
@@ -2117,7 +2133,7 @@ public sealed partial class GameRoot : Node3D
         float right = Input.GetActionStrength(InputBindings.CameraRightAction) - Input.GetActionStrength(InputBindings.CameraLeftAction);
         float up = Input.GetActionStrength(InputBindings.CameraUpAction) - Input.GetActionStrength(InputBindings.CameraDownAction);
         // 拖动中指针常常拖到窗口边上，此时贴边推屏不能再叠加——否则抓住的地面会从指针底下滑走。
-        if (!Unattended && !_dragging && _mouseInside && GetWindow().HasFocus() && GetViewport().GuiGetHoveredControl() is null)
+        if (!Unattended && _settings.EdgePan && !_dragging && _mouseInside && GetWindow().HasFocus() && GetViewport().GuiGetHoveredControl() is null)
         {
             Vector2 mouse = GetViewport().GetMousePosition();
             (float edgeRight, float edgeUp) = EdgePan.Intent(mouse.X, mouse.Y, size.X, size.Y);
@@ -2128,7 +2144,7 @@ public sealed partial class GameRoot : Node3D
         if (right != 0f || up != 0f)
         {
             _follow.ManualInput(opponentActing: !MyTurnNow);
-            _board.Rig.Pan(right, up, (float)delta);
+            _board.Rig.Pan(right, up, (float)delta * (_settings.CameraSpeedPercent / 100f));
         }
         else if (_follow.IsTravelling)
         {
@@ -2241,8 +2257,8 @@ public sealed partial class GameRoot : Node3D
         OnCarryNotification(what);
     }
 
-    /// <summary>对局内菜单或设置页此刻盖在画面上：对局键与滚轮不穿透（覆盖面板自身的按钮照常可点）。</summary>
-    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen);
+    /// <summary>主标题、玩法图鉴、对局内菜单或设置页此刻盖在画面上：对局键与滚轮不穿透（覆盖面板自身的按钮照常可点）。</summary>
+    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen || _hud.CodexOpen || _hud.TitleOpen);
 
     /// <inheritdoc/>
     public override void _Input(InputEvent @event)

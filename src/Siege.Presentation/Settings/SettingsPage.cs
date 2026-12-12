@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using Siege.Core.Board;
+using Siege.Presentation.MapSelect;
+using Siege.Presentation.Text;
 
 namespace Siege.Presentation.Settings;
 
@@ -26,10 +29,20 @@ public sealed record LaunchOverrides(bool Mute, bool NoCarry, bool ProfileGiven)
 /// <param name="Version">版本号一行。</param>
 /// <param name="Keys">按键一览。</param>
 /// <param name="CommandLines">命令行用法。</param>
+/// <param name="Vsync">垂直同步开关。</param>
+/// <param name="WindowWidth">窗口宽预设（0 = 默认）。</param>
+/// <param name="WindowHeight">窗口高预设（0 = 默认）。</param>
+/// <param name="CameraSpeedPercent">镜头移动速度百分比。</param>
+/// <param name="EdgePan">边缘推屏开关。</param>
+/// <param name="LastChoiceSummary">上次新局偏好的可读摘要。</param>
+/// <param name="ProfileDirectory">档案所在目录（无档案或自动化模式时为 <c>null</c>）。</param>
+/// <param name="KeyRows">结构化键位列表。</param>
 public sealed record SettingsView(
     bool SoundOn, bool SoundLocked, string SoundNote, int VolumePercent, bool Fullscreen,
     bool CarryOn, bool CarryLocked, string CarryNote, string ProfileLocation, string StorageNote, string Version,
-    ImmutableArray<string> Keys, ImmutableArray<string> CommandLines);
+    ImmutableArray<string> Keys, ImmutableArray<string> CommandLines,
+    bool Vsync = true, int WindowWidth = 0, int WindowHeight = 0, int CameraSpeedPercent = GameSettings.DefaultCameraSpeedPercent,
+    bool EdgePan = true, string LastChoiceSummary = "", string? ProfileDirectory = null, ImmutableArray<KeyHelpRow> KeyRows = default);
 
 /// <summary>
 /// 设置页的视图模型与"命令行 vs 保存值"的唯一判断（home-settings 裁决 8 / 9，零引擎依赖）。
@@ -65,6 +78,10 @@ public static class SettingsPage
         string carryNote = launch.NoCarry ? "命令行 --no-carry：本次运行关闭，设置里的值不变"
             : launch.ProfileGiven ? "命令行 --profile=：本次运行开启，设置里的值不变"
             : "从下一次点「开始」起生效";
+        string lastChoice = settings.LastMode is { } lm && settings.LastPlayers is { } lp && settings.LastTier is { } lt && settings.LastDifficulty is { } ld
+            ? $"{Labels.GameModeName(lm)} · {lp} 人 · {(lt == MapTier.Large ? "大图" : "小图")} · 难度 {Labels.Difficulty(ld)}"
+            : "尚未记录（首次开局将沿用默认配置）";
+        string? profileDir = string.IsNullOrEmpty(profilePath) ? null : Path.GetDirectoryName(profilePath);
         return new SettingsView(
             SoundEffective(settings, launch),
             launch.Mute,
@@ -78,7 +95,15 @@ public static class SettingsPage
             storagePath is null ? "自动化 / 预览模式：设置只改内存，不读写设置文件" : $"设置保存在 {storagePath}",
             $"版本 {version}",
             KeyHelp.Lines,
-            CommandLines(difficultyUsage));
+            CommandLines(difficultyUsage),
+            settings.Vsync,
+            settings.HasWindowSize ? settings.WindowWidth : 0,
+            settings.HasWindowSize ? settings.WindowHeight : 0,
+            settings.CameraSpeedPercent,
+            settings.EdgePan,
+            lastChoice,
+            profileDir,
+            KeyHelp.Rows);
     }
 
     /// <summary>命令行用法（原首页的两条提示移到这里，home-settings 裁决 4）。</summary>

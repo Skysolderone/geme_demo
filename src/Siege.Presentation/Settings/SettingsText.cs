@@ -36,7 +36,19 @@ public static class SettingsText
     /// <summary>上次新局难度的键：难度名（与 <c>--difficulty=</c> 同一份解析）。</summary>
     public const string LastDifficultyKey = "last_difficulty";
 
-    /// <summary>写出：固定键序、LF 换行、布尔写 <c>true</c> / <c>false</c>；上次新局的四项只在记住了时写（没记住就不出现这一行）。</summary>
+    /// <summary>垂直同步的键。</summary>
+    public const string VsyncKey = "vsync";
+
+    /// <summary>窗口预设分辨率的键（<c>宽x高</c>）。</summary>
+    public const string WindowSizeKey = "window_size";
+
+    /// <summary>镜头移动速度百分比的键。</summary>
+    public const string CameraSpeedKey = "camera_speed_percent";
+
+    /// <summary>边缘推屏的键。</summary>
+    public const string EdgePanKey = "edge_pan";
+
+    /// <summary>写出：固定键序、LF 换行、布尔写 <c>true</c> / <c>false</c>；上次新局的四项与扩展偏好只在非缺省 / 记住了时写（没记住 / 缺省就不出现这一行）。</summary>
     public static string Serialize(GameSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -50,6 +62,10 @@ public static class SettingsText
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
         Line(text, LastTierKey, settings.LastTier is { } tier ? TierCode(tier) : null);
         Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
+        Line(text, VsyncKey, settings.Vsync ? null : Bool(false));
+        Line(text, WindowSizeKey, settings.HasWindowSize ? $"{settings.WindowWidth.ToString(CultureInfo.InvariantCulture)}x{settings.WindowHeight.ToString(CultureInfo.InvariantCulture)}" : null);
+        Line(text, CameraSpeedKey, settings.CameraSpeedPercent != GameSettings.DefaultCameraSpeedPercent ? settings.CameraSpeedPercent.ToString(CultureInfo.InvariantCulture) : null);
+        Line(text, EdgePanKey, settings.EdgePan ? null : Bool(false));
         return text.ToString();
     }
 
@@ -88,6 +104,10 @@ public static class SettingsText
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
                 LastTierKey => settings with { LastTier = ParseTier(value) },
                 LastDifficultyKey => settings with { LastDifficulty = ParseDifficulty(value) },
+                VsyncKey => settings with { Vsync = ParseBool(value) ?? GameSettings.Default.Vsync },
+                WindowSizeKey => ParseWindowSize(settings, value),
+                CameraSpeedKey => settings with { CameraSpeedPercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int speed) ? speed : GameSettings.Default.CameraSpeedPercent },
+                EdgePanKey => settings with { EdgePan = ParseBool(value) ?? GameSettings.Default.EdgePan },
                 _ => settings,
             };
         }
@@ -133,4 +153,19 @@ public static class SettingsText
         value.Equals("true", StringComparison.OrdinalIgnoreCase) ? true
         : value.Equals("false", StringComparison.OrdinalIgnoreCase) ? false
         : null;
+
+    private static GameSettings ParseWindowSize(GameSettings settings, string value)
+    {
+        string[] parts = value.Split(['x', 'X'], StringSplitOptions.TrimEntries);
+        if (parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int width)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int height)
+            && width >= 640
+            && height >= 480)
+        {
+            return settings with { WindowWidth = width, WindowHeight = height };
+        }
+
+        return settings with { WindowWidth = 0, WindowHeight = 0 };
+    }
 }

@@ -103,6 +103,22 @@ public sealed partial class GameRoot
         {
             DisplayServer.WindowSetMode(_settings.Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
         }
+
+        DisplayServer.WindowSetVsyncMode(_settings.Vsync ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+        if (!_settings.Fullscreen && _settings.HasWindowSize)
+        {
+            var targetSize = new Vector2I(_settings.WindowWidth, _settings.WindowHeight);
+            if (DisplayServer.WindowGetSize() != targetSize)
+            {
+                DisplayServer.WindowSetSize(targetSize);
+                if (!startup)
+                {
+                    int screen = DisplayServer.WindowGetCurrentScreen();
+                    Rect2I usable = DisplayServer.ScreenGetUsableRect(screen);
+                    DisplayServer.WindowSetPosition(usable.Position + ((usable.Size - targetSize) / 2));
+                }
+            }
+        }
     }
 
     private void ConnectSettings()
@@ -111,8 +127,15 @@ public sealed partial class GameRoot
         _hud.SettingsClosePressed += CloseSettings;
         _hud.SettingsSoundPicked += OnSettingsSound;
         _hud.SettingsVolumeChanged += OnSettingsVolume;
+        _hud.SettingsSoundTestPressed += OnSettingsSoundTest;
         _hud.SettingsFullscreenPicked += OnSettingsFullscreen;
+        _hud.SettingsWindowSizePicked += OnSettingsWindowSize;
+        _hud.SettingsVsyncPicked += OnSettingsVsync;
+        _hud.SettingsCameraSpeedPicked += OnSettingsCameraSpeed;
+        _hud.SettingsEdgePanPicked += OnSettingsEdgePan;
         _hud.SettingsCarryPicked += OnSettingsCarry;
+        _hud.SettingsOpenProfileDirPressed += OnSettingsOpenProfileDir;
+        _hud.SettingsResetPressed += OnSettingsReset;
     }
 
     // 设置页的按钮入口（具名：自检与按钮走同一入口）。
@@ -121,9 +144,44 @@ public sealed partial class GameRoot
 
     private void OnSettingsVolume(int percent) => ChangeSettings(_settings with { VolumePercent = percent });
 
+    private void OnSettingsSoundTest()
+    {
+        if (_sounds is not null && SettingsPage.SoundEffective(_settings, _launch) && _settings.VolumePercent > 0)
+        {
+            _sounds.PlayTestCue();
+        }
+    }
+
     private void OnSettingsFullscreen(bool fullscreen) => ChangeSettings(_settings with { Fullscreen = fullscreen });
 
+    private void OnSettingsWindowSize(int width, int height) => ChangeSettings(_settings with { Fullscreen = false, WindowWidth = width, WindowHeight = height });
+
+    private void OnSettingsVsync(bool vsync) => ChangeSettings(_settings with { Vsync = vsync });
+
+    private void OnSettingsCameraSpeed(int percent) => ChangeSettings(_settings with { CameraSpeedPercent = percent });
+
+    private void OnSettingsEdgePan(bool edgePan) => ChangeSettings(_settings with { EdgePan = edgePan });
+
     private void OnSettingsCarry(bool on) => ChangeSettings(_settings with { CarryOn = on });
+
+    private void OnSettingsOpenProfileDir()
+    {
+        if (!_attended || string.IsNullOrEmpty(_carryPath))
+        {
+            return;
+        }
+
+        string? dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_carryPath));
+        if (string.IsNullOrEmpty(dir))
+        {
+            return;
+        }
+
+        System.IO.Directory.CreateDirectory(dir);
+        OS.ShellOpen(dir);
+    }
+
+    private void OnSettingsReset() => ChangeSettings(_settings.ResetPreferences());
 
     /// <summary>改一项设置：保存（有设置文件时）、即时应用音频与窗口、带入带出开关变了就重算首页档案条（是否建档案存取到下一次点「开始」才定）。</summary>
     private void ChangeSettings(GameSettings next)
