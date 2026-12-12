@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.16.2 绘本卡通地图与手绘海图统一版 | 2026-12-12 | 正式 · Latest | `97126a9` | `Siege-windows-x64-v0.16.2.zip` | 78102161 | `C6B5D4318930DB092291BE61E89B4204B662FE46C5270C1346052995D4917258` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.2`，独立 exe headless 四项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo` 及 `--map-select --auto-demo` 17 步）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成大选图海图、小图与大图 3D 战场实机截图统一风格验收 |
+| v0.16.3 独立主标题页、五标签设置中心与玩法图鉴版 | 2026-12-12 | 正式 · Latest | `6579670` | `Siege-windows-x64-v0.16.3.zip` | 78121539 | `FBFE6F8D5E0C13AA0A3BFF0F5CE85721553FAE6406114CA4142DFB7187B2D3D7` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.3`，独立 exe headless 五项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo`、`--map-select --auto-demo` 18 步及 `--auto-demo --home-check`）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2387 条通过、1 条跳过、0 失败；已完成主标题落地页、5 标签设置页、4 标签图鉴页、对局菜单与选图页实机截图验收 |
+| v0.16.2 绘本卡通地图与手绘海图统一版 | 2026-12-12 | 正式 | `97126a9` | `Siege-windows-x64-v0.16.2.zip` | 78102161 | `C6B5D4318930DB092291BE61E89B4204B662FE46C5270C1346052995D4917258` | Workers | Windows 本机解压到 `E:\wws\Siege-v0.16.2`，独立 exe headless 四项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo` 及 `--map-select --auto-demo` 17 步）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成大选图海图、小图与大图 3D 战场实机截图统一风格验收 |
 | v0.16.1 手绘卡通美术回归与自然地貌版 | 2026-12-12 | 正式 | `fde148f` | `Siege-windows-x64-v0.16.1.zip` | 78098530 | `D033A81EE33D67E5B5D3CBAC17D3F182B6B229E861BDDB0255928B591D04A940` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.1`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成手绘卡通 + 新自然阶梯地貌实机主图验收 |
 | v0.16.0 HD-2D 像素 3D 美术与地貌重构版 | 2026-12-11 | 正式 | `154642a` | `Siege-windows-x64-v0.16.0.zip` | 77331891 | `5E6456AD76FC10D38BBC4DE7AADAF394E7C04E05D34FA54D37C718D9648EC3A7` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.0`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退、`[pixel3d]` 0 缺图；源码全量 Release 测试 2385 条通过、11 条跳过、0 失败；Godot `--auto-demo --pick-check`（1934/1934 可落子格）通过；已完成实机棋子展台、大小图与设置页三档像素化截图验收 |
 | v0.15.0 手绘卡通全量视觉重制版 | 2026-12-11 | 正式 | `3edf718` | `Siege-windows-x64-v0.15.0.zip` | 78095133 | `C8A176986E25CF23C55B4CAC2A6718B6D397C341F77BB5E1FA8F3C55CF1A7038` | Workers，与本条登记同一提交 | Windows 本机解压，headless 自动对局 seed=5 跑 6 个大回合，小图 `link:1:4` 与大图 `link:1:4:l` 各一次，退出码 0、流程自检 5 条全过、`[terrain-chibi]` 回退 0 件；新玩法 `--simul --map=link:5:4` 跑 6 回合探针通过，另以 `--simul-carry=3 --simul-finish` 跑 8 回合强制终局，清算件数守恒通过；源码 `--simul-check`（`link:1:4` 与 `link:1:2`）含信物拿取/调序/锁定/清算零失败通过；`openspec validate --specs --strict` 35/35 通过；快速测试 2382 条通过、1 条跳过（Release）；已完成全 15 个 2D 界面非无头实机截图验收 |
@@ -47,6 +48,14 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.16.3 独立主标题页、五标签设置中心与玩法图鉴版（2026-12-12）
+
+在手绘羊皮纸 × 深板岩木 × 晴空绘本卡通美术基线上，补齐并升级**开始落地页**、**设置中心**与**玩法图鉴**：
+
+- **独立全屏主标题开始页**：`Hud.Title.cs` 与 `GameRoot.Title.cs` 提供独立品牌主标题页（左侧深木徽记匾额 + 主菜单按钮 + 只读档案与偏好记忆条），右侧以实时漫游的 3D 卡通大陆地形作背景，并与选图页「主标题」返回按钮互通。
+- **五标签设置中心升级**：`GameSettings` / `SettingsText` / `SettingsPage` 与 `Hud.Settings.cs` / `GameRoot.Settings.cs` 重构为「画面 / 声音 / 镜头操控 / 档案 / 关于」5 标签面板，新增窗口分辨率预设、垂直同步 VSync、声音试听、镜头移动速度三档、边缘推屏开关、双栏键位卡片、打开档案目录与一键恢复默认。
+- **四标签玩法说明与图鉴**：新增 `CodexCatalog` 与 `Hud.Codex.cs`，覆盖「核心规则 / 单位图鉴（含 10 种 3D 棋子立绘）/ 信物图鉴 / 地形与高度」，主标题、选图页顶栏与对局菜单均可随时查阅。
 
 ### v0.16.2 绘本卡通地图与手绘海图统一版（2026-12-12）
 
