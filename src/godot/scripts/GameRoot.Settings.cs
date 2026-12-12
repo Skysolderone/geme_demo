@@ -80,7 +80,6 @@ public sealed partial class GameRoot
     /// <summary>把音量 / 音效与全屏应用到引擎（只在有人值守时；启动时窗口设置为"窗口"就不去动当前窗口）。</summary>
     private void ApplySettings(bool startup)
     {
-        ApplyPixelation();
         if (!_attended)
         {
             return;
@@ -106,18 +105,6 @@ public sealed partial class GameRoot
         }
     }
 
-    private void ApplyPixelation()
-    {
-        if (_pixelRect is null || _pixelMat is null)
-        {
-            return;
-        }
-
-        int mode = (int)_settings.Pixelation;
-        _pixelMat.SetShaderParameter("u_mode", mode);
-        _pixelRect.Visible = mode > 0;
-    }
-
     private void ConnectSettings()
     {
         _hud.SettingsPressed += OpenSettings;
@@ -125,7 +112,6 @@ public sealed partial class GameRoot
         _hud.SettingsSoundPicked += OnSettingsSound;
         _hud.SettingsVolumeChanged += OnSettingsVolume;
         _hud.SettingsFullscreenPicked += OnSettingsFullscreen;
-        _hud.SettingsPixelationPicked += OnSettingsPixelation;
         _hud.SettingsCarryPicked += OnSettingsCarry;
     }
 
@@ -136,8 +122,6 @@ public sealed partial class GameRoot
     private void OnSettingsVolume(int percent) => ChangeSettings(_settings with { VolumePercent = percent });
 
     private void OnSettingsFullscreen(bool fullscreen) => ChangeSettings(_settings with { Fullscreen = fullscreen });
-
-    private void OnSettingsPixelation(PixelationMode mode) => ChangeSettings(_settings with { Pixelation = mode });
 
     private void OnSettingsCarry(bool on) => ChangeSettings(_settings with { CarryOn = on });
 

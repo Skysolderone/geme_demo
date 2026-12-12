@@ -29,8 +29,7 @@ public sealed record LaunchOverrides(bool Mute, bool NoCarry, bool ProfileGiven)
 public sealed record SettingsView(
     bool SoundOn, bool SoundLocked, string SoundNote, int VolumePercent, bool Fullscreen,
     bool CarryOn, bool CarryLocked, string CarryNote, string ProfileLocation, string StorageNote, string Version,
-    ImmutableArray<string> Keys, ImmutableArray<string> CommandLines,
-    PixelationMode Pixelation = PixelationMode.Off);
+    ImmutableArray<string> Keys, ImmutableArray<string> CommandLines);
 
 /// <summary>
 /// 设置页的视图模型与"命令行 vs 保存值"的唯一判断（home-settings 裁决 8 / 9，零引擎依赖）。
@@ -79,8 +78,7 @@ public static class SettingsPage
             storagePath is null ? "自动化 / 预览模式：设置只改内存，不读写设置文件" : $"设置保存在 {storagePath}",
             $"版本 {version}",
             KeyHelp.Lines,
-            CommandLines(difficultyUsage),
-            settings.Pixelation);
+            CommandLines(difficultyUsage));
     }
 
     /// <summary>命令行用法（原首页的两条提示移到这里，home-settings 裁决 4）。</summary>

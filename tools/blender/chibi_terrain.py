@@ -127,7 +127,10 @@ def finish(name, smooth=True, bevel=0.0, flat=False, wind=None):
         mod.width = bevel
         mod.segments = 1
         mod.limit_method = "NONE"
-    obj.data.shade_flat()
+    if smooth:
+        obj.data.shade_smooth()
+    else:
+        obj.data.shade_flat()
     if flat:
         obj[FLAT] = True
     if wind is not None:
@@ -935,31 +938,6 @@ def wind_alpha(z, wind):
     return max(0.0, min(1.0, (t ** 1.35) * strength))
 
 
-def box_project_uvs(obj, scale=2.0):
-    """按世界坐标比例与法线主轴投影硬边 Box UV，使像素贴图以均一像素密度覆盖所有侧面。"""
-    mesh = obj.data
-    bpy.context.view_layer.update()
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    uv_layer = bm.loops.layers.uv.verify()
-    mat = obj.matrix_world
-    rot_m = mat.to_3x3()
-    for face in bm.faces:
-        n = (rot_m @ face.normal).normalized()
-        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
-        for loop in face.loops:
-            wp = mat @ loop.vert.co
-            if az >= ax and az >= ay:
-                u, v = wp.x * scale, wp.y * scale
-            elif ax >= ay and ax >= az:
-                u, v = wp.y * scale, wp.z * scale
-            else:
-                u, v = wp.x * scale, wp.z * scale
-            loop[uv_layer].uv = (u, v)
-    bm.to_mesh(mesh)
-    bm.free()
-
-
 def bake_vertex_ao_and_wind():
     """在导出前为全部本体零件写入平滑顶点色（RGB=接地/缝隙AO，A=微风摆动权重）。"""
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -1163,14 +1141,13 @@ def main():
             for obj in body_objects():
                 apply_modifiers(obj)
                 apply_transform(obj)
-                box_project_uvs(obj, scale=2.0)
             stem = file_stem(kind, v)
             bad = [o.name for o in bpy.data.objects if o.name.split("_", 1)[0] not in SLOTS]
             assert not bad, f"{stem}: 物体名缺少材质槽前缀 {bad}"
             bake_vertex_ao_and_wind()
             body_tris, lo, hi, center_top = measure(body_objects())
-            hull = None
-            hull_tris = 0
+            hull = build_outline(OUTLINE[kind])
+            hull_tris = measure([hull])[0] if hull else 0
             slots = sorted({o.name.split("_", 1)[0] for o in body_objects()} | ({"Line"} if hull else set()))
             problems = []
             inward = inward_parts(body_objects())

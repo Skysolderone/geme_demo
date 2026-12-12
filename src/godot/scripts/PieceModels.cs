@@ -149,9 +149,7 @@ internal static class PieceModels
         {
             Color albedo = shader.GetShaderParameter("u_albedo").AsColor();
             bool specular = shader.GetShaderParameter("u_specular").AsSingle() > 0f;
-            bool useTex = shader.GetShaderParameter("u_use_tex").AsSingle() > 0.5f;
-            Texture2D? tex = useTex ? shader.GetShaderParameter("u_tex").As<Texture2D>() : null;
-            instance.MaterialOverride = Visuals.ToonPieceTranslucent(albedo, alpha, specular, tex);
+            instance.MaterialOverride = Visuals.ToonPieceTranslucent(albedo, alpha, specular);
         }
         else if (instance.MaterialOverride is StandardMaterial3D material)
         {
@@ -389,12 +387,9 @@ internal static class PieceModels
     {
         var vertices = new List<Vector3>();
         var normals = new List<Vector3>();
-        var uvs = new List<Vector2>();
         Vector3 up = Vector3.Up * height;
         for (int i = 0; i < segments; i++)
         {
-            float u0 = (float)i / segments * 2f;
-            float u1 = (float)(i + 1) / segments * 2f;
             float a0 = Mathf.Tau * i / segments;
             float a1 = Mathf.Tau * (i + 1) / segments;
             var d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
@@ -403,27 +398,23 @@ internal static class PieceModels
             Vector3 outerTop1 = (d1 * outer) + up;
             Vector3 innerTop0 = (d0 * inner) + up;
             Vector3 innerTop1 = (d1 * inner) + up;
-            Quad(outerTop0, outerTop1, innerTop0, innerTop1, Vector3.Up, Vector3.Up, Vector3.Up, Vector3.Up,
-                new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u0, 0.25f), new Vector2(u1, 0.25f));
-            Quad(outerTop0, d0 * outer, outerTop1, d1 * outer, d0, d0, d1, d1,
-                new Vector2(u0, 0.25f), new Vector2(u0, 0.5f), new Vector2(u1, 0.25f), new Vector2(u1, 0.5f));
+            Quad(outerTop0, outerTop1, innerTop0, innerTop1, Vector3.Up, Vector3.Up, Vector3.Up, Vector3.Up);
+            Quad(outerTop0, d0 * outer, outerTop1, d1 * outer, d0, d0, d1, d1);
         }
 
         var arrays = new global::Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-        arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
 
-        // Two triangles (a, b, c) and (c, b, d), with per-vertex normals and UVs in the same order.
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 na, Vector3 nb, Vector3 nc, Vector3 nd, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud)
+        // Two triangles (a, b, c) and (c, b, d), with per-vertex normals in the same order.
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 na, Vector3 nb, Vector3 nc, Vector3 nd)
         {
             vertices.AddRange([a, b, c, c, b, d]);
             normals.AddRange([na, nb, nc, nc, nb, nd]);
-            uvs.AddRange([ua, ub, uc, uc, ub, ud]);
         }
     }
 
@@ -611,19 +602,9 @@ internal static class PieceModels
             "Ink" => ink,
             _ => throw new System.ArgumentOutOfRangeException(nameof(slot), slot, "Unknown piece material slot."),
         };
-        Texture2D? tex = slot switch
-        {
-            "Enamel" => PixelTextures.Get("piece_armor"),
-            "Cloth" => PixelTextures.Get("piece_cloth"),
-            "Stone" => PixelTextures.Get("piece_stone"),
-            "Metal" or "Shade" => PixelTextures.Get("piece_metal"),
-            "Crystal" => PixelTextures.Get("piece_crystal"),
-            "Ink" => PixelTextures.Get("piece_gold"),
-            _ => null,
-        };
         return slot == "Crystal"
-            ? Visuals.ToonPiece(color, specular: true, emission: color, emissionEnergy: 0.24f, pixelTexture: tex)
-            : Visuals.ToonPiece(color, specular: slot == "Metal", pixelTexture: tex);
+            ? Visuals.ToonPiece(color, specular: true, emission: color, emissionEnergy: 0.24f)
+            : Visuals.ToonPiece(color, specular: slot == "Metal");
     }
 
     private static Color Vivid(Color color)
