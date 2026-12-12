@@ -138,22 +138,8 @@ public static class RelicSpawner
     }
 
     /// <summary>
-    /// 大图（relic-sites 裁决 8）刷新 / 掉落的候选：<b>空着的遗址</b>——格上无棋子、无信物、不在出生区域内的 <see cref="MapData.RelicSites"/>，按坐标字典序。
-    /// 不查"离棋子 ≥ 2"（遗址是固定地标，被占即跳过）。小图不经这里。
-    /// </summary>
-    public static ImmutableArray<RelicSite> SiteCandidates(GameBoard board, IBirthArea birth)
-    {
-        ArgumentNullException.ThrowIfNull(board);
-        ArgumentNullException.ThrowIfNull(birth);
-        return [.. board.Map.RelicSites
-            .Where(s => board[s.Cell].IsPlayableEmpty && board.RelicAt(s.Cell) is null && !birth.IsBirthArea(s.Cell))
-            .OrderBy(s => s.Cell)];
-    }
-
-    /// <summary>
     /// 预告（R11）：<paramref name="majorRound"/> 不是预告轮时返回 <c>null</c>；否则用子流 <c>relic-spawn:&lt;落位大回合&gt;</c> 一次抽完本批——
     /// 件数见 <see cref="BatchSize"/>，逐件先不放回抽格、再抽种类。候选格不足时本批只有候选格那么多件。
-    /// 大图（<see cref="MapTier.Large"/>，relic-sites 裁决 8）按 <see cref="ForecastOnSites"/>：只落空着的遗址、档位随遗址、每批稀有至多 1 处；小图路径逐位不变。
     /// </summary>
     /// <param name="board">预告时（该大回合开始时）的盘面。</param>
     /// <param name="birth">出生区域。</param>
@@ -177,11 +163,6 @@ public static class RelicSpawner
             return new RelicForecast(landing, []);
         }
 
-        if (board.Map.Tier == MapTier.Large)
-        {
-            return ForecastOnSites(board, birth, seed, landing, count);
-        }
-
         List<Coord> pool = [.. Candidates(board, birth)];
         RandomStream stream = seed.Stream(GameSeed.RelicSpawn(landing));
         ImmutableArray<RelicSpawnSlot>.Builder slots = ImmutableArray.CreateBuilder<RelicSpawnSlot>(count);
@@ -195,35 +176,6 @@ public static class RelicSpawner
 
         return new RelicForecast(landing, slots.ToImmutable());
     }
-
-    /// <summary>
-    /// 大图的一批（relic-sites 裁决 8）：候选 = <see cref="SiteCandidates"/>；同一条子流 <c>relic-spawn:&lt;落位大回合&gt;</c>，逐件按权重不放回抽遗址
-    /// （rare-weight 裁决 1：<c>WeightedPick</c>，稀有遗址权重 <see cref="RelicKinds.UncalibratedRareSiteWeight"/>、普通 1，权重按剩余候选的字典序排列——即一次 <c>NextInt(剩余权重和)</c>），
-    /// 种类按该遗址的档位抽（稀有遗址只出稀有件、普通遗址只出普通件，档内等权——与小图 <see cref="DrawKind"/> 抽中档位之后的那一步相同；大图不做 85 / 15 抽档）；
-    /// 抽中一处稀有遗址后把其余稀有遗址移出本批候选（每批稀有至多 1 处）。空遗址不足时本批只有那么多件。
-    /// </summary>
-    private static RelicForecast ForecastOnSites(GameBoard board, IBirthArea birth, GameSeed seed, int landing, int count)
-    {
-        List<RelicSite> pool = [.. SiteCandidates(board, birth)];
-        RandomStream stream = seed.Stream(GameSeed.RelicSpawn(landing));
-        ImmutableArray<RelicSpawnSlot>.Builder slots = ImmutableArray.CreateBuilder<RelicSpawnSlot>(count);
-        for (int k = 0; k < count && pool.Count > 0; k++)
-        {
-            int pick = stream.WeightedPick([.. pool.Select(SiteWeight)]);
-            RelicSite site = pool[pick];
-            pool.RemoveAt(pick);
-            slots.Add(new RelicSpawnSlot(site.Cell, DrawKindOf(stream, site.Tier)));
-            if (site.Tier == RelicTier.Rare)
-            {
-                pool.RemoveAll(s => s.Tier == RelicTier.Rare);
-            }
-        }
-
-        return new RelicForecast(landing, slots.ToImmutable());
-    }
-
-    /// <summary>大图抽遗址时一处遗址的权重（rare-weight 裁决 1）：稀有 <see cref="RelicKinds.UncalibratedRareSiteWeight"/>、普通 1。</summary>
-    private static int SiteWeight(RelicSite site) => site.Tier == RelicTier.Rare ? RelicKinds.UncalibratedRareSiteWeight : 1;
 
     /// <summary>
     /// 落位（R8 / R11）：按预告次序，跳过已被占或已有信物的格（不重抽），其余依次分配编号 <paramref name="firstId"/>、<paramref name="firstId"/> + 1……
@@ -274,9 +226,7 @@ public static class RelicSpawner
             return ImmutableArray<BoardRelic>.Empty;
         }
 
-        List<Coord> pool = board.Map.Tier == MapTier.Large
-            ? [.. SiteCandidates(board, birth).Select(s => s.Cell)]
-            : [.. Candidates(board, birth)];
+        List<Coord> pool = [.. Candidates(board, birth)];
         RandomStream stream = seed.Stream(GameSeed.RelicDrop(player.Value));
         ImmutableArray<BoardRelic>.Builder dropped = ImmutableArray.CreateBuilder<BoardRelic>();
         foreach (RelicToken token in ordered)

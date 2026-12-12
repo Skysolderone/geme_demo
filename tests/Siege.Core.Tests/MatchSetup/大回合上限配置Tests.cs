@@ -104,43 +104,41 @@ public class 大回合上限配置Tests
     }
 
     [Fact]
-    public void 大图缺省同小图100_显式优先()
+    public void 缺省100_显式优先()
     {
-        // big-map 裁决 6 / D6 原为大图 60；large-60（2026-11-07）起大图缺省与小图同为 100；显式给值优先；RoundCapIsDefault 供界面写"第 X / 100 大回合"。
-        Siege.Core.Board.MapData large = MapCatalog.Resolve("link:1:4:l");
-        Assert.Equal(100, MatchOptions.DefaultRoundCapLarge);
-        Assert.Equal(100, MatchOptions.DefaultRoundCapFor(Siege.Core.Board.MapTier.Large));
-        MatchFlow match = MatchFlow.Create(large, TestMaps.Seed, All, Options);
+        Siege.Core.Board.MapData map = MapCatalog.Resolve("link:1:4");
+        Assert.Equal(100, MatchOptions.DefaultRoundCap);
+        Assert.Equal(100, MatchOptions.DefaultRoundCapFor(Siege.Core.Board.MapTier.Small));
+        MatchFlow match = MatchFlow.Create(map, TestMaps.Seed, All, Options);
         Assert.Equal(100, match.RoundCap);
         Assert.True(match.RoundCapIsDefault);
         Assert.Equal((100, true), (match.Publish().RoundCap, match.Publish().RoundCapIsDefault));
         Assert.Equal(100, JsonNode.Parse(match.Serialize())!["RoundCap"]!.GetValue<int>());   // 存的是解析后的整数
 
-        MatchFlow explicitCap = MatchFlow.Create(large, TestMaps.Seed, All, Options with { RoundCap = 60 });
+        MatchFlow explicitCap = MatchFlow.Create(map, TestMaps.Seed, All, Options with { RoundCap = 60 });
         Assert.Equal(60, explicitCap.RoundCap);
         Assert.False(explicitCap.RoundCapIsDefault);
-        MatchFlow smallExplicit = Create(options: Options with { RoundCap = 40 });
-        Assert.Equal((40, false), (smallExplicit.RoundCap, smallExplicit.RoundCapIsDefault));
+        MatchFlow otherExplicit = Create(options: Options with { RoundCap = 40 });
+        Assert.Equal((40, false), (otherExplicit.RoundCap, otherExplicit.RoundCapIsDefault));
 
-        // 存档往返（大图）：显式 60 恢复后仍 60、不留痕、不算缺省；缺省 100 恢复后仍 100 且算缺省。
+        // 存档往返：显式 60 恢复后仍 60、不留痕、不算缺省；缺省 100 恢复后仍 100 且算缺省。
         explicitCap.PlantPrototype();
-        MatchFlow restored = MatchFlow.Restore(large, explicitCap.Serialize());
+        MatchFlow restored = MatchFlow.Restore(map, explicitCap.Serialize());
         Assert.Equal((60, false, false), (restored.RoundCap, restored.RoundCapIsDefault, restored.RoundCapBackfilled));
         match.PlantPrototype();
-        MatchFlow restoredDefault = MatchFlow.Restore(large, match.Serialize());
+        MatchFlow restoredDefault = MatchFlow.Restore(map, match.Serialize());
         Assert.Equal((100, true, false), (restoredDefault.RoundCap, restoredDefault.RoundCapIsDefault, restoredDefault.RoundCapBackfilled));
 
-        // 跑局层：配置不写上限 → 大图落成 100、小图落成 100 写进 config.json 与首部；--round-cap 显式给值原样生效。
-        RunConfig config = SimFixtures.Config(turnLimit: 1) with { MapId = "link:1:4:l" };
-        Assert.Equal(100, config.ResolvedFor(large).RoundCap);
-        Assert.Equal(100, SimFixtures.Config(turnLimit: 1).ResolvedFor(MapCatalog.Resolve("link:1:4")).RoundCap);
+        // 跑局层：配置不写上限 → 落成 100 写进 config.json 与首部；--round-cap 显式给值原样生效。
+        RunConfig config = SimFixtures.Config(turnLimit: 1) with { MapId = "link:1:4" };
+        Assert.Equal(100, config.ResolvedFor(map).RoundCap);
         MatchSession session = MatchSession.Create(config, 5);
         Assert.Equal(100, session.Match.RoundCap);
         Assert.Equal(100, session.Run().Header.Config.RoundCap);
         Assert.Equal(7, MatchSession.Create(config with { RoundCap = 7 }, 5).Match.RoundCap);
 
         // 到点按势力结算（沿用上限安全网机制）：第 100 大回合结束时仍有人落子也结算。
-        MatchFlow capped = MatchFlow.Create(large, TestMaps.Seed, All, Options);
+        MatchFlow capped = MatchFlow.Create(map, TestMaps.Seed, All, Options);
         capped.PlantPrototype();
         foreach (PlayerId p in All)
         {

@@ -71,8 +71,8 @@ public class 视图模型按座位过滤Tests
         Assert.Equal(Map.AllCoords().Select(c => c.ToNotation()).Order(), board.Cells.Select(c => c.Coord.ToNotation()).Order());
         Assert.All(Zones.SelectMany(ZoneNotations), n => Assert.NotNull(board.CellOrNull(Coord.Parse(n))));
         Assert.All(board.Cells, c => Assert.Equal(Map.BirthZoneOf(c.Coord), c.BirthZone));   // 出生区 = 核心区，棋盘内其余格不属于出生区
-        Assert.Equal(Map.Boards.Length, board.Boards.Length);   // seat-gap-25：棋盘清单含 4 个座位与中立平台（link:1:4 共 8 块；原 10 块平台）
-        Assert.Equal(8, board.Boards.Length);
+        Assert.Equal(Map.Boards.Length, board.Boards.Length);
+        Assert.Equal(6, board.Boards.Length);
         Assert.Equal(0, world.OwnZone);
         BoardPlaceholderView own = Assert.Single(board.Placeholders, p => p.Own);
         Assert.Equal((0, true), (own.Zone, own.Expanded));

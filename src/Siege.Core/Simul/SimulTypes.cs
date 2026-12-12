@@ -106,6 +106,12 @@ public enum SimulRejectKind
 
     /// <summary>挂带入信物：新玩法的带入件开局直接入槽，不挂在单位上（段 A K1；simul-c J2）。</summary>
     RelicNotAllowed,
+
+    /// <summary>新玩法改由多子协同自动改地，单位不能手动携带地形改造指令。</summary>
+    ManualEditNotAllowed,
+
+    /// <summary>非新玩法 8 种专属单位载体类型。</summary>
+    UnsupportedUnitType,
 }
 
 /// <summary>一条校验不通过的原因：类别、涉及的格（批次级原因为 <c>null</c>）与面向玩家的文字。</summary>
@@ -221,8 +227,11 @@ public sealed record SimulPlayerPower(
     BigInteger GroupScore,
     PlayerPower Base)
 {
-    /// <summary>总势力 = 计分领地格数 + 军势之和。</summary>
-    public BigInteger Total => ScoredTerritory.Length + GroupScore;
+    /// <summary>总势力 = 计分领地格数 + 星穹领域额外领地奖励 + 军势之和。</summary>
+    public BigInteger Total => ScoredTerritory.Length + DomainTerritoryBonus + GroupScore;
+
+    /// <summary>星穹领域按域内多子效果数给予己方计分领地格的额外势力奖励（D4，0 时与原式相同）。</summary>
+    public int DomainTerritoryBonus { get; init; }
 }
 
 /// <summary>新玩法的势力快照（全量重算的结果）。</summary>
@@ -315,6 +324,12 @@ public sealed record SimulRoundReport(
 
     /// <summary>下一回合的顺位形成过程（含军旗前移步骤；终局时为 <c>null</c>）。</summary>
     public SimulOrderFormation? NextOrderFormation { get; init; }
+
+    /// <summary>本回合多子协同永久改地去向记录（simul-unit-redesign）。</summary>
+    public ImmutableArray<SimulTerraformOutcome> Terraforms { get; init; } = [];
+
+    /// <summary>本回合结算终算后的动态地图场域层。</summary>
+    public SimulFieldMap? FieldAfter { get; init; }
 }
 
 /// <summary>公开视图里的一名玩家：参赛状态、是否已提交（不含暂放内容）、手牌类型集合与各类型准确数量（v0.1 §6.2 公开构筑）。</summary>
@@ -347,4 +362,7 @@ public sealed record SimulPublicView(
 
     /// <summary>终局清算（simul-c J4）：对局结束后给出当前步骤、待做的选择、奖池名单（败者保留交齐后才固定）与清算报告；对局未结束为 <c>null</c>。</summary>
     public SimulEndgameView? Endgame { get; init; }
+
+    /// <summary>当前盘面对应的动态地图场域层（供 AI 与视图读取）。</summary>
+    public SimulFieldMap? Field { get; init; }
 }

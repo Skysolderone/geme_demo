@@ -50,10 +50,12 @@ public class 按座位视图Tests
         // G1（负责人 2026-10-14 裁决 A，tasks 2.6）：战斗阶段按座位可见的格 = 本战场所含各棋盘外接矩形内的全部格，包括岩石与未架桥深水
         // （否则河流与岩石在视图里成了空缺）；open-map：本战场 = 全图，全部平台都在。Core 视图与表现层的按座位过滤一致。
         // 载体：从 link:1:4 起找第一张"河流主题棋盘里同时有岩石与未架桥深水"的图（seat-gap-25：只在每张图的 4 个出生座位里找，原为前 5 块平台）。
-        (MapData map, int zone) = Enumerable.Range(1, 200).Select(s => LinkMapGenerator.Generate((ulong)s, 4))
-            .SelectMany(m => Enumerable.Range(0, 4).Select(z => (Map: m, Zone: z)))
-            .First(t => t.Map.Boards[t.Zone].Theme == BoardTheme.River && t.Map.Boards[t.Zone].Cells().Any(c => t.Map.SurfaceAt(c) == Surface.Rock));
-        BoardPlate plate = map.BirthBoard(zone);
+        (MapData map, int boardIdx) = Enumerable.Range(1, 500).Select(s => LinkMapGenerator.Generate((ulong)s, 4))
+            .SelectMany(m => Enumerable.Range(0, m.Boards.Length).Select(idx => (Map: m, BoardIdx: idx)))
+            .First(t => t.Map.Boards[t.BoardIdx].Cells().Any(t.Map.TerrainData.IsUnbridgedDeepWater)
+                && t.Map.Boards[t.BoardIdx].Cells().Any(c => t.Map.SurfaceAt(c) == Surface.Rock));
+        BoardPlate plate = map.Boards[boardIdx];
+        int zone = plate.Kind == BoardPlateKind.Birth ? boardIdx : 0;
         Coord[] water = [.. plate.Cells().Where(map.TerrainData.IsUnbridgedDeepWater)];
         // terrain-bonus 段 B（裁决 1）：棋盘里的岩石是可落子的岩石地表（不再是障碍），视图照样给出、地形为可落子。
         Coord[] rocks = [.. plate.Cells().Where(c => map.SurfaceAt(c) == Surface.Rock)];
@@ -116,7 +118,7 @@ public class 按座位视图Tests
         string json = JsonSerializer.Serialize(match.PublishFor(P0), Json);
 
         HashSet<Coord> all = [.. match.Map.Boards.SelectMany(b => b.Cells())];
-        Assert.Equal(452, all.Count);   // 样本口径：link:1:4 四座位 8×8 ×4 + 中立平台 6×7 + 7×7 ×2 + 7×8 = 452 格（seat-gap-25；map-expand-25 十块平台时为 513 格，terrain-density 时为五块 198 格）
+        Assert.Equal(228, all.Count);   // link:1:4 四座位 6×6 ×4 + 中立平台 7×6 ×2 = 228 格
         Assert.All(all, c => Assert.Contains($"\"{c.ToNotation()}\"", json, StringComparison.Ordinal));
         // 全部玩家的势力数值都出现：没有任何 Power 为 null 的玩家。
         Assert.DoesNotContain("\"Power\":null", json, StringComparison.Ordinal);

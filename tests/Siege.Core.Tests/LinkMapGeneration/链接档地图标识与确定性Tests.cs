@@ -131,7 +131,7 @@ public class 链接档地图标识与确定性Tests
         // retire-legacy-maps：仓库根目录改取 TestPaths.RepoRoot()（原 FrontierFixtures.RepoRoot，原样迁出）。
         // Scenario：生成只用地图种子派生的随机源与整数运算——生成器源码不得出现对局种子、时钟、环境与浮点。
         string src = Path.Combine(TestPaths.RepoRoot(), "src", "Siege.Core", "Board", "Maps");
-        string[] files = [Path.Combine(src, "LinkMapGenerator.cs"), Path.Combine(src, "LinkMapGenerator.Themes.cs"), Path.Combine(src, "LinkMapGenerator.Surfaces.cs"), Path.Combine(src, "LinkMapGenerator.Coast.cs"), Path.Combine(src, "LinkMapGenerator.Sites.cs"), Path.Combine(src, "LinkMapId.cs")];   // link-map-terrain：主题地形拆在 .Themes.cs；link-map-surfaces：新地表叠加在 .Surfaces.cs；map-coastline：岸线与内陆要素在 .Coast.cs；relic-sites：信物遗址在 .Sites.cs
+        string[] files = [Path.Combine(src, "LinkMapGenerator.cs"), Path.Combine(src, "LinkMapGenerator.Themes.cs"), Path.Combine(src, "LinkMapGenerator.Surfaces.cs"), Path.Combine(src, "LinkMapGenerator.Coast.cs"), Path.Combine(src, "LinkMapGenerator.Landscape.cs"), Path.Combine(src, "LinkMapId.cs")];
         var banned = new Regex(@"GameSeed|DateTime|Stopwatch|Environment\.TickCount|Random\.Shared|new Random\(|Guid\.NewGuid|\bdouble\b|\bfloat\b|\bdecimal\b|Math\.Round|Math\.Floor|Math\.Ceiling");
         foreach (string file in files)
         {
@@ -172,7 +172,7 @@ public class 链接档地图标识与确定性Tests
         //    对局流程（Siege.Core/Match）不见地图随机源、不直接生成地图、不出现地图种子——它只拿到生成好的 MapData 与标识字符串。
         string core = Path.Combine(TestPaths.RepoRoot(), "src", "Siege.Core");
         string maps = Path.Combine(core, "Board", "Maps");
-        string[] generatorNames = ["MapRandom.cs", "LinkMapGenerator.cs", "LinkMapGenerator.Themes.cs", "LinkMapGenerator.Surfaces.cs", "LinkMapGenerator.Coast.cs", "LinkMapGenerator.Sites.cs", "LinkMapId.cs"];   // map-coastline：岸线流 ForLinkCoast 在 .Coast.cs 消费；relic-sites：遗址流 ForLinkRelicSites 在 .Sites.cs 消费
+        string[] generatorNames = ["MapRandom.cs", "LinkMapGenerator.cs", "LinkMapGenerator.Themes.cs", "LinkMapGenerator.Surfaces.cs", "LinkMapGenerator.Coast.cs", "LinkMapGenerator.Landscape.cs", "LinkMapId.cs"];
         Assert.All(generatorNames, name => Assert.DoesNotContain("GameSeed", File.ReadAllText(Path.Combine(maps, name)), StringComparison.Ordinal));
         // MapRandom.cs 同样禁浮点、时钟与环境（原 生成确定性Tests.生成器源码不含散列次序遍历_浮点_时钟与环境 扫过它；LinkMapGenerator / LinkMapId 由上面「对局种子不影响地图」扫）。
         Assert.DoesNotMatch(
@@ -240,5 +240,23 @@ public class 链接档地图标识与确定性Tests
             Assert.Contains("只接受 link:<地图种子>:<人数>", rejected.Message, StringComparison.Ordinal);
             Assert.Contains(legacy, rejected.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void 大图后缀被拒且旧小图后缀规范化为三段()
+    {
+        // compact-map-redesign D3：四段 `:l` / `:L` 已作废并显式抛 FormatException；旧 `:s` / `:S` 规范化为三段 link:<种子>:<人数>。
+        foreach (string largeId in new[] { "link:1:4:l", "link:9:2:L", "link:123:3:l" })
+        {
+            Assert.Throws<FormatException>(() => LinkMapId.Parse(largeId));
+            Assert.Throws<FormatException>(() => MapCatalog.Resolve(largeId));
+        }
+
+        (ulong seed, int players, MapTier tier) = LinkMapId.Parse("link:7:3:s");
+        Assert.Equal(7UL, seed);
+        Assert.Equal(3, players);
+        Assert.Equal(MapTier.Small, tier);
+        Assert.Equal("link:7:3", LinkMapId.Normalize("link:007:3:s"));
+        Assert.Equal("link:7:3", MapCatalog.Resolve("link:7:3:s").Id);
     }
 }

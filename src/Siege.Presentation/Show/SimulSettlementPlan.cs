@@ -17,6 +17,7 @@ public enum SimulPhaseKind
     Order,
     Placement,
     Conflict,
+    Resonance,
     Capture,
     TerritoryRelic,
     Summary,
@@ -46,7 +47,16 @@ public enum SimulShowCue
     ScoreRoll,
     RankSwap,
     RankingSync,
+    ResonancePulse,
+    TerraformApply,
 }
+
+/// <summary>Phase 2.5：场域共鸣与永久改地演出计划（仅本回合存在实际改地时占 700 ms，否则为空）。</summary>
+public sealed record SimulResonancePlan(
+    int StartMs,
+    int DurationMs,
+    ImmutableArray<SimulTerraformOutcome> Terraforms,
+    SimulFieldOverlayView FieldAfter);
 
 /// <summary>Phase 0：军旗导致的顺位调整单步计划（900 ms）。</summary>
 public sealed record SimulOrderStepPlan(
@@ -209,7 +219,8 @@ public sealed record SimulSettlementPlan(
     int CaptureEndMs,
     SimulTerritoryRelicPlan TerritoryRelic,
     SimulSummaryPlan Summary,
-    SimulRankingSyncPlan RankingSync)
+    SimulRankingSyncPlan RankingSync,
+    SimulResonancePlan? Resonance = null)
 {
     public const int OrderShiftMs = 900;
     public const int SeatGapMs = 500;
@@ -227,6 +238,7 @@ public sealed record SimulSettlementPlan(
     public const int DiceWinMs = 360;
     public const int ClashAttackMs = 840;
     public const int ClashClaimMs = 680;
+    public const int ResonanceMs = 700;
     public const int CaptureGroupMs = 900;
     public const int CaptureStaggerMs = 80;
     public const int TerritoryRelicMs = 800;
@@ -551,6 +563,21 @@ public sealed record SimulSettlementPlan(
 
         int conflictEnd = cursor;
 
+        // Phase 2.5: 场域共鸣与永久改地（仅当本回合存在实际改地时占 700 ms；零改地不插入任何耗时）
+        ImmutableArray<SimulTerraformOutcome> appliedTerraforms =
+            report.Terraforms.IsDefaultOrEmpty ? [] : [.. report.Terraforms.Where(t => t.Applied)];
+        SimulResonancePlan? resonancePlan = appliedTerraforms.IsEmpty
+            ? null
+            : new SimulResonancePlan(
+                cursor,
+                ResonanceMs,
+                appliedTerraforms,
+                report.FieldAfter is { } fieldAfter ? SimulFieldOverlayView.From(fieldAfter) : SimulFieldOverlayView.Empty);
+        if (resonancePlan is not null)
+        {
+            cursor += ResonanceMs;
+        }
+
         // Phase 3: 按顺位围杀 + 孤立自绝
         int captureStart = cursor;
         ImmutableArray<SimulCaptureGroupPlan>.Builder capturePlans = ImmutableArray.CreateBuilder<SimulCaptureGroupPlan>();
@@ -598,7 +625,7 @@ public sealed record SimulSettlementPlan(
         cursor += RankingSyncMs;
         var rankingSync = new SimulRankingSyncPlan(syncStart, RankingSyncMs, summaryRows);
 
-        bool quiet = orderSteps.Count == 0 && waves.Count == 0 && conflictPlans.Count == 0 && capturePlans.Count == 0 && !hasTerritoryRelic;
+        bool quiet = orderSteps.Count == 0 && waves.Count == 0 && conflictPlans.Count == 0 && resonancePlan is null && capturePlans.Count == 0 && !hasTerritoryRelic;
         return new SimulSettlementPlan(
             report.Round,
             quiet,
@@ -619,7 +646,8 @@ public sealed record SimulSettlementPlan(
             captureEnd,
             territoryRelic,
             summaryPlan,
-            rankingSync);
+            rankingSync,
+            resonancePlan);
     }
 
     private static ImmutableDictionary<Coord, Occupant> SnapshotPieces(GameBoard board)

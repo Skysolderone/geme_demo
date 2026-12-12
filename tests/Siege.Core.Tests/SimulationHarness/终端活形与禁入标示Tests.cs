@@ -147,25 +147,24 @@ public class 终端活形与禁入标示Tests
         }
 
         LifeState? arrangedLife = null;
+        // 摆在 M21 东北角（7×6，P26 为林地，P25..S25/R26 为草地高 2，Q26/S26 为两眼靠北东悬崖）。
         void Arrange(MatchFlow match)
         {
-            foreach (string cell in new[] { "Y21", "X21", "W21", "V21", "X22", "V22" })
+            foreach (string cell in new[] { "P26", "P25", "Q25", "R25", "S25", "R26" })
             {
                 match.Board.Place(Coord.Parse(cell), TestMaps.P1, PieceType.Basic);
             }
 
             match.Debug.Recalculate();
-            arrangedLife = LifeShapeReport.Analyze(match.Board).GroupLifeAt(Coord.Parse("Y21"))!.Life;
+            arrangedLife = LifeShapeReport.Analyze(match.Board).GroupLifeAt(Coord.Parse("P25"))!.Life;
         }
 
         var output = new StringWriter();
-        // terrain-barriers 3.1 起载体曾为手写平坦图 FlatMap（link:90003）；map-expand-25 段 A2 改为生成图 link:1:4（见上）。
         MapData map = MapCatalog.Resolve("link:1:4");
-        BoardPlate fifth = map.Boards[4];
-        Assert.Equal(("T16", 6, 7, BoardPlateKind.Public), (fifth.Origin.ToNotation(), fifth.Width, fifth.Height, fifth.Kind));
-        Assert.All(new[] { "Y21", "X21", "W21", "V21", "X22", "Y22", "W22" }, c => Assert.Equal(2, map.HeightAt(Coord.Parse(c))));
-        Assert.All(new[] { "Y21", "X21", "W21", "V21", "X22", "V22", "Y22", "W22" }, c => Assert.Equal(Surface.Grass, map.SurfaceAt(Coord.Parse(c))));
-        Assert.Equal(1, map.HeightAt(Coord.Parse("V22")));
+        BoardPlate fifth = map.Boards[5];
+        Assert.Equal(("M21", 7, 6, BoardPlateKind.Public), (fifth.Origin.ToNotation(), fifth.Width, fifth.Height, fifth.Kind));
+        Assert.All(new[] { "P26", "P25", "Q25", "R25", "S25", "R26", "Q26", "S26" }, c => Assert.Equal(2, map.HeightAt(Coord.Parse(c))));
+        Assert.All(new[] { "P25", "Q25", "R25", "S25", "R26", "Q26", "S26" }, c => Assert.Equal(Surface.Grass, map.SurfaceAt(Coord.Parse(c))));
         Assert.True(MapValidator.Validate(map).IsValid, MapValidator.Validate(map).ToString());
         int exit = PlayCommand.Run(1, 4, 1, AiDifficulty.Standard, new StringReader(script.ToString()), output, map, null, null, null, ContentSet.V1, null, null, Arrange);   // more-pieces-relics：写死内容集 v1
         string text = output.ToString();

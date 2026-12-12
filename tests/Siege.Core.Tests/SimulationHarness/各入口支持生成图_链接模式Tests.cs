@@ -166,7 +166,7 @@ public class 各入口支持生成图_链接模式Tests
         // map-expand-25 段 A2（裁决 R3）：link:1:4 浮空岛 10 块平台、主题可以重复且没有高台，原"五个主题名两两不同"改为去重后恰是四种平台主题。
         // seat-gap-25：map 输出的棋盘行只列 4 个出生座位（河流、栅栏阵 ×3），中立平台的展示由段 B 决定。
         Assert.Equal(4, names.Count);
-        Assert.Equal(new[] { "河流", "栅栏阵", "栅栏阵", "栅栏阵" }, names);
+        Assert.Equal(new[] { "栅栏阵", "栅栏阵", "林地", "栅栏阵" }, names);
         Assert.DoesNotContain("公共信物", output, StringComparison.Ordinal);
         Assert.DoesNotContain("信物格", output, StringComparison.Ordinal);
     }

@@ -16,14 +16,13 @@ namespace Siege.Core.Tests.MapSelection;
 public class 带入面板返回首页Tests
 {
     [Theory]
-    [InlineData("link:424242:3:l", GameMode.Classic, AiDifficulty.Hard)]
-    [InlineData("link:777:2", GameMode.Classic, AiDifficulty.Easy)]
-    [InlineData("link:9001:4", GameMode.Simul, AiDifficulty.Expert)]
-    public void 返回首页选择不变(string id, GameMode mode, AiDifficulty difficulty)
+    [InlineData("link:424242:3", AiDifficulty.Hard)]
+    [InlineData("link:777:2", AiDifficulty.Easy)]
+    [InlineData("link:9001:4", AiDifficulty.Expert)]
+    public void 返回首页选择不变(string id, AiDifficulty difficulty)
     {
         var chosen = new MapSelectModel(1UL);
         chosen.SelectDifficulty(difficulty);
-        chosen.SelectMode(mode);
         Assert.True(chosen.TrySelectId(id));
         chosen.Accept();
         Assert.Equal(id, chosen.Confirm());
@@ -32,9 +31,8 @@ public class 带入面板返回首页Tests
 
         Assert.False(back.IsConfirmed);
         Assert.Equal(id, back.CurrentId);
-        Assert.Equal(mode, back.Mode);
+        Assert.Equal(GameMode.Simul, back.Mode);
         Assert.Equal(difficulty, back.Difficulty);
-        Assert.Equal(mode == GameMode.Simul, back.TierLocked);
         Assert.Equal(string.Empty, back.Notice);
         Assert.Equal(id, back.Confirm());   // 重开的模型已接受，可直接再开局
     }
@@ -42,20 +40,14 @@ public class 带入面板返回首页Tests
     [Fact]
     public void 返回首页后仍可改选()
     {
-        // 新玩法重开后切回经典：尺寸回到切新玩法之前的缺省大图（与首页上直接切换同口径）；人数照常可改。
         var chosen = new MapSelectModel(5UL);
-        chosen.SelectMode(GameMode.Simul);
         chosen.Accept();
         chosen.Confirm();
 
         MapSelectModel back = MapSelectModel.Reopen(chosen);
-        Assert.True(back.SelectMode(GameMode.Classic));
-        Assert.Equal(MapTier.Large, back.Tier);
         Assert.True(back.SelectPlayers(2));
-
-        MapSelectModel again = MapSelectModel.Reopen(chosen);   // 新玩法重开后仍锁小图：点「大」只给提示
-        Assert.False(again.SelectTier(MapTier.Large));
-        Assert.Equal(Labels.SimulTierLocked, again.Notice);
+        Assert.True(back.SubmitSeed("9"));
+        Assert.Equal("link:9:2", back.CurrentId);
     }
 
     [Fact]

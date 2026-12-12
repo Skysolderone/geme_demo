@@ -52,9 +52,9 @@ public static class RelicSites
     public const int UncalibratedSiteGap = 10;
 
     /// <summary>
-    /// 旗心与任一遗址的最小切比雪夫距离（裁决 9）：= 出生平台半径 6 + 1 = 7，锁定时物化的 13×13 出生平台因此永远盖不住遗址。几何推出的规则值，不是校准量。
+    /// 旗心与任一遗址的最小切比雪夫距离（裁决 9，历史常数）。
     /// </summary>
-    public const int FlagClearance = ((LinkMapGenerator.LargeBirthPlateSide - 1) / 2) + 1;
+    public const int FlagClearance = 7;
 
     /// <summary>
     /// 稀有遗址区域的边长（relic-zones 裁决 2），<b>未校准的初值 10</b>（原 20；large-60 随地图缩小）。MUST NOT 大于 <see cref="UncalibratedSiteGap"/>：块内任意两格相距 ≤ 边长 − 1 &lt; 遗址间距，一块里因此至多一处稀有遗址。

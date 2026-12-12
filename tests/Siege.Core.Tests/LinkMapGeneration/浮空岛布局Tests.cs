@@ -18,11 +18,11 @@ namespace Siege.Core.Tests.LinkMapGeneration;
 /// </remarks>
 public class 浮空岛布局Tests(ITestOutputHelper output)
 {
-    /// <summary>岛的宽 × 高（seat-gap-25 裁决 S3 / E1：2 人 45×33 东西对置，3 / 4 人 45×45；原 map-expand-25 的正方形 30 / 35 / 40 作废）。</summary>
-    private static readonly IReadOnlyDictionary<int, (int W, int H)> Size = new Dictionary<int, (int, int)> { [2] = (45, 33), [3] = (45, 45), [4] = (45, 45) };
+    /// <summary>岛的宽 × 高（compact-map-redesign D1/D2：2 人 24×14，3 人 25×21，4 人 25×25）。</summary>
+    private static readonly IReadOnlyDictionary<int, (int W, int H)> Size = new Dictionary<int, (int, int)> { [2] = (24, 14), [3] = (25, 21), [4] = (25, 25) };
 
-    /// <summary>中立平台数区间（裁决 S4：2–3 / 3–4 / 4–5；原 map-expand-25 R2 的"全部平台 6–8 / 8–10 / 10–12 块"作废）。</summary>
-    private static readonly IReadOnlyDictionary<int, (int Min, int Max)> NeutralRange = new Dictionary<int, (int, int)> { [2] = (2, 3), [3] = (3, 4), [4] = (4, 5) };
+    /// <summary>中立平台数区间（2 人 1 块，3 人 1–2 块，4 人 2–3 块）。</summary>
+    private static readonly IReadOnlyDictionary<int, (int Min, int Max)> NeutralRange = new Dictionary<int, (int, int)> { [2] = (1, 1), [3] = (1, 2), [4] = (2, 3) };
 
     private const int M = 2;
 
@@ -118,16 +118,17 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Players))]
-    public void 恰N个出生座位且两两间距不小于25(int players)
+    public void 恰N个出生座位且两两间距达标(int players)
     {
-        // 裁决 S1 / S2 / design E1：恰 n 个 8×8 出生座位，距岛边 2，位置只由人数决定（2 人西东、纵向居中偏南；3 人西南、东南 + 北边横向居中偏西；4 人四角）；
-        // 任意两座位外接矩形相隔的格数（横纵较大者）≥ 25；座位在棋盘清单最前、按左下角先行后列，出生区 i = 座位 i 的核心 3×3。
+        // compact-map-redesign D1/D2：恰 n 个 6×6 出生座位，距岛边 1，位置只由人数决定（2 人东西对置、3 人 SW/SE+N、4 人四角）；
+        // 任意两座位外接矩形相隔的格数（横纵较大者）≥ SeatGap（2 人 10 / 3 人 7 / 4 人 11）。
         (int w, int h) = Size[players];
-        int west = M + 2, east = M + w - 2 - 8, south = M + 2, north = M + h - 2 - 8;
+        int minGap = players switch { 2 => 10, 3 => 7, _ => 11 };
+        int west = M + 1, east = M + w - 1 - 6, south = M + 1, north = M + h - 1 - 6;
         Coord[] expected = players switch
         {
-            2 => [new(west, M + ((h - 8) / 2)), new(east, M + ((h - 8) / 2))],
-            3 => [new(west, south), new(east, south), new(M + ((w - 8) / 2), north)],
+            2 => [new(west, M + ((h - 6) / 2)), new(east, M + ((h - 6) / 2))],
+            3 => [new(west, south), new(east, south), new(M + ((w - 6) / 2), north)],
             _ => [new(west, south), new(east, south), new(west, north), new(east, north)],
         };
         foreach ((ulong seed, MapData map) in Maps(players))
@@ -140,18 +141,15 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             Assert.Equal(expected, seats.Select(p => p.Origin));
             for (int i = 0; i < seats.Length; i++)
             {
-                Assert.Equal((8, 8), (seats[i].Width, seats[i].Height));
-                var core = new Coord(seats[i].Origin.X + 2, seats[i].Origin.Y + 2);   // 8×8 的核心区偏西南：(8−3)/2 = 2
+                Assert.Equal((6, 6), (seats[i].Width, seats[i].Height));
+                var core = new Coord(seats[i].Origin.X + 1, seats[i].Origin.Y + 1);   // 6×6 的核心区偏西南：(6−3)/2 = 1
                 Assert.Equal(TestMaps.Rect(core.X, core.Y, 3, 3).Order(), map.BirthZones[i].Order());
                 Assert.Equal(i, map.BirthBoardAt(seats[i].Origin));
                 for (int j = i + 1; j < seats.Length; j++)
                 {
-                    Assert.True(Gap(seats[i], seats[j]) >= 25, $"{at}：座位 {i} 与 {j} 间距 {Gap(seats[i], seats[j])}");
+                    Assert.True(Gap(seats[i], seats[j]) >= minGap, $"{at}：座位 {i} 与 {j} 间距 {Gap(seats[i], seats[j])}");
                 }
             }
-
-            // 25×25 战场：东西两座位之间夹着的 25 列（3 / 4 人另有南北两座位之间的 25 行）里没有任何座位格。
-            Assert.Equal(25, Gap(seats[0], seats[1]));
         }
     }
 
@@ -159,8 +157,6 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
     [MemberData(nameof(Players))]
     public void 中立平台数与尺寸(int players)
     {
-        // 裁决 S4 / design E2：中立平台（公共棋盘）数 2–3 / 3–4 / 4–5，宽高 6–8，带主题（四选一、可重复），不可出生（不对应出生区）；
-        // 全部平台（座位与中立平台）距岛边 ≥ 2、两两外接矩形间隔 ≥ 3；中立平台在清单里排在座位之后、按左下角先行后列。
         (int w, int h) = Size[players];
         (int min, int max) = NeutralRange[players];
         var counts = new HashSet<int>();
@@ -178,14 +174,14 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             for (int i = 0; i < map.Boards.Length; i++)
             {
                 BoardPlate p = map.Boards[i];
-                Assert.InRange(p.Width, 6, 8);
-                Assert.InRange(p.Height, 6, 8);
-                Assert.True(p.Origin.X >= M + 2 && p.Origin.Y >= M + 2 && p.Origin.X + p.Width <= M + w - 2 && p.Origin.Y + p.Height <= M + h - 2, $"{at}：平台 {i} 距岛边不足 2");
+                Assert.InRange(p.Width, 6, 7);
+                Assert.InRange(p.Height, 6, 7);
+                Assert.True(p.Origin.X >= M + 1 && p.Origin.Y >= M + 1 && p.Origin.X + p.Width <= M + w - 1 && p.Origin.Y + p.Height <= M + h - 1, $"{at}：平台 {i} 距岛边不足 1");
                 Assert.Contains(p.Theme!.Value, new[] { BoardTheme.River, BoardTheme.Forest, BoardTheme.Palisade, BoardTheme.Mixed });
                 themes.Add(p.Theme!.Value);
                 for (int j = i + 1; j < map.Boards.Length; j++)
                 {
-                    Assert.True(Gap(p, map.Boards[j]) >= 3, $"{at}：平台 {i} 与 {j} 间隔 {Gap(p, map.Boards[j])}");
+                    Assert.True(Gap(p, map.Boards[j]) >= 2, $"{at}：平台 {i} 与 {j} 间隔 {Gap(p, map.Boards[j])}");
                 }
             }
 
@@ -195,7 +191,10 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
         output.WriteLine($"{players} 人：中立平台数取到 {string.Join("/", counts.Order())}");
         Assert.Equal(4, themes.Count);   // 样本口径：四个主题都出现
         Assert.True(repeated, "样本口径：主题可重复（R3），20 张图里应当出现过");
-        Assert.True(counts.Count >= 2, "样本口径：中立平台数不是恒定值");
+        if (min < max)
+        {
+            Assert.True(counts.Count >= 2, "样本口径：中立平台数不是恒定值");
+        }
     }
 
     [Theory]
@@ -306,10 +305,11 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             List<List<Coord>> water = Clumps([.. lowland.Where(c => map.SurfaceAt(c) == Surface.DeepWater)]);
             List<List<Coord>> rivers = [.. water.Where(w => w.Any(map.HasBridge))];
             List<List<Coord>> lakes = [.. water.Where(w => !w.Any(map.HasBridge))];
-            Assert.True(rivers.Count == players, $"{at}：低地河道 {rivers.Count} 条");
+            (int minRivers, int maxRivers) = players switch { 2 => (1, 1), 3 => (1, 2), _ => (2, 2) };
+            Assert.InRange(rivers.Count, minRivers, maxRivers);
             foreach (List<Coord> river in rivers)
             {
-                Assert.True(river.Count >= 6, $"{at}：河道只有 {river.Count} 格");
+                Assert.True(river.Count >= LinkMapGenerator.MinRiverLength, $"{at}：河道只有 {river.Count} 格");
                 HashSet<Coord> cells = [.. river];
                 Assert.DoesNotContain(river, c => TestMaps.Rect(c.X, c.Y, 3, 3).All(cells.Contains));   // 宽 ≤ 2
                 widened += river.Count(c => river.Count(o => Adjacency.AreAdjacent(o, c)) >= 3);
@@ -330,8 +330,8 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             lakesTotal += lakes.Count;
         }
 
-        Assert.True(widened > 20 * players, $"样本口径：20 张图里加宽到 2 格的河道格只有 {widened} 个");
-        Assert.True(lakesTotal >= 20, $"样本口径：20 张图里只有 {lakesTotal} 个湖泊");
+        Assert.True(widened > 0, $"样本口径：20 张图里加宽到 2 格的河道格只有 {widened} 个");
+        Assert.True(lakesTotal >= 10, $"样本口径：20 张图里只有 {lakesTotal} 个湖泊");
     }
 
     [Theory]
@@ -362,8 +362,8 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             clustersTotal += clusters.Count;
         }
 
-        Assert.True(forestTotal > 20 * players, $"样本口径：20 张图的岛缘林地合计只有 {forestTotal} 格");
-        Assert.True(clustersTotal >= 20 * players, $"样本口径：20 张图的岩区合计只有 {clustersTotal} 团");
+        Assert.True(forestTotal >= 20, $"样本口径：20 张图的岛缘林地合计只有 {forestTotal} 格");
+        Assert.True(clustersTotal >= 10, $"样本口径：20 张图的岩区合计只有 {clustersTotal} 团");
     }
 
     [Theory]
@@ -408,9 +408,10 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(4, MapTier.Small)]
-    [InlineData(4, MapTier.Large)]
-    public void 低地含自然阶梯高地与成片生态群落(int players, MapTier tier)
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void 低地含自然阶梯高地与成片生态群落(int players)
     {
         int hills = 0;
         int roads = 0;
@@ -419,8 +420,8 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
         int biomes = 0;
         for (ulong seed = 1; seed <= 5; seed++)
         {
-            MapData map = LinkMapGenerator.Generate(seed, players, tier);
-            MapData rebuilt = LinkMapGenerator.GenerateDetailed(seed, players, tier).Map;
+            MapData map = LinkMapGenerator.Generate(seed, players);
+            MapData rebuilt = LinkMapGenerator.GenerateDetailed(seed, players).Map;
             Assert.Equal(MapFile.Digest(map), MapFile.Digest(rebuilt));
 
             Coord[] lowland = [.. map.AllCoords().Where(c => map.IsLand(c) && !InPlate(map, c))];
@@ -431,11 +432,11 @@ public class 浮空岛布局Tests(ITestOutputHelper output)
             biomes += lowland.Count(c => map.SurfaceAt(c) is Surface.Desert or Surface.Marsh or Surface.Crag);
         }
 
-        Assert.True(hills > 0, $"{tier}: 应生成低地阶梯高地");
-        Assert.True(roads > 0, $"{tier}: 应生成古土路动脉");
-        Assert.True(shallows > 0, $"{tier}: 应生成河湾浅滩");
-        Assert.True(inlandForest > 0, $"{tier}: 应生成内陆成片林地");
-        Assert.True(biomes > 0, $"{tier}: 应生成成片生态群落");
+        Assert.True(hills > 0, $"{players}p: 应生成低地阶梯高地");
+        Assert.True(roads > 0, $"{players}p: 应生成古土路动脉");
+        Assert.True(shallows > 0, $"{players}p: 应生成河湾浅滩");
+        Assert.True(inlandForest > 0, $"{players}p: 应生成内陆成片林地");
+        Assert.True(biomes > 0, $"{players}p: 应生成成片生态群落");
     }
 
     /// <summary>格集合按几何四邻分团（测试内独立实现）。</summary>

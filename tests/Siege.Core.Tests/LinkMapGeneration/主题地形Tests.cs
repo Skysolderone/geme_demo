@@ -301,7 +301,7 @@ public class 主题地形Tests(ITestOutputHelper output)
         output.WriteLine($"平台级重抽次数分布（{plates} 块）：{string.Join(" ", histogram.Select(kv => $"{kv.Key}次:{kv.Value}块"))}");
         output.WriteLine($"按主题与尺寸累计重抽：{string.Join("；", byTheme.Where(kv => kv.Value > 0).Select(kv => $"{kv.Key} {kv.Value}"))}");
         Assert.Equal(plates, histogram.Values.Sum());
-        Assert.True(plates >= 60 * 6, $"样本口径：60 张图只数到 {plates} 块平台");
+        Assert.True(plates >= 60 * 3, $"样本口径：60 张图只数到 {plates} 块平台");
     }
 
     [Fact]

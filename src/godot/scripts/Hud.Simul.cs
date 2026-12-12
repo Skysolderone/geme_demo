@@ -83,7 +83,7 @@ public sealed partial class Hud
     }
 
     /// <summary>
-    /// 选座阶段（新玩法开局之前，D6）：现有刷新照常画盘面与座位，这里把中央说明与副标题换成新玩法版——不出现经典规则的终局说明。
+    /// 选座阶段（开局之前）：现有刷新照常画盘面与座位，这里把中央说明与副标题换成同时部署版——不出现经典规则的终局说明。
     /// 在现有 <see cref="Refresh"/> 之后调用。
     /// </summary>
     public void RefreshSimulPickSeat()
@@ -121,7 +121,7 @@ public sealed partial class Hud
         cardsRow.AddThemeConstantOverride("separation", UiTheme.Space2);
         foreach (OwnHandRowView row in own.Rows)
         {
-            HandRowView view = HudPanelRows.HandRow(row, false);
+            HandRowView view = HudPanelRows.HandRow(row, false, simulMode: true);
             bool selected = session.SelectedType == view.Type;
             Button button = view.Kind == ButtonKind.Default ? Ui.Toggle(string.Empty, selected) : Ui.Action(string.Empty, view.Kind);
             button.CustomMinimumSize = new Vector2(HandCardWidthPx, HandCardHeightPx);
@@ -384,7 +384,7 @@ public sealed partial class Hud
         _centerBody.AddChild(ownHead);
         foreach (OwnHandRowView row in own.Rows)
         {
-            _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, Ui.InfoText));
+            _centerBody.AddChild(HandInfoRow(SimulTexts.HandRow(SimulTexts.UnitName(row.Type), row.Count), SimulTexts.UnitEffect(row.Type), Ui.InfoText));
         }
 
         AddStructure(own.Structure);
@@ -401,7 +401,7 @@ public sealed partial class Hud
             _centerBody.AddChild(oppHead);
             foreach (SimulOpponentHandRowView row in opponent.Rows)
             {
-                _centerBody.AddChild(HandInfoRow(row.Text, row.EffectText, ink));
+                _centerBody.AddChild(HandInfoRow(SimulTexts.HandRow(SimulTexts.UnitName(row.Type), row.Count), SimulTexts.UnitEffect(row.Type), ink));
             }
 
             AddStructure(opponent.Structure);

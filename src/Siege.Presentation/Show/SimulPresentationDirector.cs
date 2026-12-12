@@ -102,7 +102,9 @@ public sealed record SimulPresentationState(
     int TerritoryRelicPermille,
     SimulSummaryOverlayState? SummaryOverlay,
     int RankingSyncPermille,
-    ShowMask BoardMask)
+    ShowMask BoardMask,
+    SimulResonancePlan? ActiveResonance = null,
+    int ResonancePermille = 0)
 {
     public static readonly SimulPresentationState Idle = new(
         SimulPhaseKind.None,
@@ -120,7 +122,9 @@ public sealed record SimulPresentationState(
         0,
         null,
         0,
-        ShowMask.Empty);
+        ShowMask.Empty,
+        null,
+        0);
 }
 
 /// <summary>
@@ -312,6 +316,19 @@ public sealed class SimulPresentationDirector
             }
         }
 
+        if (plan.Resonance is { DurationMs: > 0 } res)
+        {
+            if (Crossed(res.StartMs))
+            {
+                cues.Add(SimulShowCue.ResonancePulse);
+            }
+
+            if (Crossed(res.StartMs + (res.DurationMs / 2)))
+            {
+                cues.Add(SimulShowCue.TerraformApply);
+            }
+        }
+
         foreach (SimulCaptureGroupPlan g in plan.CaptureGroups)
         {
             if (Crossed(g.StartMs))
@@ -491,6 +508,16 @@ public sealed class SimulPresentationDirector
         // Phase 2 活跃冲突状态
         SimulActiveConflictState? activeConflict = EvaluateConflict(plan, t);
 
+        // Phase 2.5
+        SimulResonancePlan? activeResonance = plan.Resonance is { DurationMs: > 0 } res
+            && t >= res.StartMs
+            && t < res.StartMs + res.DurationMs
+            ? res
+            : null;
+        int resonancePermille = activeResonance is not null
+            ? RatioPermille(t - activeResonance.StartMs, activeResonance.DurationMs)
+            : 0;
+
         // Phase 3 活跃围杀动画 & 渐隐千分比
         SimulActiveCaptureState? activeCapture = null;
         int captureFade = 0;
@@ -552,7 +579,9 @@ public sealed class SimulPresentationDirector
             trPermille,
             summaryOverlay,
             syncPermille,
-            mask);
+            mask,
+            activeResonance,
+            resonancePermille);
     }
 
     private static SimulActiveConflictState? EvaluateConflict(SimulSettlementPlan plan, int t)
@@ -785,6 +814,13 @@ public sealed class SimulPresentationDirector
             elapsed = t - plan.ConflictStartMs;
             duration = plan.ConflictEndMs - plan.ConflictStartMs;
             return SimulPhaseKind.Conflict;
+        }
+
+        if (plan.Resonance is { DurationMs: > 0 } res && t < res.StartMs + res.DurationMs)
+        {
+            elapsed = t - res.StartMs;
+            duration = res.DurationMs;
+            return SimulPhaseKind.Resonance;
         }
 
         if (t < plan.CaptureEndMs && plan.CaptureEndMs > plan.CaptureStartMs)

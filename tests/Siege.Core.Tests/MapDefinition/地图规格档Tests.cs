@@ -24,7 +24,7 @@ public class 地图规格档Tests
         Assert.Contains("\"Profile\": \"Link\"", json, StringComparison.Ordinal);
         Assert.Equal(MapProfile.Link, restored.Profile);
         Assert.Equal(original.Boards.AsEnumerable(), restored.Boards.AsEnumerable());
-        Assert.Equal(5, restored.Boards.Length);   // seat-gap-25：2 个座位 + 3 块中立平台（原 map-expand-25 的 6 块平台）
+        Assert.Equal(3, restored.Boards.Length);   // compact-map-redesign：2 个 6×6 座位 + 1 块中立平台
         Assert.Equal(original.Id, restored.Id);
         Assert.Equal(original.Width, restored.Width);
         Assert.Equal(original.Height, restored.Height);

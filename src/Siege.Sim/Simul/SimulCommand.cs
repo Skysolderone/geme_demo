@@ -25,7 +25,7 @@ namespace Siege.Sim.Simul;
 internal static class SimulCommand
 {
     internal const string Usage =
-        "  Siege.Sim simul [--seed <对局种子，十进制或 0x 十六进制，缺省 1>] [--players <人数 2–4>] [--map <link:地图种子:人数，只开小图，缺省 link:1:<人数>>]"
+        "  Siege.Sim simul [--seed <对局种子，十进制或 0x 十六进制，缺省 1>] [--players <人数 2–4>] [--map <link:地图种子:人数，缺省 link:1:<人数>>]"
         + " [--rounds <最多跑几个回合，0 = 跑到终局，缺省 0；也接受 --rounds=N>] [--carry <每人带入件数 0–5，缺省 0，不读写档案>]"
         + " [--finish（跑完 --rounds 即按回合上限终局并走完清算，须给 --rounds）] [--out <日志文件，缺省只写控制台>]";
 
@@ -121,7 +121,7 @@ internal static class SimulCommand
                 SimulAiDecision decision = SimulGreedyAi.Play(flow.PublicView(), flow.PrepFor(p));
                 clock.Stop();
                 write($"  {p} 部署 [{string.Join(", ", decision.Placements.Select(Describe))}]"
-                    + $" 征召 [{string.Join(",", decision.Recruited)}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms"
+                    + $" 征召 [{string.Join(",", decision.Recruited.Select(SimulUnitCatalog.DisplayName))}] 评价 {decision.Evaluated} 次 预期 +{decision.ExpectedGain} AI 耗时 {clock.ElapsedMilliseconds} ms"
                     + (decision.RelicMoves.IsEmpty ? string.Empty : $" 换装 [{string.Join(" ", decision.RelicMoves)}]"));
             }
 
@@ -158,9 +158,14 @@ internal static class SimulCommand
                     string chain = e.Steps.IsDefaultOrEmpty
                         ? $"基础 {e.BasePower} + 支援 {e.Support}" + (e.RelicBonus != 0 ? $" + 信物 {e.RelicBonus}" : string.Empty)
                         : string.Join(" → ", e.Steps.Select(s => $"{s.Label}({s.Op} {s.Operand}={s.After})"));
-                    return $"{e.Player} {e.Type} [{chain}] = {e.Power}";
+                    return $"{e.Player} {SimulUnitCatalog.DisplayName(e.Type)} [{chain}] = {e.Power}";
                 }));
                 write($"  冲突 {c.Describe()}（{parts}）");
+            }
+
+            foreach (SimulTerraformOutcome t in report.Terraforms)
+            {
+                write($"  改地 {t.Player} {t.Recipe} [{string.Join(",", t.Anchors.Select(a => a.ToNotation()))}] {t.Op}：{(t.Applied ? "生效" : $"作废（{t.VoidReason}）")}");
             }
 
             foreach (SimulEditOutcome e in report.Edits)
@@ -171,7 +176,13 @@ internal static class SimulCommand
             foreach (SimulCaptureStep step in report.Captures)
             {
                 string who = step.By is { } by ? $"{by} 的顺位" : "孤立自绝";
-                write($"  围杀 {who}：" + (step.Removed.IsEmpty ? "无" : $"移除 {step.Removed.Length} 个单位 [{string.Join(", ", step.Removed)}]"));
+                write($"  围杀 {who}：" + (step.Removed.IsEmpty ? "无" : $"移除 {step.Removed.Length} 个单位 [{string.Join(", ", step.Removed.Select(DescribeCapture))}]"));
+            }
+
+            if (report.FieldAfter is { } fieldAfter
+                && (!fieldAfter.Lines.IsEmpty || !fieldAfter.Sanctuaries.IsEmpty || !fieldAfter.Combos.IsEmpty || !fieldAfter.Auras.IsEmpty))
+            {
+                write($"  场域 连线 {fieldAfter.Lines.Length} 圣域 {fieldAfter.Sanctuaries.Length} 组合 {fieldAfter.Combos.Length} 光环 {fieldAfter.Auras.Length}");
             }
 
             write("  势力 " + string.Join(" ", report.Power.Players
@@ -204,7 +215,9 @@ internal static class SimulCommand
         return flow;
     }
 
-    private static string Describe(Placement p) => p.ToString();
+    private static string Describe(Placement p) => $"{p.Coord.ToNotation()}:{SimulUnitCatalog.DisplayName(p.Type)}";
+
+    private static string DescribeCapture(CapturedStone s) => $"{s.Coord.ToNotation()}:{s.Owner}:{SimulUnitCatalog.DisplayName(s.Type)}";
 
     /// <summary>终局清算（simul-c J5）：全员按 <see cref="SimulEndgameAi"/> 交完选择，写奖池、每人的去向与一行件数摘要。</summary>
     private static void WriteEndgame(SimulFlow flow, Action<string> write)

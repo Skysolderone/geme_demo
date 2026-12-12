@@ -220,7 +220,7 @@ public sealed partial class GameRoot
 
         NewGameChoice choice = NewGameChoice.Of(confirmed);
         ChangeSettings(_settings.Remember(choice));
-        GD.Print($"[settings] 记住新局选择：{choice.Mode} · {choice.Players} 人 · {choice.Tier} · {choice.Difficulty}");
+        GD.Print($"[settings] 记住新局选择：{choice.Mode} · {choice.Players} 人 · {choice.Difficulty}");
     }
 
     private void OpenSettings()
@@ -335,17 +335,6 @@ public sealed partial class GameRoot
             return ($"关闭设置页（设置文件 {(exists ? "存在" : "不存在")}，与进入时{(ok ? "相同" : "不同")}；没有设置存取）", ok);
         }
 
-        if (k == 4)
-        {
-            // 大图：返回首页清空了选格（与换种子 / 人数 / 尺寸同口径），按点击路径再点一次合规格，"开始"重新可用。
-            Coord legal = _session.DemoFlagCell();
-            _selfCheckFlag = legal;
-            _hud.ClickThumbnail(_hud.ThumbnailPixelOf(legal));
-            RefreshViews();
-            bool ok = _pick.Picked == legal && _pick.IsLegal(legal) && _hud.MapStartEnabled && _hud.MapStartText == Labels.PlantAndStart;
-            return ($"返回首页后重新在缩略上点合规格 {legal.ToNotation()}", ok);
-        }
-
         // k == 3：开始 → 带入面板（内存示例档案，不碰档案文件）→ 返回首页。与按钮同一入口：StartMatch / OnSupplyBack。
         MapSelectModel before = _select!;
         string id = before.CurrentId;
@@ -359,7 +348,7 @@ public sealed partial class GameRoot
         OnSupplyBack();
         RefreshViews();
         bool back = Selecting && !Supplying && _hud.MapSelectOpen && !_hud.SupplyOpen && _select!.CurrentId == id && _select.Mode == mode && _select.Difficulty == difficulty
-            && _pick.Picked is null && _pendingFlag is null && _carryStore is null && _session.Match.Map.Id == id;
-        return ($"开始进带入面板（内存示例档案）{(supplied ? "已显示" : "没显示")}，点「返回首页」→ 回到 {_select!.CurrentId}，选格{(_pick.Picked is null ? "已清空" : "残留")}", supplied && back);
+            && _carryStore is null && _session.Match.Map.Id == id;
+        return ($"开始进带入面板（内存示例档案）{(supplied ? "已显示" : "没显示")}，点「返回首页」→ 回到 {_select!.CurrentId}", supplied && back);
     }
 }

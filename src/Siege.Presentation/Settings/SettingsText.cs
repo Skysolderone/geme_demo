@@ -30,9 +30,6 @@ public static class SettingsText
     /// <summary>上次新局人数的键：2–4。</summary>
     public const string LastPlayersKey = "last_players";
 
-    /// <summary>上次新局尺寸的键：<c>large</c> / <c>small</c>。</summary>
-    public const string LastTierKey = "last_tier";
-
     /// <summary>上次新局难度的键：难度名（与 <c>--difficulty=</c> 同一份解析）。</summary>
     public const string LastDifficultyKey = "last_difficulty";
 
@@ -60,7 +57,6 @@ public static class SettingsText
         text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
         Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
-        Line(text, LastTierKey, settings.LastTier is { } tier ? TierCode(tier) : null);
         Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
         Line(text, VsyncKey, settings.Vsync ? null : Bool(false));
         Line(text, WindowSizeKey, settings.HasWindowSize ? $"{settings.WindowWidth.ToString(CultureInfo.InvariantCulture)}x{settings.WindowHeight.ToString(CultureInfo.InvariantCulture)}" : null);
@@ -102,7 +98,7 @@ public static class SettingsText
                 CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
                 LastModeKey => settings with { LastMode = ParseMode(value) },
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
-                LastTierKey => settings with { LastTier = ParseTier(value) },
+                // compact-map-redesign D3：历史 settings.cfg 的 last_tier / tier 键静默忽略，不报错、不写出。
                 LastDifficultyKey => settings with { LastDifficulty = ParseDifficulty(value) },
                 VsyncKey => settings with { Vsync = ParseBool(value) ?? GameSettings.Default.Vsync },
                 WindowSizeKey => ParseWindowSize(settings, value),
@@ -138,13 +134,6 @@ public static class SettingsText
     private static GameMode? ParseMode(string value) =>
         value.Equals("classic", StringComparison.OrdinalIgnoreCase) ? GameMode.Classic
         : value.Equals("simul", StringComparison.OrdinalIgnoreCase) ? GameMode.Simul
-        : null;
-
-    private static string TierCode(MapTier tier) => tier == MapTier.Large ? "large" : "small";
-
-    private static MapTier? ParseTier(string value) =>
-        value.Equals("large", StringComparison.OrdinalIgnoreCase) ? MapTier.Large
-        : value.Equals("small", StringComparison.OrdinalIgnoreCase) ? MapTier.Small
         : null;
 
     private static string Bool(bool value) => value ? "true" : "false";

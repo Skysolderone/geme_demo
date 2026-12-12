@@ -232,8 +232,10 @@ public class 信物刷新接入对局Tests
     {
         // R4 接线：第 4 大回合落位后，当前玩家把子落在一件地图信物上 → 信物挂在新子上（持有者即该子主人），正式结算的势力含其效果，持有件数 +1。
         MatchFlow match = PlayedTo(4);
-        BoardRelic target = match.Board.RelicsOnBoard().First(r => match.LegalRangeFor(match.CurrentPlayer!.Value).Contains(r.Cell));
         PlayerId mover = match.CurrentPlayer!.Value;
+        BoardRelic target = match.Board.RelicsOnBoard().First(r =>
+            match.LegalRangeFor(mover).Contains(r.Cell)
+            && Adjacency.LibertyNeighbors(match.Map, r.Cell).Any(n => match.Board[n].Occupant is null && match.Board.GivesLiberty(n)));
 
         match.PlayTurn(target.Cell.ToNotation());
 

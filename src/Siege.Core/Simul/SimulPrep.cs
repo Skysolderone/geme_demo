@@ -22,11 +22,17 @@ public sealed class SimulPrep
 
     public PlayerId Player { get; }
 
+    /// <summary>本人已锁定的出生座位编号（未锁定时为 0）。</summary>
+    public int BirthZone => _flow.BirthZoneOf(Player) ?? 0;
+
     /// <summary>本回合是否已提交。</summary>
     public bool IsSubmitted => _flow.SeatOf(Player).Submitted;
 
     /// <summary>当前暂放（按暂放先后）。</summary>
     public ImmutableArray<Placement> Placements => [.. _flow.SeatOf(Player).Staged];
+
+    /// <summary>基于本人当前暂放与可选悬停计算多子场域及改地蓝图差异，零副作用。</summary>
+    public SimulBlueprintDiff PreviewBlueprint(Placement? hover = null) => _flow.PreviewBlueprint(Player, hover);
 
     /// <summary>私有手牌视图。</summary>
     public HandPrivateView Hand() => _flow.Hands.PrivateViewOf(Player);

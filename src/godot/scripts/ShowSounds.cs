@@ -77,6 +77,8 @@ public partial class ShowSounds : Node
         (SimulShowCue.ScoreRoll, Wave.Triangle, 660, 880, 110, 24, 0.38),
         (SimulShowCue.RankSwap, Wave.Sine, 783.99, 1046.5, 180, 12, 0.44),
         (SimulShowCue.RankingSync, Wave.Sine, 523.25, 783.99, 220, 10, 0.44),
+        (SimulShowCue.ResonancePulse, Wave.Sine, 440, 659.25, 220, 9, 0.44),
+        (SimulShowCue.TerraformApply, Wave.Triangle, 330, 523.25, 240, 10, 0.50),
     ];
 
     private static readonly (RecruitRevealCue Cue, Wave Wave, double StartHz, double EndHz, int DurationMs, double DecayPerSecond, double Gain)[] RecruitVoiceSpecs =

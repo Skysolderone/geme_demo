@@ -58,7 +58,7 @@ TBD - created by archiving change add-board-core. Update Purpose after archive.
 
 链接档的棋盘清单规则 SHALL 先于其余各条执行；任一条不通过即报出，其余各条照常执行、失败一并报出（与现行实现一致）（link-map-terrain 裁决 M1 / M4–M7）：
 
-- 出生棋盘宽与高各在 6–7 之间（terrain-density 裁决 K1），且带一个主题，5 块的主题两两不同；
+- 出生棋盘边长固定为 6（紧凑 `6×6` 出生座位），中立平台边长为 6–7，且带一个主题；
 - 外圈每格高度 0、可落子、地表为草地或林地，外圈相关的边上没有栅栏；河流、高台主题的隔断线两端经过的外圈格除外（terrain-barriers 裁决 H4）；棋盘内若有横穿棋盘的隔断线（整列 / 整行深水或高 ≥ 1 的山脊），它 MUST 恰有 1 处通道（河道恰 1 座桥、山脊恰 1 格高 1 坡口），两侧除通道外无气边（实施修订 J5：校验器不要求一定有隔断线，由生成器保证）；
 - 核心区 9 格都是高度 0 的草地，没有障碍、深水与桥，两端都在核心区内的边上没有栅栏，且核心区恰等于该棋盘的出生区；
 - 荒漠、沼泽、岩台与浅滩只许出现在中间带，每块出生棋盘至多 4 格（负责人 2026-10-20 裁决 E5；原"棋盘内没有新地表"随 `link-map-surfaces` 放开）；
@@ -164,8 +164,8 @@ TBD - created by archiving change add-board-core. Update Purpose after archive.
 - **THEN** 导出文件不含棋盘清单字段，读回后清单为空
 
 #### Scenario: 出生区是出生棋盘的核心区
-- **WHEN** 检查一张链接档初始地图上宽 7、高 6 的第 2 块出生棋盘（terrain-density 后边长 6–7，原算例宽 7、高 8 已生成不出；负责人 2026-10-22 裁决 N5）
-- **THEN** 出生区 2 恰是该棋盘西起第 3–5 列、南起第 2–4 行这 9 格
+- **WHEN** 检查一张紧凑链接档地图上的 `6×6` 出生座位
+- **THEN** 该出生区恰是其居中偏西南 `3×3` 核心区这 9 格
 
 #### Scenario: 主题读写往返
 - **WHEN** 把 `link:1` 的初始地图导出为文件再读入
@@ -179,7 +179,7 @@ TBD - created by archiving change add-board-core. Update Purpose after archive.
 - **WHEN** 给一张手写测试夹具地图补上与出生区一致的棋盘清单，前后两次在相同种子下执行同一组批次
 - **THEN** 每一步的盘面、提子与势力值逐项相同
 
-#### Scenario: 信物遗址清单读写往返
-- **WHEN** 把一张大图导出为文件再读入；把一张小图导出为文件
-- **THEN** 大图文件含遗址清单字段（每项格 + 档位 `Rare` / `Common`），读回后清单逐项相同、摘要相同，档位写成别的取值拒绝加载并指出该项；小图文件没有该字段，读回后清单为空（relic-sites 裁决 6；清单的数量 / 位置 / 距离规则在 `link-map-generation`「大图信物遗址」）
+#### Scenario: 含旧版信物遗址清单的地图文件被拒
+- **WHEN** 读入一张包含 `Tier = Large` 或非空 `RelicSites` 的地图文件
+- **THEN** 系统显式抛出 `FormatException` 拒绝加载；导出的紧凑地图文件不含 `Tier` 与 `RelicSites` 字段
 

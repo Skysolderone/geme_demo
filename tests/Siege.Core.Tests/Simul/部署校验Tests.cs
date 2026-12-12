@@ -204,17 +204,17 @@ public sealed class 部署校验Tests
     }
 
     [Fact]
-    public void 改造只有匠人能带且按回合开始地形判定()
+    public void 拒绝手动携带旧版地形改造指令与非法载体类型()
     {
-        SimulFlow flow = Started(2, terrain: Forest("G5"), extra: [(PieceType.Artisan, 2)]);
+        SimulFlow flow = Started(2, terrain: Forest("G5"), extra: [(PieceType.Artisan, 2), (PieceType.Chain, 1)]);
         SimulPrep prep = flow.PrepFor(P0);
-        prep.Stage(Unit("F5", PieceType.Basic, TerrainEdit.Burn(Coord.Parse("G5"))));
-        Assert.True(prep.Check().Has(SimulRejectKind.EditNotArtisan));
+        prep.Stage(Unit("F5", PieceType.Artisan, TerrainEdit.Burn(Coord.Parse("G5"))));
+        Assert.True(prep.Check().Has(SimulRejectKind.ManualEditNotAllowed));
 
-        prep.ChangeType(Coord.Parse("F5"), PieceType.Artisan);
+        prep.SetEdit(Coord.Parse("F5"), null);
         Assert.True(prep.Check().IsValid, prep.Check().FirstReason);
 
-        prep.SetEdit(Coord.Parse("F5"), TerrainEdit.Burn(Coord.Parse("F6")));   // F6 不是林地
-        Assert.True(prep.Check().Has(SimulRejectKind.EditIllegal));
+        prep.ChangeType(Coord.Parse("F5"), PieceType.Chain);
+        Assert.True(prep.Check().Has(SimulRejectKind.UnsupportedUnitType));
     }
 }

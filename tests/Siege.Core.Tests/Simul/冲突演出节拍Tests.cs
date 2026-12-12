@@ -58,13 +58,13 @@ public sealed class 冲突演出节拍Tests
     [Fact]
     public void 冲突文字与飘字转录战力与骰点()
     {
-        // E1：P0 3 : P1 2，P0 胜，不掷骰。
+        // E1（盾卫基础 2）：P0 4 : P1 3，P0 胜，不掷骰。
         SimulFlow e1 = 同格冲突Tests.E1();
         SimulConflict plain = Assert.Single(e1.ResolveRound().Conflicts);
-        Assert.Equal($"E5 冲突：{Labels.Player(P0)} 3 : {Labels.Player(P1)} 2，{Labels.Player(P0)} 胜", Labels.SimulConflictBanner(plain));
-        Assert.StartsWith("3 : 2 ", Labels.SimulConflictCallout(plain), StringComparison.Ordinal);
+        Assert.Equal($"E5 冲突：{Labels.Player(P0)} 4 : {Labels.Player(P1)} 3，{Labels.Player(P0)} 胜", Labels.SimulConflictBanner(plain));
+        Assert.StartsWith("4 : 3 ", Labels.SimulConflictCallout(plain), StringComparison.Ordinal);
 
-        // E4：2 : 2 : 1，掷骰 3 : 3 → 5 : 2，P0 胜。
+        // E4（盾卫基础 2）：3 : 3 : 2，掷骰 3 : 3 → 5 : 2，P0 胜。
         SimulFlow e4 = Started(3, f =>
         {
             f.Debug.Stones(P0, "D5");
@@ -75,7 +75,7 @@ public sealed class 冲突演出节拍Tests
         e4.Submit(P2, "E5");
         SimulConflict diced = Assert.Single(e4.ResolveRound().Conflicts);
         Assert.Equal(
-            $"E5 冲突：{Labels.Player(P0)} 2 : {Labels.Player(P1)} 2 : {Labels.Player(P2)} 1，掷骰 3 : 3 → 5 : 2，{Labels.Player(P0)} 胜",
+            $"E5 冲突：{Labels.Player(P0)} 3 : {Labels.Player(P1)} 3 : {Labels.Player(P2)} 2，掷骰 3 : 3 → 5 : 2，{Labels.Player(P0)} 胜",
             Labels.SimulConflictBanner(diced));
         Assert.StartsWith("掷骰 5 : 2 ", Labels.SimulConflictCallout(diced), StringComparison.Ordinal);
 

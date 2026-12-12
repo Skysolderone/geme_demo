@@ -9,6 +9,7 @@ using Siege.Core.PieceRelics;
 using Siege.Core.Recruit;
 using Siege.Core.Scoring;
 using Siege.Core.Simul;
+using Siege.Presentation.Hand;
 using Siege.Presentation.Hud;
 using Siege.Presentation.Recruit;
 using Siege.Presentation.Show;
@@ -37,13 +38,9 @@ public sealed class SimulSession
     }
 
     /// <summary>
-    /// 开局（A3 裁决 D6）：本机是玩家 1（P0），在 3D 场景里点中的出生座位 <paramref name="zone"/> 即本机的选择，其余玩家经 flag-pick 盲选（座位互斥），锁定后进入第 1 回合。
-    /// 人数 = 地图人数；只开小图（规则层建局时校验）。
+    /// 小图开局（A3 裁决 D6）：本机是玩家 1（P0），在 3D 场景里点中的出生座位 <paramref name="zone"/> 即本机的选择，其余玩家经 flag-pick 盲选（座位互斥），锁定后进入第 1 回合。
+    /// 人数 = 地图人数。
     /// </summary>
-    /// <param name="carry">本机的带入清单（simul-c C3：带入带出开启时来自带入面板，可为空清单）；AI 经 <see cref="RelicCarryAi.ForHumanMatch"/> 带同等件数（M2）。<c>null</c> 即带入带出关闭。</param>
-    /// <param name="drawAll">只给无人值守探针（<c>--simul-carry=K</c>）：全员（本机也算 AI）按 <see cref="RelicCarryAi.Draw"/> 各带入 K 件，不读写档案；与 <paramref name="carry"/> 互斥。</param>
-    /// <param name="roundCap">回合上限（<c>--simul-finish</c> 与带档案的 <c>--simul-check</c> 用）；<c>null</c> 即缺省。</param>
-    /// <remarks>三个参数都不给时对局配置与引入带入之前相同（逐步相同）。</remarks>
     public static SimulSession Start(
         MapData map,
         ulong seed,
@@ -54,6 +51,20 @@ public sealed class SimulSession
         ImmutableArray<int?>? carrySlots = null)
     {
         ArgumentNullException.ThrowIfNull(map);
+        (PlayerId[] players, PlayerId me, GameSeed gameSeed, SimulOptions? options) = BuildConfig(map, seed, carry, drawAll, roundCap, carrySlots);
+        SimulFlow flow = SimulFlow.Create(map, gameSeed, players, options);
+        flow.PlantPrototype((me, zone));
+        return new SimulSession(flow, me, seed);
+    }
+
+    private static (PlayerId[] Players, PlayerId Me, GameSeed GameSeed, SimulOptions? Options) BuildConfig(
+        MapData map,
+        ulong seed,
+        RelicLoadout? carry,
+        int drawAll,
+        int? roundCap,
+        ImmutableArray<int?>? carrySlots = null)
+    {
         if (carry is not null && drawAll > 0)
         {
             throw new ArgumentException("本机带入与全员按 AI 抽取带入不能同时给出。", nameof(drawAll));
@@ -79,9 +90,7 @@ public sealed class SimulSession
             };
         }
 
-        SimulFlow flow = SimulFlow.Create(map, gameSeed, players, options);
-        flow.PlantPrototype((me, zone));
-        return new SimulSession(flow, me, seed);
+        return (players, me, gameSeed, options);
     }
 
     /// <summary>本机玩家。</summary>
@@ -135,7 +144,49 @@ public sealed class SimulSession
     public bool RecruitOpen { get; private set; }
 
     /// <summary>盲盒征召与回合开始横幅控制器（2026-11-21-clash-recruit-reveal-design.md）。</summary>
-    public RecruitRevealController RecruitReveal { get; } = new();
+    public RecruitRevealController RecruitReveal { get; } = new(CardQualityResolver.ForSimul());
+
+    /// <summary>当前权威盘面对应的只读场域投影层。</summary>
+    public SimulFieldOverlayView Field => Payload.Field;
+
+    /// <summary>按当前暂放与可选悬停格推导的蓝图差异（仅消费 Core 纯计算结果，不触规则）。</summary>
+    public SimulBlueprintDiff BlueprintForHover(Coord? hoverCell)
+    {
+        if (!CanEdit)
+        {
+            return SimulBlueprintDiff.Empty;
+        }
+
+        if (hoverCell is { } cell && DeployableCells.Contains(cell) && Staged.All(p => p.Coord != cell))
+        {
+            PieceType? hoverType = PickHoverType();
+            if (hoverType is { } t)
+            {
+                return Prep.PreviewBlueprint(new Placement(cell, t));
+            }
+        }
+
+        return Staged.IsEmpty ? SimulBlueprintDiff.Empty : Payload.Blueprint;
+    }
+
+    private PieceType? PickHoverType()
+    {
+        HandPrivateView hand = World.OwnHand;
+        if (SelectedType is { } sel && hand.CountOf(sel) > Staged.Count(p => p.Type == sel))
+        {
+            return sel;
+        }
+
+        foreach (PieceType type in hand.Types)
+        {
+            if (hand.CountOf(type) > Staged.Count(p => p.Type == type))
+            {
+                return type;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>本机的征召面板；没打开过（或不在准备中）为 <c>null</c>。</summary>
     public RecruitPanelView? RecruitPanel => CanEdit && Prep.HandPhase == TurnPhase.Recruit ? Prep.Panel() : null;

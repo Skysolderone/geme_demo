@@ -43,6 +43,12 @@ public sealed record SimulViewerPayload(
 
     /// <summary>只剩 1 口气且非活形的濒危整体单位（v0.1 §4.2 最后退路威胁警告）。</summary>
     public ImmutableArray<(Coord Cell, PlayerId Owner)> UrgentThreatCells { get; init; } = [];
+
+    /// <summary>当前盘面的动态地图场域投影（供表现层直接画光带、圣域与光环）。</summary>
+    public SimulFieldOverlayView Field { get; init; } = SimulFieldOverlayView.Empty;
+
+    /// <summary>观察者本人当前暂放产生的蓝图差异；已提交或非准备阶段为空。</summary>
+    public SimulBlueprintDiff Blueprint { get; init; } = SimulBlueprintDiff.Empty;
 }
 
 /// <summary>
@@ -80,6 +86,7 @@ public static class SimulProjection
         PowerSnapshot? power = flow.Power is { } p ? Corrected(p) : null;
         LifeShapeReport life = LifeShapeReport.Analyze(board);
         ImmutableArray<GroupLiberties> liberties = LibertySnapshot.Compute(board);
+        SimulFieldMap field = flow.Field;
         ImmutableArray<PlayerFlowState> players = [.. flow.Players.Select(id => StateOf(flow, id))];
         var view = new MatchPublicView(
             board.BaseMap.Id,
@@ -104,8 +111,8 @@ public static class SimulProjection
         {
             RoundCap = flow.RoundCap,
             ScoringVersion = flow.Options.ScoringVersion,
-            Tier = MapTier.Small,
-            RoundCapIsDefault = flow.RoundCap == MatchOptions.DefaultRoundCapFor(MapTier.Small),
+            Tier = board.BaseMap.Tier,
+            RoundCapIsDefault = flow.RoundCap == MatchOptions.DefaultRoundCapFor(board.BaseMap.Tier),
         };
 
         var supplement = new PublicSupplement(serialized, flow.Round, liberties, Structures(flow), CurrentOrderReport: null, NextOrderForecast: null);
@@ -134,9 +141,9 @@ public static class SimulProjection
         }
 
         var urgent = new SortedDictionary<Coord, PlayerId>();
-        foreach (GroupLiberties g in liberties)
+        foreach (Group g in SimulCaptureResolver.EffectiveGroups(board, field))
         {
-            if (g.Count != 1 || g.Stones.IsEmpty)
+            if (g.Stones.IsEmpty || SimulCaptureResolver.EffectiveLiberties(board, field, g).Length != 1)
             {
                 continue;
             }
@@ -152,12 +159,16 @@ public static class SimulProjection
             }
         }
 
+        SimulBlueprintDiff blueprint = preparing ? flow.PreviewBlueprint(viewer) : SimulBlueprintDiff.Empty;
+
         return new SimulViewerPayload(viewer, view, supplement, flow.Hands.PrivateViewOf(viewer), preview, check, zones)
         {
             Relics = relics,
             PublicHandCounts = handCounts,
             LockedTerritory = lockedBuilder.ToImmutable(),
             UrgentThreatCells = [.. urgent.Select(kv => (kv.Key, kv.Value))],
+            Field = SimulFieldOverlayView.From(field),
+            Blueprint = blueprint,
         };
     }
 
@@ -221,8 +232,8 @@ public static class SimulProjection
     ];
 
     /// <summary>
-    /// 本人暂放的预演：只装暂放、手牌消耗、部署上限与匠人的可改造目标（按回合开始盘面与改造范围），合法性取新玩法校验；
-    /// 不预测提子与势力变化（新玩法要等揭晓才知道冲突结果）。<see cref="BatchPreview.IsPass"/> 恒为 <c>false</c>：0 枚不撤销征召，不能触发现有的"Pass 撤销征召"警示。
+    /// 本人暂放的预演：只装暂放、手牌消耗与部署上限，合法性取新玩法校验；
+    /// 新玩法改由多子协同自动改地，不预测提子与冲突结果。<see cref="BatchPreview.IsPass"/> 恒为 <c>false</c>。
     /// </summary>
     private static BatchPreview Preview(SimulFlow flow, PlayerId viewer, SimulFlow.Seat seat, SimulBatchCheck check)
     {
@@ -233,16 +244,7 @@ public static class SimulProjection
             .. placements.GroupBy(p => p.Type).OrderBy(g => g.Key).Select(g => new HandCost(g.Key, g.Count(), hand.CountOf(g.Key))),
         ];
 
-        GameBoard s0 = flow.RoundStartBoard;
-        IReadOnlySet<Coord>? scope = null;
-        ImmutableArray<EditOutlook>.Builder edits = ImmutableArray.CreateBuilder<EditOutlook>();
-        foreach (Placement p in placements.Where(p => p.Type == TerrainEditRules.EditorType))
-        {
-            scope ??= PublicRules.EditScope(s0, seat.BirthZone!.Value, flow.Round);
-            edits.Add(new EditOutlook(p.Coord, p.Edit, TerrainEditRules.LegalTargets(s0.Map, p.Coord, scope)));
-        }
-
         return new BatchPreview(viewer, check.IsValid, IsPass: false, Failure: null, placements, costs, flow.DeployLimitOf(viewer),
-            [], [], [], [], edits.ToImmutable());
+            [], [], [], [], []);
     }
 }

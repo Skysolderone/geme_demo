@@ -41,6 +41,13 @@ public static class SimulGreedyAi
     /// <summary>选点时中立信物来源格的固定加分（势力单位），<b>未校准的初值 2</b>（simul-b J6：只记录，不调）。</summary>
     public const int UncalibratedRelicCellBonus = 2;
 
+    /// <summary>选点时形成多子地图效果与永久改地的未校准引导加分（simul-unit-redesign Stage 2）。</summary>
+    internal const int UncalibratedLineBonus = 2;
+    internal const int UncalibratedSanctuaryBonus = 4;
+    internal const int UncalibratedComboBonus = 2;
+    internal const int UncalibratedAuraBonus = 3;
+    internal const int UncalibratedTerraformBonus = 3;
+
     /// <summary>装槽优先级（J6）：军旗 &gt; 号令 &gt; 战鼓 &gt; 望台 &gt; 百变。数小者优先。</summary>
     internal static int EquipPriority(RelicKind kind) => kind switch
     {
@@ -72,14 +79,20 @@ public static class SimulGreedyAi
         ImmutableArray<PieceType> recruited = Recruit(prep);
 
         GameBoard s0 = view.Board;
+        SimulFieldMap baseField = view.Field ?? SimulFieldMap.Empty;
+        var baseLines = baseField.Lines.Where(l => l.Owner == me).ToHashSet();
+        var baseSanctuaries = baseField.Sanctuaries.Where(s => s.Owner == me).ToHashSet();
+        var baseCombos = baseField.Combos.Where(c => c.Owner == me).ToHashSet();
+        var baseAuras = baseField.Auras.Where(a => a.Owner == me).ToHashSet();
+
         IReadOnlyDictionary<PlayerId, PlayerStatus> roster = view.Seats.ToImmutableSortedDictionary(s => s.Player, s => s.Status);
         ImmutableArray<Coord> deployable = prep.DeployableCells();
         ImmutableHashSet<Coord> relicCells = [.. view.Relics.OnMap.Where(r => r.Holder is null).Select(r => r.Cell).Where(deployable.Contains)];
-        ImmutableArray<Coord> candidates = [.. Candidates(s0, deployable).Union(relicCells).Order()];
+        ImmutableArray<Coord> candidates = [.. Candidates(s0, me, deployable).Union(relicCells).Order()];
         int limit = prep.DeployLimit;
         prep.Clear();
 
-        BigInteger start = PowerAfter(view, roster, me, []);
+        BigInteger start = EvaluateMove(view, roster, prep, [], me, baseLines, baseSanctuaries, baseCombos, baseAuras, relicCells).Power;
         BigInteger current = start;
         int evaluated = 0;
         while (prep.Placements.Length < limit)
@@ -93,7 +106,7 @@ public static class SimulGreedyAi
             // 代表类型：剩余最多的类型（同数按枚举序）。先用它给候选格排序，选定格后再比较各类型。
             PieceType probe = stock.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).First().Key;
             ImmutableArray<Placement> staged = prep.Placements;
-            var scored = new List<(Coord Cell, BigInteger Gain)>();
+            var scored = new List<(Coord Cell, BigInteger Score)>();
             foreach (Coord c in candidates)
             {
                 if (staged.Any(p => p.Coord == c))
@@ -101,15 +114,17 @@ public static class SimulGreedyAi
                     continue;
                 }
 
-                BigInteger bonus = relicCells.Contains(c) ? UncalibratedRelicCellBonus : BigInteger.Zero;
-                scored.Add((c, PowerAfter(view, roster, me, [.. staged, new Placement(c, probe)]) - current + bonus));
+                var candidate = new Placement(c, probe);
+                (BigInteger nextPower, BigInteger bonus) = EvaluateMove(
+                    view, roster, prep, [.. staged, candidate], me, baseLines, baseSanctuaries, baseCombos, baseAuras, relicCells);
+                scored.Add((c, nextPower - current + bonus));
                 evaluated++;
             }
 
             Coord? chosen = null;
-            foreach ((Coord cell, BigInteger gain) in scored.OrderByDescending(s => s.Gain).ThenBy(s => s.Cell))
+            foreach ((Coord cell, BigInteger score) in scored.OrderByDescending(s => s.Score).ThenBy(s => s.Cell))
             {
-                if (gain <= BigInteger.Zero)
+                if (score <= BigInteger.Zero)
                 {
                     break;
                 }
@@ -129,27 +144,42 @@ public static class SimulGreedyAi
                 break;
             }
 
-            // 在选定格上比较手里各类型（同增量按枚举序）。
-            PieceType best = probe;
-            BigInteger bestPower = PowerAfter(view, roster, me, prep.Placements);
+            // 在选定格上比较手里各类型（兼顾势力与多子协同引导，同时确保最终势力不倒扣）。
+            PieceType? best = null;
+            BigInteger bestScore = BigInteger.Zero;
+            BigInteger bestPower = current;
             foreach (PieceType type in stock.Keys.Order())
             {
-                if (type == probe)
+                prep.ChangeType(at, type);
+                evaluated++;
+                if (!prep.Check().IsValid)
                 {
                     continue;
                 }
 
-                prep.ChangeType(at, type);
-                BigInteger power = prep.Check().IsValid ? PowerAfter(view, roster, me, prep.Placements) : BigInteger.MinusOne;
-                evaluated++;
-                if (power > bestPower || (power == bestPower && type < best))
+                (BigInteger nextPower, BigInteger nextBonus) = EvaluateMove(
+                    view, roster, prep, prep.Placements, me, baseLines, baseSanctuaries, baseCombos, baseAuras, relicCells);
+                if (nextPower < current)
+                {
+                    continue;
+                }
+
+                BigInteger nextScore = nextPower - current + nextBonus;
+                if (nextScore > BigInteger.Zero && (best is null || nextScore > bestScore || (nextScore == bestScore && type < best.Value)))
                 {
                     best = type;
-                    bestPower = power;
+                    bestScore = nextScore;
+                    bestPower = nextPower;
                 }
             }
 
-            prep.ChangeType(at, best);
+            if (best is not { } pickedType)
+            {
+                prep.Unstage(at);
+                break;
+            }
+
+            prep.ChangeType(at, pickedType);
             current = bestPower;
         }
 
@@ -224,12 +254,15 @@ public static class SimulGreedyAi
         return worst is not null && EquipPriority(worst.Kind) > EquipPriority(relic.Kind) ? worst.Slot : null;
     }
 
-    /// <summary>征召：按基础战力从高到低（同值按面板下标）逐个选取可选的候选，选满免费选取数为止。</summary>
+    /// <summary>征召：按盲盒品质与基础战力从高到低（同值按面板下标）逐个选取可选的候选，选满免费选取数为止。</summary>
     private static ImmutableArray<PieceType> Recruit(SimulPrep prep)
     {
         RecruitPanelView panel = prep.HandPhase == TurnPhase.Recruit ? prep.Panel() : prep.EnterRecruit();
         var picked = ImmutableArray.CreateBuilder<PieceType>();
-        foreach (RecruitCandidateView candidate in panel.Candidates.OrderByDescending(c => SimulRules.BasePower(c.Type)).ThenBy(c => c.Index))
+        foreach (RecruitCandidateView candidate in panel.Candidates
+            .OrderByDescending(c => (int)SimulUnitCatalog.RarityOf(SimulUnitCodec.FromCarrier(c.Type)))
+            .ThenByDescending(c => SimulUnitCatalog.BaseConflictPower(c.Type))
+            .ThenBy(c => c.Index))
         {
             RecruitPanelView now = prep.Panel();
             if (now.PicksMade >= now.FreePickCount)
@@ -247,8 +280,8 @@ public static class SimulGreedyAi
         return picked.ToImmutable();
     }
 
-    /// <summary>候选格：可部署格中离任一单位切比雪夫距离 ≤ <see cref="CandidateReach"/> 的格；附近一个单位都没有时取全部可部署格。坐标序。</summary>
-    private static ImmutableArray<Coord> Candidates(GameBoard s0, ImmutableArray<Coord> deployable)
+    /// <summary>候选格：可部署格中离任一单位切比雪夫距离 ≤ <see cref="CandidateReach"/> 的格，加上同排同列距己方单位 ≤ 4 格的直线延伸格；附近无单位时取全部可部署格。</summary>
+    private static ImmutableArray<Coord> Candidates(GameBoard s0, PlayerId me, ImmutableArray<Coord> deployable)
     {
         ImmutableArray<Coord> near =
         [
@@ -267,10 +300,49 @@ public static class SimulGreedyAi
                     }
                 }
 
+                for (int d = CandidateReach + 1; d <= 4; d++)
+                {
+                    if ((c.X - d >= 0 && s0[new Coord(c.X - d, c.Y)].Occupant is { Owner: var o1 } && o1 == me)
+                        || (c.X + d < s0.Width && s0[new Coord(c.X + d, c.Y)].Occupant is { Owner: var o2 } && o2 == me)
+                        || (c.Y - d >= 0 && s0[new Coord(c.X, c.Y - d)].Occupant is { Owner: var o3 } && o3 == me)
+                        || (c.Y + d < s0.Height && s0[new Coord(c.X, c.Y + d)].Occupant is { Owner: var o4 } && o4 == me))
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }),
         ];
         return near.IsEmpty ? deployable : near;
+    }
+
+    /// <summary>单次推演 <paramref name="placements"/> 后的新玩法势力与多子场域/改地/抢点引导分（避免重复克隆盘面）。</summary>
+    private static (BigInteger Power, BigInteger Bonus) EvaluateMove(
+        SimulPublicView view,
+        IReadOnlyDictionary<PlayerId, PlayerStatus> roster,
+        SimulPrep prep,
+        IReadOnlyList<Placement> placements,
+        PlayerId me,
+        HashSet<SimulLineEffect> baseLines,
+        HashSet<SimulSanctuaryEffect> baseSanctuaries,
+        HashSet<SimulComboEffect> baseCombos,
+        HashSet<SimulAuraEffect> baseAuras,
+        ImmutableHashSet<Coord> relicCells)
+    {
+        (GameBoard board, SimulFieldMap field, int appliedTerraforms) =
+            SimulRules.ProjectAloneWithDetails(view.Board, me, placements, prep.BirthZone, view.Round);
+        BigInteger power = SimulPowerCalculator.Compute(board, LifeShapeReport.Analyze(board), roster, view.ScoringVersion, field).Of(me).Total;
+
+        BigInteger bonus = placements.Count > 0 && relicCells.Contains(placements[^1].Coord)
+            ? UncalibratedRelicCellBonus
+            : BigInteger.Zero;
+        bonus += field.Lines.Count(l => l.Owner == me && !baseLines.Contains(l)) * UncalibratedLineBonus;
+        bonus += field.Sanctuaries.Count(s => s.Owner == me && !baseSanctuaries.Contains(s)) * UncalibratedSanctuaryBonus;
+        bonus += field.Combos.Count(c => c.Owner == me && !baseCombos.Contains(c)) * UncalibratedComboBonus;
+        bonus += field.Auras.Count(a => a.Owner == me && !baseAuras.Contains(a)) * UncalibratedAuraBonus;
+        bonus += appliedTerraforms * UncalibratedTerraformBonus;
+        return (power, bonus);
     }
 
     /// <summary>手里每类型扣掉已暂放之后的剩余数（只列 &gt; 0 的）。</summary>
@@ -290,11 +362,4 @@ public static class SimulGreedyAi
         return stock;
     }
 
-    /// <summary>"只有自己落下" <paramref name="placements"/> 之后，本人的新玩法势力。</summary>
-    private static BigInteger PowerAfter(SimulPublicView view, IReadOnlyDictionary<PlayerId, PlayerStatus> roster, PlayerId me, IEnumerable<Placement> placements)
-    {
-        GameBoard board = SimulRules.ProjectAlone(view.Board, me, placements);
-        PowerSnapshot @base = PowerCalculator.Compute(board, roster, view.ScoringVersion);
-        return SimulRules.Power(board, LifeShapeReport.Analyze(board), @base).Of(me).Total;
-    }
 }

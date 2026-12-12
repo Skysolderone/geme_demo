@@ -37,7 +37,7 @@ public class 座位与中立平台的入口呈现Tests
     public void map子命令分列出生座位与中立平台()
     {
         Assert.Equal(2, Seats.Length);
-        Assert.True(Neutral.Length >= 2, $"样本口径：{MapId} 须有中立平台（实际 {Neutral.Length} 块）");
+        Assert.True(Neutral.Length >= 1, $"样本口径：{MapId} 须有中立平台（实际 {Neutral.Length} 块）");
 
         (int code, string output, string err) = RunMain(null, null, "map", "--map", MapId);
         Assert.True(code == 0, err);
@@ -74,7 +74,7 @@ public class 座位与中立平台的入口呈现Tests
 
         Coord[] neutralCells = [.. Neutral.SelectMany(p => p.Cells()).Where(Plain)];
         Coord[] seatCells = [.. Seats.SelectMany(p => p.Cells()).Where(Plain)];
-        Assert.True(neutralCells.Length > 20 && seatCells.Length > 20, $"样本口径：中立平台 {neutralCells.Length} 格、座位 {seatCells.Length} 格");
+        Assert.True(neutralCells.Length > 10 && seatCells.Length > 10, $"样本口径：中立平台 {neutralCells.Length} 格、座位 {seatCells.Length} 格");
         Assert.All(neutralCells, c => Assert.Equal($"{Map.HeightAt(c)}n", GlyphAt(c)));
         Assert.All(seatCells, c => Assert.Equal($"{Map.HeightAt(c)} ", GlyphAt(c)));
         Assert.Contains("n 中立平台", output, StringComparison.Ordinal);   // 图例
@@ -130,8 +130,8 @@ public class 座位与中立平台的入口呈现Tests
         Assert.Equal(MatchPhase.FlagPlanting, match.Phase);
         Coord[] playable = [.. Map.AllCoords().Where(Map.IsPlayable)];
         (int x0, int y0, int x1, int y1) = (playable.Min(c => c.X), playable.Min(c => c.Y), playable.Max(c => c.X), playable.Max(c => c.Y));
-        // 样本口径：长方形岛 45×33（design E1 字面量），宽高不等——正方形取景测不出来。
-        Assert.Equal((45, 33), (x1 - x0 + 1, y1 - y0 + 1));
+        // 样本口径：长方形岛 24×14，宽高不等——正方形取景测不出来。
+        Assert.Equal((24, 14), (x1 - x0 + 1, y1 - y0 + 1));
 
         var output = new StringWriter();
         new BoardRenderer(output).Board(match.Publish(), new PlayerId(0), zones: true);
@@ -165,7 +165,7 @@ public class 座位与中立平台的入口呈现Tests
         Assert.Equal(Seats.Select(p => p.Origin), preview.Placeholders.Select(p => p.Origin));
         Assert.Equal(Neutral, preview.NeutralPlates);
         Assert.DoesNotContain(preview.NeutralPlates, p => Seats.Contains(p));
-        Assert.Contains($"{Map.Width}×{Map.Height} 画布，2 个出生座位（边长 8×8）、{Neutral.Length} 块中立平台；", Siege.Presentation.MapSelect.MapPreviewInfo.Of(preview), StringComparison.Ordinal);
+        Assert.Contains($"{Map.Width}×{Map.Height} 画布，2 个出生座位（边长 6×6）、{Neutral.Length} 块中立平台；", Siege.Presentation.MapSelect.MapPreviewInfo.Of(preview), StringComparison.Ordinal);
 
         match.PlantPrototype((new PlayerId(0), 0));
         DefaultBoardView locked = match.World(new PlayerId(0)).Board();

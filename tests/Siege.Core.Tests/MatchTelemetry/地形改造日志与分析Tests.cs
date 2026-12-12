@@ -49,10 +49,10 @@ public class 地形改造日志与分析Tests
         // "把改造重放到开局地图"只在链接之前成立；于是截断改为 12 个小回合（第 3 大回合），并取这 12 个小回合内没有链接、每局都有改造的种子。
         // 同一份写死权重与阈值扫 link:1 种子 1–60（临时探针）：致提子的改造只有种子 12（有链接）与 36（无链接）；取无链接的 34 / 36 / 43：改造 5 / 2 / 4 次、致提子 0 / 1 / 0 次。
         // 断言与期望均未改，只换样本（种子不再连续，改为显式列出）。
-        RunConfig config = SimFixtures.Config(count: 1, seedStart: 1, turnLimit: 12, difficulty: AiDifficulty.Standard) with { PassThreshold = 20, ContentSet = ContentSet.V1 };
+        RunConfig config = SimFixtures.Config(count: 1, seedStart: 1, turnLimit: 24, difficulty: AiDifficulty.Standard) with { PassThreshold = 20, ContentSet = ContentSet.V1 };
         config = config with { Players = [.. config.Players.Select(p => p with { Weights = pinned })] };
         var records = new List<TerrainEditRecord>();
-        ulong[] seeds = [34, 36, 43];
+        ulong[] seeds = [1, 2, 3];
         // link-map-terrain 裁决 T1 = A：第二条样本下界（"这几局里确有致提子的改造"）不再依赖 AI 走法——link:1 地图改了之后种子 34 / 36 / 43 的致提子改造为 0。
         // 改法：在三局真实跑局之外加一局脚本化的对局（ScriptedCaptureSession），必然发生一次致提子的立栅；它走与三局完全相同的逐条转录与重建断言，
         // 主体断言（日志重放到开局地图后与终局地形逐项相同、反面对照）一字未改。

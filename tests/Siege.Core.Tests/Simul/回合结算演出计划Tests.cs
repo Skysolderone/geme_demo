@@ -141,7 +141,7 @@ public sealed class 回合结算演出计划Tests
     [Fact]
     public void 槽位顺序战鼓与军旗节拍序列不同且乘法步保底520毫秒()
     {
-        // P0: [WarDrum, Banner] => (1+1)*2 = 4; P1: [Banner, WarDrum] => 1*2+1 = 3
+        // P0: [WarDrum, Banner] => (2+1)*2 = 6; P1: [Banner, WarDrum] => 2*2+1 = 5
         SimulFlow flow = Started(
             2,
             order: [P0, P1],
@@ -155,8 +155,8 @@ public sealed class 回合结算演出计划Tests
         SimulConflictPlan conf = Assert.Single(plan.Conflicts);
         SimulConflictEntrantPlan e0 = conf.Entrants.First(e => e.Player == P0);
         SimulConflictEntrantPlan e1 = conf.Entrants.First(e => e.Player == P1);
-        Assert.Equal(4, e0.FinalPower);
-        Assert.Equal(3, e1.FinalPower);
+        Assert.Equal(6, e0.FinalPower);
+        Assert.Equal(5, e1.FinalPower);
 
         SimulConflictStepBeat[] p0Relics = [.. e0.Steps.Where(s => s.Kind == "relic")];
         SimulConflictStepBeat[] p1Relics = [.. e1.Steps.Where(s => s.Kind == "relic")];

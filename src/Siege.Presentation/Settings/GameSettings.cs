@@ -50,7 +50,6 @@ public sealed record GameSettings
     private readonly int _cameraSpeed = DefaultCameraSpeedPercent;
     private readonly GameMode? _lastMode;
     private readonly int? _lastPlayers;
-    private readonly MapTier? _lastTier;
     private readonly AiDifficulty? _lastDifficulty;
 
     /// <summary>缺省设置（首次启动、无人值守 / 截图 / 自检时一律用它）。</summary>
@@ -116,13 +115,6 @@ public sealed record GameSettings
         init => _lastPlayers = value is >= LinkMapId.MinPlayers and <= LinkMapId.MaxPlayers ? value : null;
     }
 
-    /// <summary>上次新局的尺寸（经典玩法下的尺寸，见 <see cref="NewGameChoice.Tier"/>）；<c>null</c> = 没记住。</summary>
-    public MapTier? LastTier
-    {
-        get => _lastTier;
-        init => _lastTier = value is { } tier && Enum.IsDefined(tier) ? tier : null;
-    }
-
     /// <summary>上次新局的 AI 难度；<c>null</c> = 没记住。</summary>
     public AiDifficulty? LastDifficulty
     {
@@ -130,11 +122,11 @@ public sealed record GameSettings
         init => _lastDifficulty = value is { } difficulty && Enum.IsDefined(difficulty) ? difficulty : null;
     }
 
-    /// <summary>记住一次新局选择（点「开始」时调用）：四项一起写入，其余设置不变。</summary>
+    /// <summary>记住一次新局选择（点「开始」时调用）：三项一起写入，其余设置不变。</summary>
     public GameSettings Remember(NewGameChoice choice)
     {
         ArgumentNullException.ThrowIfNull(choice);
-        return this with { LastMode = choice.Mode, LastPlayers = choice.Players, LastTier = choice.Tier, LastDifficulty = choice.Difficulty };
+        return this with { LastMode = choice.Mode, LastPlayers = choice.Players, LastDifficulty = choice.Difficulty };
     }
 
     /// <summary>恢复画面、声音、操控与带入偏好为缺省值，同时保留已记住的上次开局选择。</summary>
@@ -142,7 +134,6 @@ public sealed record GameSettings
     {
         LastMode = LastMode,
         LastPlayers = LastPlayers,
-        LastTier = LastTier,
         LastDifficulty = LastDifficulty,
     };
 }

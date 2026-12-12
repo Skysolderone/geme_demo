@@ -10,85 +10,54 @@ namespace Siege.Core.Tests.Simul;
 public sealed class 新局面板玩法Tests
 {
     [Fact]
-    public void 选新玩法锁定小图()
+    public void 唯一玩法为同时部署且统一紧凑三段标识()
     {
         var model = new MapSelectModel(12345UL);
-        Assert.Equal(GameMode.Classic, model.Mode);
-        Assert.Equal(MapTier.Large, model.Tier);
-        Assert.False(model.TierLocked);
-
-        Assert.True(model.SelectMode(GameMode.Simul));
         Assert.Equal(GameMode.Simul, model.Mode);
-        Assert.Equal(MapTier.Small, model.Tier);
-        Assert.True(model.TierLocked);
-        Assert.Equal(LinkMapId.Format(12345UL, model.Players, MapTier.Small), model.CurrentId);
-        Assert.False(model.SelectMode(GameMode.Simul));   // 已是新玩法：标识不变
-        Assert.Equal([GameMode.Classic, GameMode.Simul], MapSelectModel.ModeOptions);
+        Assert.Equal([GameMode.Simul], MapSelectModel.ModeOptions);
+        Assert.Equal(LinkMapId.Format(12345UL, model.Players), model.CurrentId);
+
+        Assert.False(model.SelectMode(GameMode.Classic));   // 已移除经典模式：保持同时部署且标识不变
+        Assert.Equal(GameMode.Simul, model.Mode);
+        Assert.False(model.SelectMode(GameMode.Simul));
     }
 
     [Fact]
-    public void 新玩法下尺寸不可切()
+    public void 同时部署下人数种子均可自由切换()
     {
         var model = new MapSelectModel(7UL);
-        model.SelectMode(GameMode.Simul);
-        string id = model.CurrentId;
-
-        Assert.False(model.SelectTier(MapTier.Large));
-        Assert.Equal(MapTier.Small, model.Tier);
-        Assert.Equal(id, model.CurrentId);
-        Assert.Equal(Labels.SimulTierLocked, model.Notice);
-        Assert.False(model.SelectTier(MapTier.Small));
-
-        // 人数与种子照常可改，尺寸仍是小图。
         Assert.True(model.SelectPlayers(2));
         Assert.True(model.Reroll(99UL));
-        Assert.Equal(LinkMapId.Format(99UL, 2, MapTier.Small), model.CurrentId);
+        Assert.Equal(LinkMapId.Format(99UL, 2), model.CurrentId);
     }
 
     [Fact]
-    public void 切回经典恢复原尺寸()
-    {
-        var large = new MapSelectModel(1UL);
-        large.SelectMode(GameMode.Simul);
-        Assert.True(large.SelectMode(GameMode.Classic));
-        Assert.Equal(MapTier.Large, large.Tier);
-        Assert.False(large.TierLocked);
-
-        var small = new MapSelectModel(1UL);
-        small.SelectTier(MapTier.Small);
-        Assert.False(small.SelectMode(GameMode.Simul));   // 本来就是小图：标识不变
-        Assert.False(small.SelectMode(GameMode.Classic));
-        Assert.Equal(MapTier.Small, small.Tier);
-        Assert.True(small.SelectTier(MapTier.Large));   // 经典下尺寸照常可切
-    }
-
-    [Fact]
-    public void 回退与确认带上玩法()
+    public void 回退与确认带上选择()
     {
         var model = new MapSelectModel(5UL);
         model.Accept();
-        model.SelectMode(GameMode.Simul);
+        model.SelectPlayers(2);
         model.RollBack("这张图没有生成出来");
-        Assert.Equal(GameMode.Classic, model.Mode);
-        Assert.Equal(MapTier.Large, model.Tier);
-
-        model.SelectMode(GameMode.Simul);
-        model.Accept();
-        model.SelectMode(GameMode.Classic);
-        Assert.Equal(LinkMapId.Format(5UL, model.Players, MapTier.Small), model.Confirm());
         Assert.Equal(GameMode.Simul, model.Mode);
-        Assert.Throws<InvalidOperationException>(() => model.SelectMode(GameMode.Classic));
+        Assert.Equal(4, model.Players);
+
+        model.SelectPlayers(3);
+        model.Accept();
+        model.SelectPlayers(2);
+        Assert.Equal(LinkMapId.Format(5UL, 3), model.Confirm());
+        Assert.Equal(GameMode.Simul, model.Mode);
+        Assert.Throws<InvalidOperationException>(() => model.SelectPlayers(4));
     }
 
     [Fact]
-    public void 新玩法下按大图标识预选被拒()
+    public void 紧凑三段与旧小图规范化可预选_旧大图拒绝()
     {
         var model = new MapSelectModel(5UL);
-        model.SelectMode(GameMode.Simul);
-        Assert.False(model.TrySelectId("link:5:4:l"));
-        Assert.Equal(MapTier.Small, model.Tier);
         Assert.True(model.TrySelectId("link:6:3"));
         Assert.Equal("link:6:3", model.CurrentId);
+        Assert.True(model.TrySelectId("link:5:4:s"));
+        Assert.Equal("link:5:4", model.CurrentId);
+        Assert.False(model.TrySelectId("link:5:4:l"));
     }
 
     [Fact]
@@ -96,7 +65,7 @@ public sealed class 新局面板玩法Tests
     {
         string[] texts =
         [
-            Labels.GameModeName(GameMode.Classic), Labels.GameModeName(GameMode.Simul), Labels.SimulIntro, Labels.SimulTierLocked,
+            Labels.GameModeName(GameMode.Classic), Labels.GameModeName(GameMode.Simul), Labels.SimulIntro,
             Labels.SimulRoundTitle(3), Labels.SimulSubmitted(true), Labels.SimulSubmitted(false), Labels.SimulAiThinking,
             .. Enum.GetValues<Core.Simul.SimulEndReason>().Select(Labels.SimulEndReason),
             // 图形版新玩法界面文案（A3-S2）：常量全部 + 拼句函数各取一例。

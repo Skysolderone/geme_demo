@@ -47,19 +47,16 @@ public class 首页布局Tests
     [Fact]
     public void 首页文案不含禁用词()
     {
-        // 1) 运行时文案：小图 / 大图的地图摘要与全文、两种玩法的卡片与顶部一行、档案条全部来源 × 预览结果、设置页全部说明、按键一览、命令行用法。
-        DefaultBoardView small = Preview("link:1:4");
-        DefaultBoardView large = Preview("link:1:4:l");
-        Assert.NotEmpty(small.Placeholders);   // 样本口径：两种背景各走到自己的分支
-        Assert.Empty(large.Placeholders);
+        // 1) 运行时文案：紧凑浮空岛的地图摘要与全文、玩法卡片与顶部一行、档案条全部来源 × 预览结果、设置页全部说明、按键一览、命令行用法。
+        DefaultBoardView compact = Preview("link:1:4");
+        Assert.NotEmpty(compact.Placeholders);
         List<string> shown =
         [
-            HomePanelText.Title, HomePanelText.TierLockNote, HomePanelText.IdLine("link:1:4:l"),
-            HomePanelText.MapLine(small), HomePanelText.MapDetail(small), HomePanelText.MapLine(large), HomePanelText.MapDetail(large),
+            HomePanelText.Title, HomePanelText.TierLockNote, HomePanelText.IdLine("link:1:4"),
+            HomePanelText.MapLine(compact), HomePanelText.MapDetail(compact),
             .. MapSelectModel.ModeOptions.Select(HomePanelText.ModeLine),
-            .. MapSelectModel.ModeOptions.SelectMany(m => MapSelectModel.TierOptions.Select(t => HomePanelText.Intro(m, t))),
+            .. MapSelectModel.ModeOptions.Select(HomePanelText.Intro),
             .. MapSelectModel.ModeOptions.Select(Labels.GameModeName),
-            .. MapSelectModel.TierOptions.Select(Labels.TierName),
             .. MapSelectModel.DifficultyOptions.Select(Labels.Difficulty),
             .. Enum.GetValues<RelicProfilePeekStatus>().Select(s => HomePanelText.ProfileStrip(HomeProfileSource.Peek, new RelicProfilePeek(s, 3, 4))),
             .. Enum.GetValues<HomeProfileSource>().Select(s => HomePanelText.ProfileStrip(s, new RelicProfilePeek(RelicProfilePeekStatus.Loaded, 1, 1))),
@@ -71,9 +68,6 @@ public class 首页布局Tests
             shown.AddRange([view.SoundNote, view.CarryNote, view.ProfileLocation, view.StorageNote, view.Version]);
         }
 
-        var pick = new FlagPickModel();
-        pick.Bind(MapCatalog.Resolve("link:1:4:l"));
-        shown.AddRange([pick.StartText, pick.StartHint, Labels.PlantAndStart]);
         Assert.Empty(shown.Where(t => Banned.IsMatch(t)));
 
         // 2) 源码字面量：首页 / 设置页 / 带入面板（只取 ShowSupply 那一段）自己写在代码里的文字。
@@ -92,58 +86,40 @@ public class 首页布局Tests
         int to = carry.IndexOf("public void HideSupply(", StringComparison.Ordinal);
         Assert.True(from > 0 && to > from, "带入面板的 ShowSupply 段没找到。");
         hits.AddRange(Literals(carry[from..to]).Select(l => ("Hud.Carry.cs#ShowSupply", l)));
-        Assert.True(hits.Count >= 60, $"样本口径：只扫到 {hits.Count} 个字面量。");
+        Assert.True(hits.Count >= 50, $"样本口径：只扫到 {hits.Count} 个字面量。");
         Assert.Empty(hits.Where(h => Banned.IsMatch(h.Literal)));
 
         // 反面：禁用词正则确实命中共享文案里的旧说法（共享文案不动）。
-        Assert.Matches(Banned, Labels.LargeMapIntro);
-        Assert.Matches(Banned, MapPreviewInfo.Of(large));
+        Assert.Matches(Banned, Labels.SmallMapIntro);
+        Assert.Matches(Banned, MapPreviewInfo.Of(compact));
     }
 
     [Fact]
-    public void 顶部一行随玩法变_玩法卡片各带一行说明()
+    public void 顶部一行与玩法卡片文案为单行()
     {
-        // 裁决 3 / 4：两张卡片的说明不同；顶部一行经典按尺寸分两句、新玩法一句（不随尺寸变）；新玩法注明只开小图。
-        Assert.NotEqual(HomePanelText.ModeLine(GameMode.Classic), HomePanelText.ModeLine(GameMode.Simul));
-        Assert.Contains("只开小图", HomePanelText.ModeLine(GameMode.Simul), StringComparison.Ordinal);
-        Assert.NotEqual(HomePanelText.Intro(GameMode.Classic, MapTier.Large), HomePanelText.Intro(GameMode.Classic, MapTier.Small));
-        Assert.Equal(HomePanelText.Intro(GameMode.Simul, MapTier.Small), HomePanelText.Intro(GameMode.Simul, MapTier.Large));
-        Assert.NotEqual(HomePanelText.Intro(GameMode.Simul, MapTier.Small), HomePanelText.Intro(GameMode.Classic, MapTier.Small));
-        Assert.Contains(Labels.PlantAndStart, HomePanelText.Intro(GameMode.Classic, MapTier.Large), StringComparison.Ordinal);
-        Assert.Equal(Labels.SimulTierLocked, HomePanelText.TierLockNote);
+        Assert.Contains("出生座位", HomePanelText.Intro(GameMode.Simul), StringComparison.Ordinal);
+        Assert.DoesNotContain("只开小图", HomePanelText.ModeLine(GameMode.Simul), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, HomePanelText.TierLockNote);
 
         // 每段都是一行（卡片说明、顶部一行、地图摘要不换行），全文才多行。
-        DefaultBoardView large = Preview("link:1:4:l");
+        DefaultBoardView compact = Preview("link:1:4");
         foreach (string line in MapSelectModel.ModeOptions.Select(HomePanelText.ModeLine)
-                     .Concat(MapSelectModel.ModeOptions.SelectMany(m => MapSelectModel.TierOptions.Select(t => HomePanelText.Intro(m, t))))
-                     .Append(HomePanelText.MapLine(large)))
+                     .Append(HomePanelText.Intro(GameMode.Simul))
+                     .Append(HomePanelText.MapLine(compact)))
         {
             Assert.DoesNotContain('\n', line);
         }
 
-        Assert.Contains('\n', HomePanelText.MapDetail(large));
+        Assert.Contains('\n', HomePanelText.MapDetail(compact));
     }
 
     [Fact]
     public void 地图摘要读默认视图模型()
     {
-        // 小图：画布 × 出生座位数 × 中立平台块数；大图：画布 × 可部署格数 × 中立平台块数（数字由测试内独立数出）。全文以摘要开头，并带上插旗 / 座位布局句。
-        DefaultBoardView small = Preview("link:1:4");
-        int neutralSmall = small.NeutralPlates.Length;
-        Assert.Equal($"{small.Width}×{small.Height} 浮空岛 · 4 个出生座位 · {neutralSmall} 块中立平台", HomePanelText.MapLine(small));
-        Assert.StartsWith(HomePanelText.MapLine(small) + "。", HomePanelText.MapDetail(small), StringComparison.Ordinal);
-        Assert.Contains(Labels.SeatLayout, HomePanelText.MapDetail(small), StringComparison.Ordinal);
-
-        DefaultBoardView large = Preview("link:1:4:l");
-        int playable = 0;
-        foreach (BoardCellView cell in large.Cells)
-        {
-            playable += cell.Terrain == Terrain.Playable ? 1 : 0;
-        }
-
-        int plates = large.Boards.Count(b => b.Kind == BoardPlateKind.Public);
-        Assert.True(playable > 0 && plates > 0, "样本口径：大图有可部署格与中立平台。");
-        Assert.Equal($"{large.Width}×{large.Height} 大陆 · 可部署 {playable} 格 · {plates} 块中立平台", HomePanelText.MapLine(large));
-        Assert.Contains(Labels.FlagLayout, HomePanelText.MapDetail(large), StringComparison.Ordinal);
+        DefaultBoardView compact = Preview("link:1:4");
+        int neutral = compact.NeutralPlates.Length;
+        Assert.Equal($"{compact.Width}×{compact.Height} 浮空岛 · 4 个出生座位 · {neutral} 块中立平台", HomePanelText.MapLine(compact));
+        Assert.StartsWith(HomePanelText.MapLine(compact) + "。", HomePanelText.MapDetail(compact), StringComparison.Ordinal);
+        Assert.Contains(Labels.SeatLayout, HomePanelText.MapDetail(compact), StringComparison.Ordinal);
     }
 }

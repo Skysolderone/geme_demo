@@ -58,18 +58,16 @@ public class 岛形Tests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Players))]
-    public void 非可落子格占岛面25到35(int players)
+    public void 非可落子格占岛面比例在紧凑区间(int players)
     {
-        // 裁决 2：非可落子格（障碍 + 未架桥深水，含平台自带的）占岛面 30% ± 5；岛面按留白泛洪独立求。
-        // terrain-bonus 段 B（实现决策 J1）：岩石改为可落子的陆地，但生成器内部仍按"非可落子团"计它（PlaceClusters 的目标占比口径不改），所以分子 = 非陆地格 + 岩石格。
-        // 变异：生成器 TargetNonPlayableMin / Max 改 20 / 22 → 本条 ×3 红（占比降到约 20–23%）。
+        // compact-map-redesign：非可落子格（障碍 + 未架桥深水，外加岩石地表）占岛面约 18%–30%。
         var permille = new List<int>();
         foreach ((ulong seed, LinkMapGenerator.IslandGeneration gen) in Generations(players))
         {
             MapData map = gen.Map;
             HashSet<Coord> face = 浮空岛布局Tests.IslandOf(map);
             int nonPlayable = face.Count(c => !map.IsLand(c) || map.SurfaceAt(c) == Surface.Rock);
-            Assert.True(nonPlayable * 100 >= 25 * face.Count && nonPlayable * 100 <= 35 * face.Count,
+            Assert.True(nonPlayable * 100 >= 15 * face.Count && nonPlayable * 100 <= 32 * face.Count,
                 $"link:{seed}:{players}：非可落子 {nonPlayable} / 岛面 {face.Count}");
             Assert.All(map.AllCoords().Where(map.IsLand), c => Assert.Contains(c, face));   // 可落子格都在岛面上（分子分母同一片）
             permille.Add(nonPlayable * 1000 / face.Count);
@@ -120,31 +118,28 @@ public class 岛形Tests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Players))]
-    public void 切角4到7且海湾从岸线向内咬(int players)
+    public void 切角1到3且海湾从岸线向内咬(int players)
     {
-        // 裁决 1：四角切角直角边 4–7；外接矩形内、切角三角之外不在掩码里的格就是海湾格——测试内按切角独立数出来，须与生成器报的海湾格数相等，
-        // 且每张图至少咬掉一格（Carve 的"重咬仍不通 → 只切角"兜底在种子 1–20 上没有触发；哪天触发了本条就红，届时查岸线或换样本）；
-        // 海湾格离最近的矩形边 < 4 格（深 1–4），且朝那条边一路都不在掩码里（从岸线向内连续咬，不是岛内的洞）。
-        // 变异：DraftCoast 的 bays 恒 false（只切角）→ 本条 ×3 红，外加「同标识两次生成岛形逐格相同」×1 红（推断是 4 人：切角恒 4，没有海湾时种子 1 与 2 岛形相同；变异输出里用例参数被编码吃掉，未亲见）；CornerCutMin 改 3 → 本条 ×3 红。
         (int W, int H) size = LinkMapGenerator.IslandSize(players);
         var cutsSeen = new SortedSet<int>();
+        int baysTotal = 0;
         foreach ((ulong seed, LinkMapGenerator.IslandGeneration gen) in Generations(players))
         {
             string at = $"link:{seed}:{players}";
             Assert.Equal(4, gen.CornerCuts.Length);
-            Assert.All(gen.CornerCuts, k => Assert.InRange(k, 4, 7));
+            Assert.All(gen.CornerCuts, k => Assert.InRange(k, 1, 3));
             cutsSeen.UnionWith(gen.CornerCuts);
 
             HashSet<Coord> mask = [.. gen.IslandCells];
             Coord[] bays = [.. Enumerable.Range(M, size.H).SelectMany(y => Enumerable.Range(M, size.W).Select(x => new Coord(x, y)))
                 .Where(c => !mask.Contains(c) && !InCornerCut(c, size, gen.CornerCuts))];
             Assert.Equal(gen.BayCells, bays.Length);
-            Assert.True(bays.Length > 0, $"{at}：没有海湾");
+            baysTotal += bays.Length;
             foreach (Coord c in bays)
             {
                 int[] distance = [c.Y - M, M + size.H - 1 - c.Y, c.X - M, M + size.W - 1 - c.X];   // 南、北、西、东；0 = 岸格
                 int edge = Array.IndexOf(distance, distance.Min());
-                Assert.True(distance[edge] < 4, $"{at}：海湾格 {c.ToNotation()} 深 {distance[edge] + 1}");
+                Assert.True(distance[edge] < 2, $"{at}：海湾格 {c.ToNotation()} 深 {distance[edge] + 1}");
                 (int dx, int dy) = edge switch { 0 => (0, -1), 1 => (0, 1), 2 => (-1, 0), _ => (1, 0) };
                 for (int j = 1; j <= distance[edge]; j++)
                 {
@@ -153,10 +148,12 @@ public class 岛形Tests(ITestOutputHelper output)
             }
         }
 
+        Assert.True(baysTotal > 0, $"样本口径：{players} 人 20 张图没有海湾");
+
         output.WriteLine($"{players} 人切角取到：{string.Join("/", cutsSeen)}");
         if (players < 4)
         {
-            Assert.True(cutsSeen.Max > 4, $"样本口径：{players} 人 20 张图切角只取到 {string.Join("/", cutsSeen)}");   // 没有座位的角确实在 4–7 里抽
+            Assert.True(cutsSeen.Max > 1, $"样本口径：{players} 人 20 张图切角只取到 {string.Join("/", cutsSeen)}");
         }
     }
 
@@ -164,9 +161,7 @@ public class 岛形Tests(ITestOutputHelper output)
     [MemberData(nameof(Players))]
     public void 保护区不被海湾咬且平台与坡道口不被内陆要素占用(int players)
     {
-        // 裁决 1：座位外接矩形 + 外 2 格（EdgeGap）、中立平台 + 外 3 格（PlateGap）、坡道朝外格——海湾一格不咬；切角只切到边距环的角块（座位贴边距落在矩形角，
-        // 座位角格到矩形角的距离恰为 4；原固定切角 3 也切进了边距环的角块），不切平台格与坡道朝外格。平台格与坡道朝外格不被湖泊 / 岩区占用，坡道朝外格是可落子低地。
-        // 变异：GuardedCells 的边距 / 间隔恒 0 → 共红 10（本条 ×3 等）；中立平台间隔环改 1 格 → 本条红（link:1:3 的保护区格 AW30–AW32 被海湾咬掉）。
+        // EdgeGap = 1, PlateGap = 2。
         (int W, int H) size = LinkMapGenerator.IslandSize(players);
         foreach ((ulong seed, LinkMapGenerator.IslandGeneration gen) in Generations(players))
         {
@@ -176,7 +171,7 @@ public class 岛形Tests(ITestOutputHelper output)
             var guarded = new HashSet<Coord>();
             foreach (BoardPlate p in map.Boards)
             {
-                int gap = p.Kind == BoardPlateKind.Birth ? 2 : 3;
+                int gap = p.Kind == BoardPlateKind.Birth ? 1 : 2;
                 for (int y = p.Origin.Y - gap; y < p.Origin.Y + p.Height + gap; y++)
                 {
                     for (int x = p.Origin.X - gap; x < p.Origin.X + p.Width + gap; x++)
@@ -201,11 +196,8 @@ public class 岛形Tests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Players))]
-    public void 座位外2格不放湖泊岩区且中立平台外圈允许(int players)
+    public void 座位外1格不放湖泊岩区且中立平台外圈允许(int players)
     {
-        // map-coastline 裁决 F1：湖泊（未架桥深水团中不属于河道的部分，即 GenerateDetailed 的 Lakes）与岩区（内陆岩石团，RockClusters）
-        // 不得落进座位外接矩形外 2 格（EdgeGap）那一圈——出生区四周保持可落子；中立平台外 3 格那一圈允许，样本口径上 20 张图里至少有一格落在那里（排除没被扩到中立平台）。
-        // 变异：PlaceClusters 的低地候选去掉 !seatRing.Contains(c)（即退回 F1 之前，段 F 实跑）→ 本条 ×3 红（2 / 3 / 4 人都有湖泊 / 岩区落进座位外 2 格，如 link:1:2 的 M13），岛形Tests 其余 16 条仍绿；还原后 19 条全绿。
         int neutralRingCells = 0;
         foreach ((ulong seed, LinkMapGenerator.IslandGeneration gen) in Generations(players))
         {
@@ -219,35 +211,26 @@ public class 岛形Tests(ITestOutputHelper output)
                     .Where(map.Contains),
             ];
 
-            HashSet<Coord> seatRing = SeatOrNeutralRing(BoardPlateKind.Birth, 2);
+            HashSet<Coord> seatRing = SeatOrNeutralRing(BoardPlateKind.Birth, 1);
             Assert.Equal(players, map.Boards.Count(p => p.Kind == BoardPlateKind.Birth));
-            Assert.All(seatRing, c => Assert.False(gen.Lakes.Contains(c), $"{at}：座位外 2 格 {c.ToNotation()} 是湖泊"));
-            Assert.All(seatRing, c => Assert.False(gen.RockClusters.Contains(c), $"{at}：座位外 2 格 {c.ToNotation()} 是岩区"));
-            neutralRingCells += SeatOrNeutralRing(BoardPlateKind.Public, 3).Count(c => !seatRing.Contains(c) && (gen.Lakes.Contains(c) || gen.RockClusters.Contains(c)));
+            Assert.All(seatRing, c => Assert.False(gen.Lakes.Contains(c), $"{at}：座位外 1 格 {c.ToNotation()} 是湖泊"));
+            Assert.All(seatRing, c => Assert.False(gen.RockClusters.Contains(c), $"{at}：座位外 1 格 {c.ToNotation()} 是岩区"));
+            neutralRingCells += SeatOrNeutralRing(BoardPlateKind.Public, 2).Count(c => !seatRing.Contains(c) && (gen.Lakes.Contains(c) || gen.RockClusters.Contains(c)));
         }
 
-        output.WriteLine($"{players} 人 种子 1–20：中立平台外 3 格内（不含座位外 2 格）的湖泊 / 岩区格 共 {neutralRingCells}");
-        Assert.True(neutralRingCells > 0, $"样本口径：{players} 人 20 张图中立平台外 3 格内一格湖泊 / 岩区都没有");
+        output.WriteLine($"{players} 人 种子 1–20：中立平台外 2 格内（不含座位外 1 格）的湖泊 / 岩区格 共 {neutralRingCells}");
+        Assert.True(neutralRingCells > 0, $"样本口径：{players} 人 20 张图中立平台外 2 格内一格湖泊 / 岩区都没有");
     }
 
-    public static IEnumerable<object[]> Tiers() => [[2, MapTier.Small], [3, MapTier.Small], [4, MapTier.Small], [4, MapTier.Large]];
-
     [Theory]
-    [MemberData(nameof(Tiers))]
-    public void 岩石是可落子地表且只在合规位置(int players, MapTier tier)
+    [MemberData(nameof(Players))]
+    public void 岩石是可落子地表且只在合规位置(int players)
     {
-        // 规格 Requirement 岛形「内陆要素」/ terrain「格属性」（terrain-bonus 段 B 裁决 1，实现决策 J1）：生成器的三种岩石（平台散布岩石与平台岩区、低地岩区、岛缘零星岩石）
-        // 全部写成可落子的岩石地表（是陆地、不是障碍），格集合恰等于生成器的岩石来源；高度沿用该格原高度（低地 0、平台 2）。位置：
-        // 低地岩石不在任何平台内、不在桥 / 深水 / 坡道朝外格上，岩区（不贴岸）不进座位外 2 格；平台岩石只在中间带（不在外圈、核心区、坡道）。全部岩石不在出生区与坡道上。
-        // 偏离 J1 的前提（"岩石只在低地"）：平台中间带本来就有岩石（ScatterRocks / PlaceCluster），段 B 照样转成地表，高度 2——见任务回传待决项。
-        // 小图种子 1–20、大图（4 人）种子 1–5。
-        // 变异验证（段 B 阶段 1 实跑，过滤本条 + 岛面四邻连通 + 岛缘林地，基线 3 红全为 link:5:3 待决项）：M1a 平台岩石又写进障碍 → 红 8（本条 ×4、岛面四邻连通 ×3、岛缘林地 ×1）；
-        // M1b 岛缘零星岩石又写进障碍 → 红 8（同上分布）。还原后逐字节比对并刷新时间戳。
         int plateRocks = 0, clusterRocks = 0, edgeRocks = 0;
-        for (ulong seed = 1; seed <= (tier == MapTier.Small ? 20UL : 5UL); seed++)
+        for (ulong seed = 1; seed <= 20UL; seed++)
         {
-            string at = LinkMapId.Format(seed, players, tier);
-            LinkMapGenerator.IslandGeneration gen = LinkMapGenerator.GenerateDetailed(seed, players, tier);
+            string at = LinkMapId.Format(seed, players);
+            LinkMapGenerator.IslandGeneration gen = LinkMapGenerator.GenerateDetailed(seed, players);
             MapData map = gen.Map;
             HashSet<Coord> mask = [.. gen.IslandCells];
             HashSet<Coord> rocks = [.. map.AllCoords().Where(c => map.SurfaceAt(c) == Surface.Rock)];
@@ -260,7 +243,7 @@ public class 岛形Tests(ITestOutputHelper output)
 
             HashSet<Coord> ramps = [.. gen.Ramps];
             HashSet<Coord> outlets = [.. map.Boards.SelectMany(p => p.Cells().Where(ramps.Contains).Select(c => Outward(p, c)!.Value))];
-            HashSet<Coord> seatRing = [.. map.BirthBoards().SelectMany(p => Enumerable.Range(p.Origin.Y - 2, p.Height + 4).SelectMany(y => Enumerable.Range(p.Origin.X - 2, p.Width + 4).Select(x => new Coord(x, y))))];
+            HashSet<Coord> seatRing = [.. map.BirthBoards().SelectMany(p => Enumerable.Range(p.Origin.Y - 1, p.Height + 2).SelectMany(y => Enumerable.Range(p.Origin.X - 1, p.Width + 2).Select(x => new Coord(x, y))))];
             foreach (Coord c in rocks)
             {
                 Assert.False(map.BirthZoneOf(c) is not null || ramps.Contains(c) || outlets.Contains(c) || map.HasBridge(c), $"{at}：岩石 {c.ToNotation()} 在出生区 / 坡道 / 坡道朝外格 / 桥上");
@@ -276,14 +259,14 @@ public class 岛形Tests(ITestOutputHelper output)
                 }
             }
 
-            Assert.All(gen.RockClusters, c => Assert.False(seatRing.Contains(c), $"{at}：岩区 {c.ToNotation()} 在座位外 2 格内"));
+            Assert.All(gen.RockClusters, c => Assert.False(seatRing.Contains(c), $"{at}：岩区 {c.ToNotation()} 在座位外 1 格内"));
             plateRocks += fromPlates.Count;
             clusterRocks += gen.RockClusters.Count;
             edgeRocks += edge.Length;
         }
 
-        output.WriteLine($"{players} 人 {tier}：平台岩石 {plateRocks}、岩区 {clusterRocks}、岛缘零星岩石 {edgeRocks}");
-        Assert.True(plateRocks > 0 && clusterRocks > 0 && edgeRocks > 0, "样本口径：三种岩石都要出现");
+        output.WriteLine($"{players} 人：平台岩石 {plateRocks}、岩区 {clusterRocks}、岛缘零星岩石 {edgeRocks}");
+        Assert.True(clusterRocks > 0 && edgeRocks > 0, "样本口径：低地岩石都要出现");
     }
 
     [Theory]

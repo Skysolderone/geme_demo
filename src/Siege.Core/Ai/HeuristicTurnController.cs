@@ -377,8 +377,7 @@ public sealed class HeuristicTurnController : ITurnController
         BatchContext context = batch.Context;
         batch.Clear();
 
-        // big-map D8：大图上候选只在局部范围内枚举（小图 = 合法范围同一引用，逐步不变）；合法范围本身不动。
-        IReadOnlySet<Coord> range = LargeMapFocus.LocalRange(view, batch.Board, Player, context.LegalRange);
+        IReadOnlySet<Coord> range = context.LegalRange;
         ImmutableArray<PointScore> ranking = RankPoints(batch, rehearse, evaluator, range, out ImmutableArray<PointScore> ranked);
         LastPointRanking = ranking;
         LastDecisive = null;
@@ -715,7 +714,7 @@ public sealed class HeuristicTurnController : ITurnController
         int legalCells = context.LegalRange.Count(c => batch.Board[c].IsPlayableEmpty);
         BigInteger passTotal = evaluator.Evaluate([], rehearse(), context).Total;
         var rejections = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        IReadOnlySet<Coord> range = LargeMapFocus.LocalRange(view, batch.Board, Player, context.LegalRange);
+        IReadOnlySet<Coord> range = context.LegalRange;
         (ImmutableArray<Coord> cells, List<PointScore> points) = ScorePoints(batch, rehearse, evaluator, range, rejections);
         ImmutableArray<PointScore> ranked = [.. Rank(points)];
 
@@ -788,7 +787,7 @@ public sealed class HeuristicTurnController : ITurnController
 
         MapData map = batch.Board.Map;
         // big-map D8：大图上改造目标的范围枚举同样限在局部范围内（小图 = 合法范围）。
-        IReadOnlySet<Coord> range = LargeMapFocus.LocalRange(view, batch.Board, Player, context.LegalRange);
+        IReadOnlySet<Coord> range = context.LegalRange;
         ImmutableArray<Coord> legal = [.. range.Where(c => batch.Board[c].IsPlayableEmpty).Order()];
         BigInteger passTotal = evaluator.Evaluate([], rehearse(), context).Total;
         (ImmutableArray<Coord> cells, List<PointScore> points) = ScorePoints(batch, rehearse, evaluator, range);
@@ -1001,7 +1000,6 @@ public sealed class HeuristicTurnController : ITurnController
     {
         BatchContext context = batch.Context;
         ImmutableArray<PieceType> types = [.. context.Stock.Where(kv => kv.Value > 0).Select(kv => kv.Key).Order()];
-        // range = 合法范围（小图）或大图局部范围（LargeMapFocus，big-map D8）；候选格上限 K 的预筛在其后照常。
         ImmutableArray<Coord> cells = [.. range.Where(c => batch.Board[c].IsPlayableEmpty).Order()];
         if (Config.CandidateCellLimit > 0 && cells.Length > Config.CandidateCellLimit && !types.IsEmpty)
         {

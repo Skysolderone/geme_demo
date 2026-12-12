@@ -27,72 +27,63 @@ public class 地图静态校验规则Tests
     private static MapData Link() => LinkMapGenerator.Generate(1, 2);
 
     /// <summary>
-    /// 2 号座位 AN15–AU22（林地主题、8×8）：没有岩石、隔断线与栅栏，核心区 AP17–AR19，用作"干净"的平台（seat-gap-25：原为 6 号平台 Q25–V30）。
-    /// 西北角 AO19–AO21 / AP21 是 4 格深水（不可落子），其余格都可落子。
+    /// 2 号座位 U7–Z12（混合主题、6×6）：核心区 V8–X10，东南角 W7–Z8 与中间带 V11 / X11 为草地。
     /// </summary>
     private static BoardPlate Clean => Link().Boards[1];
 
-    /// <summary>2 号座位核心区右下角 AR17 用 AQ17 / AR18（核心区）与 AS17 / AR16（中间带）四块障碍围死：面积 1 的口袋（seat-gap-25：原为 6 号平台的 T26）。</summary>
-    private static readonly Coord[] PocketWalls = [.. new[] { "AQ17", "AS17", "AR16", "AR18" }.Select(Coord.Parse)];
+    /// <summary>2 号座位核心区右下角 X8 用 W8 / X9（核心区）与 Y8 / X7（中间带 / 外圈）四块障碍围死：面积 1 的口袋。</summary>
+    private static readonly Coord[] PocketWalls = [.. new[] { "W8", "Y8", "X7", "X9" }.Select(Coord.Parse)];
 
     [Fact]
     public void 合规的链接档生成图通过()
     {
-        // 下面各条都在这张图上只改一处——它本身 MUST 通过，否则"报出某条"可能只是恰好碰上别的失败。
         MapData map = Link();
         MapValidationResult result = MapValidator.Validate(map);
         Assert.True(result.IsValid, result.ToString());
-        Assert.Equal(1155, map.LandCount);    // terrain-bonus 段 B：180 格岩石写成陆地，原 975；map-coastline 裁决 F1：原 972（F1 之前）；map-coastline 之前 1419（矩形切角岛）；seat-gap-25 之前 833（30×30 岛）
-        Assert.Equal(5, map.Boards.Length);      // 2 个座位 + 3 块中立平台（原 6 块平台）
-        Assert.DoesNotContain("RelicCells", MapFile.ToJson(map), StringComparison.Ordinal);   // 不放静态信物格（段 A3；relic-redesign W1 起地图数据没有该字段）
-        Assert.Equal("AN15", Clean.Origin.ToNotation());
+        Assert.Equal(266, map.LandCount);
+        Assert.Equal(3, map.Boards.Length);      // 2 个座位 + 1 块中立平台
+        Assert.DoesNotContain("RelicCells", MapFile.ToJson(map), StringComparison.Ordinal);
+        Assert.Equal("U7", Clean.Origin.ToNotation());
         Assert.Equal(BoardPlateKind.Birth, Clean.Kind);
-        Assert.Equal(BoardTheme.Forest, Clean.Theme);
-        Assert.Equal(["AO19", "AO20", "AO21", "AP21"], Clean.Cells().Where(c => !map.IsLand(c)).Order().Notations());
-        Assert.DoesNotContain(map.TerrainData.Fences, e => Clean.Contains(e.A) || Clean.Contains(e.B));
-        Assert.Equal("AP17", Clean.CoreOrigin.ToNotation());
+        Assert.Equal(BoardTheme.Mixed, Clean.Theme);
+        Assert.Equal(["Y9"], Clean.Cells().Where(c => !map.IsLand(c)).Order().Notations());
+        Assert.Equal("V8", Clean.CoreOrigin.ToNotation());
     }
 
     [Fact]
     public void 可落子格越界()
     {
-        // 2 人浮空岛可落子（陆地）格区间 1060–1280（MapValidator 声明表；terrain-bonus 段 B J4：岩石写成陆地后按种子 1–10 实测 1124–1216 外留约 5% 重钉，
-        // 原 map-coastline 的 900–1060、seat-gap-25 的 1250–1480、更早 760–876）。
-        // 下界：低地（平台外）按坐标序挖掉 96 格 → 1155 − 96 = 1059（段 B：link:1:2 的 180 格岩石成了陆地，975 → 1155；原 975 − 76 = 899）；上界：画布全部开放。
+        // 2 人浮空岛可落子（陆地）格区间 230–320：link:1:2 陆地 266 格，挖掉 37 格低地 → 229 → 报 PLAYABLE_COUNT_OUT_OF_RANGE。
         MapData map = Link();
-        Coord[] rocks = [.. map.AllCoords().Where(c => map.IsLand(c) && !map.Boards.Any(b => b.Contains(c))).Order().Take(96)];
-        MapData tooFew = map with { Obstacles = map.Obstacles.Union(rocks) };
-        Assert.Equal(1059, tooFew.LandCount);
+        Coord[] cells = [.. map.AllCoords().Where(c => map.IsLand(c) && !map.Boards.Any(b => b.Contains(c))).Order().Take(37)];
+        MapData tooFew = map with { Obstacles = map.Obstacles.Union(cells) };
+        Assert.Equal(229, tooFew.LandCount);
         MapValidationFailure low = Assert.Single(
             MapValidator.Validate(tooFew).Failures, f => f.Code == "PLAYABLE_COUNT_OUT_OF_RANGE");
-        Assert.Contains("可落子格为 1059", low.Message, StringComparison.Ordinal);
-        Assert.Contains("1060–1280", low.Message, StringComparison.Ordinal);
+        Assert.Contains("可落子格为 229", low.Message, StringComparison.Ordinal);
+        Assert.Contains("230–320", low.Message, StringComparison.Ordinal);
         Assert.Throws<MapValidationException>(() => GameBoard.Load(tooFew));
 
-        // 上界 1280 同样要挡住：区间只有下界有算例时，把上界写得更大只会让消息文本变化，行为上一条测试都不红。
         MapData tooOpen = map with { Obstacles = [] };
-        Assert.True(tooOpen.LandCount > 1280, tooOpen.LandCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(tooOpen.LandCount > 320, tooOpen.LandCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         MapValidationFailure high = Assert.Single(
             MapValidator.Validate(tooOpen).Failures, f => f.Code == "PLAYABLE_COUNT_OUT_OF_RANGE");
         Assert.Contains($"可落子格为 {tooOpen.LandCount}", high.Message, StringComparison.Ordinal);
-        Assert.Contains("1060–1280", high.Message, StringComparison.Ordinal);
+        Assert.Contains("230–320", high.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void 外接尺寸越界被拒绝而不是抛异常()
     {
-        // retire-legacy-maps（check 补回覆盖）：自已删除的 边疆档静态校验Tests.超宽地图被拒绝而不是抛异常 迁来。
-        // 所守规则不变：外接尺寸不合该档声明 → 报拒绝项并到此为止，不往下跑规模与棋盘规则、不在枚举格子时崩溃。
-        // map-expand-25 D7：画布边长必须恰等于 W(n)+2M，2 人档为 34（原列 22–25、行 16–18 的区间删除）。
-        // seat-gap-25 E1 / E5：画布改为宽 × 高恰等 (W+2M)×(H+2M)，2 人档 49×37（原 34×34）。
+        // 2 人档画布 28×18。
         MapData map = Link();
         (MapData Map, string Code, string Value, string Bound)[] cases =
         [
-            (map with { Width = 50 }, "MAP_TOO_WIDE", "50", "49"),
-            (map with { Width = 1000 }, "MAP_TOO_WIDE", "1000", "49"),
-            (map with { Width = 48 }, "MAP_TOO_NARROW", "48", "49"),
-            (map with { Height = 38 }, "MAP_TOO_TALL", "38", "37"),
-            (map with { Height = 36 }, "MAP_TOO_SHORT", "36", "37"),
+            (map with { Width = 29 }, "MAP_TOO_WIDE", "29", "28"),
+            (map with { Width = 1000 }, "MAP_TOO_WIDE", "1000", "28"),
+            (map with { Width = 27 }, "MAP_TOO_NARROW", "27", "28"),
+            (map with { Height = 19 }, "MAP_TOO_TALL", "19", "18"),
+            (map with { Height = 17 }, "MAP_TOO_SHORT", "17", "18"),
         ];
         foreach ((MapData bad, string code, string value, string bound) in cases)
         {
@@ -100,12 +91,10 @@ public class 地图静态校验规则Tests
             MapValidationFailure failure = Assert.Single(result.Failures, f => f.Code == code);
             Assert.Contains(value, failure.Message, StringComparison.Ordinal);
             Assert.Contains(bound, failure.Message, StringComparison.Ordinal);
-            // 到此为止：规模、出生区、棋盘清单一条都不再报（只剩结构性前置校验可能报越界障碍）。
             Assert.All(result.Failures, f => Assert.True(f.Code == code || f.Code == "OBSTACLE_OUT_OF_BOUNDS", f.ToString()));
             Assert.Throws<MapValidationException>(() => GameBoard.Load(bad));
         }
 
-        // 恰等于 49×37 合法：基图本身四条尺寸码一条都不报。
         Assert.DoesNotContain(MapValidator.Validate(map).Failures, f => f.Code is "MAP_TOO_WIDE" or "MAP_TOO_NARROW" or "MAP_TOO_TALL" or "MAP_TOO_SHORT");
     }
 
@@ -147,42 +136,39 @@ public class 地图静态校验规则Tests
     [Fact]
     public void 隔断线没有通道被拒()
     {
-        // 规格 Scenario（terrain-barriers D5 / 实施修订 J5）：河道横穿平台但没有桥 → 拒绝并指出该平台与"隔断线须恰有 1 处通道"。
-        // 载体是 1 号平台 E5–L10（河流主题）自带的 F 列河道 F5–F10，桥在 F5。map-expand-25：山脊随高台主题去掉，原山脊三段断言删除。
-        // seat-gap-25：载体改为中立平台 Q28–W33（河流主题）自带的 V 列河道 V28–V33，桥在 V30——隔断线规则对中立平台同样适用（E5）。
+        // 1 号座位 D7–J12（河流主题）第 11 行 D11–J11 为河道、桥在 J11。
         MapData map = Link();
-        Coord bridge = Coord.Parse("V30");
-        string[] column = ["V28", "V29", "V30", "V31", "V32", "V33"];
+        Coord bridge = Coord.Parse("J11");
+        string[] row = ["D11", "E11", "F11", "G11", "H11", "J11"];
         Assert.True(map.HasBridge(bridge));
-        Assert.All(column, c => Assert.Equal(Surface.DeepWater, map.SurfaceAt(Coord.Parse(c))));
+        Assert.All(row, c => Assert.Equal(Surface.DeepWater, map.SurfaceAt(Coord.Parse(c))));
         TerrainData t = map.TerrainData;
 
         MapValidationResult noBridge = MapValidator.Validate(map with { TerrainData = new TerrainData(t.Heights, t.Surfaces, t.Bridges.Remove(bridge), t.Fences) });
         MapValidationFailure river = Assert.Single(noBridge.Failures, f => f.Code == "BOARD_BARRIER_INVALID");
-        Assert.Contains("公共棋盘 Q28–W33", river.Message, StringComparison.Ordinal);
+        Assert.Contains("出生棋盘 D7–J12", river.Message, StringComparison.Ordinal);
         Assert.Contains("有 0 座桥", river.Message, StringComparison.Ordinal);
         Assert.Contains("恰有 1 处通道", river.Message, StringComparison.Ordinal);
-        Assert.Equal(column, river.Coords.Notations());
+        Assert.Equal(row, river.Coords.Notations());
 
         // 两座桥 = 两处通道，同样被拒（只指出两座桥）。
         MapValidationFailure twoBridges = Assert.Single(
-            MapValidator.Validate(map with { TerrainData = new TerrainData(t.Heights, t.Surfaces, t.Bridges.Add(Coord.Parse("V32")), t.Fences) }).Failures,
+            MapValidator.Validate(map with { TerrainData = new TerrainData(t.Heights, t.Surfaces, t.Bridges.Add(Coord.Parse("G11")), t.Fences) }).Failures,
             f => f.Code == "BOARD_BARRIER_INVALID");
-        Assert.Equal(["V30", "V32"], twoBridges.Coords.Notations());
+        Assert.Equal(["G11", "J11"], twoBridges.Coords.Notations());
     }
 
     [Fact]
     public void 隔断线经过核心区被拒()
     {
-        // tasks 2.1：干净平台（seat-gap-25：2 号座位 AN15–AU22，核心区 AP17–AR19；原 6 号平台 Q25–V30 的第 27 行）的第 18 行 AN18–AU18 整行深水、桥 AT18
-        // → 隔断线经过核心区，BOARD_BARRIER_INVALID 指出 AP18–AR18；核心区规则同时报出。
+        // Clean = U7–Z12（核心区 V8–X10）的第 8 行整行深水、桥 Y8。
         MapData map = Link();
-        string[] row = ["AN18", "AO18", "AP18", "AQ18", "AR18", "AS18", "AT18", "AU18"];
+        string[] row = ["U8", "V8", "W8", "X8", "Y8", "Z8"];
         Assert.All(row, c => Assert.True(Clean.Contains(Coord.Parse(c))));
-        MapValidationResult result = MapValidator.Validate(map with { TerrainData = Overlay(map, surfaces: [.. row.Select(c => (c, Surface.DeepWater))], bridges: ["AT18"]) });
+        MapValidationResult result = MapValidator.Validate(map with { TerrainData = Overlay(map, surfaces: [.. row.Select(c => (c, Surface.DeepWater))], bridges: ["Y8"]) });
         MapValidationFailure core = Assert.Single(result.Failures, f => f.Code == "BOARD_BARRIER_INVALID");
         Assert.Contains("经过核心区", core.Message, StringComparison.Ordinal);
-        Assert.Equal(["AP18", "AQ18", "AR18"], core.Coords.Notations());
+        Assert.Equal(["V8", "W8", "X8"], core.Coords.Notations());
         Assert.Contains(result.Failures, f => f.Code == "BIRTH_CORE_NOT_FLAT");
     }
 
@@ -216,7 +202,7 @@ public class 地图静态校验规则Tests
         BoardPlate plate = Clean;
         Coord At(int dx, int dy) => new(plate.CoreOrigin.X + dx, plate.CoreOrigin.Y + dy);
         Coord island = At(1, 1);
-        Assert.Equal("AQ18", island.ToNotation());
+        Assert.Equal("W9", island.ToNotation());
         MapData cut = map with
         {
             Obstacles = map.Obstacles.Add(At(0, 1)).Add(At(2, 1)),
@@ -241,21 +227,22 @@ public class 地图静态校验规则Tests
         MapData map = Link();
         BoardPlate plate = Clean;
         Coord[] forest = [.. plate.Cells().Where(c => map.SurfaceAt(c) == Surface.Forest).Order()];
-        Coord[] lakes = [.. plate.Cells().Where(c => map.SurfaceAt(c) == Surface.DeepWater)];
-        Assert.True(forest.Length >= 2);
-        Assert.Equal(4, lakes.Length);
+        Coord[] lakes = [.. plate.Cells().Where(c => map.SurfaceAt(c) == Surface.DeepWater && !map.HasBridge(c))];
+        Assert.Single(lakes);
+        Assert.True(forest.Length + lakes.Length >= 2);
         Assert.DoesNotContain(lakes, map.HasBridge);
         TerrainData t = map.TerrainData;
-        TerrainData one = new(t.Heights, t.Surfaces.RemoveRange(forest.Skip(1)).RemoveRange(lakes), t.Bridges, t.Fences);
+        TerrainData one = new(t.Heights, t.Surfaces.RemoveRange(forest).RemoveRange(lakes.Skip(1)), t.Bridges, t.Fences);
         MapValidationFailure failure = Assert.Single(MapValidator.Validate(map with { TerrainData = one }).Failures, f => f.Code == "BOARD_TOO_FEW_EDIT_TARGETS");
         Assert.Equal([plate.Origin], failure.Coords);
         Assert.Contains("合计 1 个", failure.Message, StringComparison.Ordinal);
         Assert.Contains("至少 2 个可改造目标", failure.Message, StringComparison.Ordinal);
 
-        // 未架桥的深水算目标，架了桥的不算。
-        TerrainData water = new(one.Heights, one.Surfaces.SetItem(forest[1], Surface.DeepWater), one.Bridges, one.Fences);
+        // 反面：把一条已移除目标的格改成未架桥深水（回到 >=2 目标）→ 通过；架桥后不再是目标 → 再次被拒。
+        Coord candidate = forest[0];
+        TerrainData water = new(one.Heights, one.Surfaces.SetItem(candidate, Surface.DeepWater), one.Bridges, one.Fences);
         Assert.DoesNotContain(MapValidator.Validate(map with { TerrainData = water }).Failures, f => f.Code == "BOARD_TOO_FEW_EDIT_TARGETS");
-        TerrainData bridged = new(water.Heights, water.Surfaces, water.Bridges.Add(forest[1]), water.Fences);
+        TerrainData bridged = new(water.Heights, water.Surfaces, water.Bridges.Add(candidate), water.Fences);
         Assert.Contains(MapValidator.Validate(map with { TerrainData = bridged }).Failures, f => f.Code == "BOARD_TOO_FEW_EDIT_TARGETS");
     }
 
@@ -371,34 +358,31 @@ public class 地图静态校验规则Tests
         MapValidationFailure failure = Assert.Single(
             MapValidator.Validate(pocketed).Failures, f => f.Code == "DEAD_POCKET");
         Assert.Contains("小于形成两眼所需的 8 格", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(["AR17"], failure.Coords.Notations());
+        Assert.Equal(["X8"], failure.Coords.Notations());
     }
 
     [Fact]
     public void 面积恰好等于两眼最小格数的空区不算口袋()
     {
-        // 规格："连通空区面积小于 8 即判失败"——8 本身是合法的，阈值是闭的下界。
-        // map-expand-25：6 号平台东南角 8 格空区（含核心区格），南 / 东两侧是平台崖壁（高 2 对低地高 0，不通气），再用障碍封住西、北两侧（原 T25–V27 一带）。
-        // seat-gap-25：载体改为 2 号座位 AN15–AU22 东南角 AR16–AU17 两行共 8 格（含核心区 AR17）；东侧外圈 AU 列外是低地（崖壁），
-        // 用障碍 AR15–AU15（南）、AQ16 / AQ17（西）、AR18–AU18（北）封住其余三侧。
+        // Clean = U7–Z12，东南角 W7–Z8 两行共 8 格（含核心区 X8），南/东两面为低地悬崖，用障碍 W6–Z6、V7–V8、W9–Z9 封死。
         MapData map = Link();
-        string[] region = ["AR16", "AS16", "AT16", "AU16", "AR17", "AS17", "AT17", "AU17"];
+        string[] region = ["W7", "X7", "Y7", "Z7", "W8", "X8", "Y8", "Z8"];
         Assert.DoesNotContain(region.Select(Coord.Parse), c => map.HeightAt(c) != 2 || !map.IsLand(c));
-        Assert.Equal(0, map.HeightAt(Coord.Parse("AV16")));   // 东侧崖下是低地
-        Coord[] walls = [.. new[] { "AR15", "AS15", "AT15", "AU15", "AQ16", "AQ17", "AR18", "AS18", "AT18", "AU18" }.Select(Coord.Parse)];
+        Assert.Equal(0, map.HeightAt(Coord.Parse("AA7")));   // 东侧崖下是低地
+        Coord[] walls = [.. new[] { "W6", "X6", "Y6", "Z6", "V7", "V8", "W9", "X9", "Y9", "Z9" }.Select(Coord.Parse)];
         MapData eightCellPocket = map with { Obstacles = map.Obstacles.Union(walls) };
 
         Assert.DoesNotContain(
             MapValidator.Validate(eightCellPocket).Failures, f => f.Code == "DEAD_POCKET");
 
-        // 同一块区域少一格（7 格）就必须失败，证明上面那次通过不是因为规则没跑。
+        // 同一块区域少一格（7 格）就必须失败。
         MapData sevenCellPocket = eightCellPocket with
         {
-            Obstacles = eightCellPocket.Obstacles.Add(Coord.Parse("AU16")),
+            Obstacles = eightCellPocket.Obstacles.Add(Coord.Parse("W7")),
         };
         MapValidationFailure failure = Assert.Single(
             MapValidator.Validate(sevenCellPocket).Failures, f => f.Code == "DEAD_POCKET");
-        Assert.Equal(["AR16", "AS16", "AT16", "AR17", "AS17", "AT17", "AU17"], failure.Coords.Notations());
+        Assert.Equal(["X7", "Y7", "Z7", "W8", "X8", "Y8", "Z8"], failure.Coords.Notations());
     }
 
     [Fact]
@@ -424,9 +408,9 @@ public class 地图静态校验规则Tests
         MapData exempted = map with
         {
             Obstacles = map.Obstacles.Union(PocketWalls),
-            PocketExemptions = [Coord.Parse("AR17")],
+            PocketExemptions = [Coord.Parse("X8")],
             PocketExemptionReasons = ImmutableDictionary<Coord, string>.Empty
-                .Add(Coord.Parse("AR17"), "测试用：刻意保留的装饰性死角"),
+                .Add(Coord.Parse("X8"), "测试用：刻意保留的装饰性死角"),
         };
 
         Assert.DoesNotContain(MapValidator.Validate(exempted).Failures, f => f.Code == "DEAD_POCKET");
@@ -435,7 +419,7 @@ public class 地图静态校验规则Tests
     [Fact]
     public void 豁免必须写明理由()
     {
-        MapData map = Link() with { PocketExemptions = [Coord.Parse("AR17")] };
+        MapData map = Link() with { PocketExemptions = [Coord.Parse("X8")] };
 
         Assert.Contains(
             MapValidator.Validate(map).Failures, f => f.Code == "POCKET_EXEMPTION_WITHOUT_REASON");
@@ -478,18 +462,16 @@ public class 地图静态校验规则Tests
     [Fact]
     public void 中间带新地表被接受()
     {
-        // 规格 Scenario（link-map-surfaces 改写，原「出生棋盘内有新地表」被拒）：平台的中间带有一格标为浅滩 → 接受加载，不报新地表相关的失败。
-        // 6 号平台的 S29 在中间带，不在外圈、不在出生区（核心区）里；该平台原有 2 格新地表，加 1 格仍在每块至多 4 格之内。四种新地表逐一试一遍。
-        // seat-gap-25：干净平台改为 2 号座位，中间带草地格取 AS20（该座位原有 2 格新地表 AT16 / AT18）。
+        // Clean = U7–Z12（2 号座位）：中间带 V11 为草地，原有 Y11 浅滩 1 格新地表。
         MapData map = Link();
-        Coord cell = Coord.Parse("AS20");
+        Coord cell = Coord.Parse("V11");
         Assert.Equal(2, Clean.Cells().Count(c => map.SurfaceAt(c) is Surface.Desert or Surface.Marsh or Surface.Crag or Surface.Shallows));
         Assert.True(Clean.InMiddleBand(cell));
         Assert.Equal(Surface.Grass, map.SurfaceAt(cell));
         Assert.True(MapValidator.Validate(map).IsValid);
         foreach (Surface surface in new[] { Surface.Shallows, Surface.Desert, Surface.Marsh, Surface.Crag })
         {
-            MapData painted = map with { TerrainData = Overlay(map, surfaces: [("AS20", surface)]) };
+            MapData painted = map with { TerrainData = Overlay(map, surfaces: [("V11", surface)]) };
             Assert.Equal(surface, painted.SurfaceAt(cell));
             MapValidationResult result = MapValidator.Validate(painted);
             Assert.True(result.IsValid, result.ToString());
@@ -500,12 +482,9 @@ public class 地图静态校验规则Tests
     [Fact]
     public void 外圈或核心区的新地表被拒()
     {
-        // 规格 Scenario（link-map-surfaces D4）：6 号平台（Q25–V30）的外圈有一格标为荒漠，或核心区有一格标为沼泽 → 拒绝加载并指出该平台与该格坐标（BOARD_SPECIAL_SURFACE）。
-        // seat-gap-25：载体改为 2 号座位 AN15–AU22（外圈 AN17、核心区 AQ18；核心区出生区格 AP17）。
-        // 核心区的沼泽同时违反"核心区 9 格是草地"与出生区第 6 条——那两条原样保留，这里另给出更精确的失败信息。
-        // map-expand-25：外圈平坦规则（BOARD_RIM_NOT_FLAT）删除，外圈荒漠只报 BOARD_SPECIAL_SURFACE。
+        // Clean = U7–Z12（外圈 U9、核心区 W9）。
         MapData map = Link();
-        foreach ((string at, Surface surface, string where) in new[] { ("AN17", Surface.Desert, "外圈"), ("AQ18", Surface.Marsh, "核心区") })
+        foreach ((string at, Surface surface, string where) in new[] { ("U9", Surface.Desert, "外圈"), ("W9", Surface.Marsh, "核心区") })
         {
             Coord cell = Coord.Parse(at);
             Assert.Equal(where == "外圈", Clean.OnRim(cell));
@@ -513,20 +492,19 @@ public class 地图静态校验规则Tests
             MapValidationResult result = MapValidator.Validate(map with { TerrainData = Overlay(map, surfaces: [(at, surface)]) });
             MapValidationFailure board = Assert.Single(result.Failures, f => f.Code == "BOARD_SPECIAL_SURFACE");
             Assert.Equal([cell], board.Coords);
-            Assert.Contains("出生棋盘 AN15–AU22", board.Message, StringComparison.Ordinal);
+            Assert.Contains("出生棋盘 U7–Z12", board.Message, StringComparison.Ordinal);
             Assert.Contains($"{at}（{where}）是{surface.DisplayName()}", board.Message, StringComparison.Ordinal);
             Assert.Contains("只许在中间带", board.Message, StringComparison.Ordinal);
             Assert.Equal(where == "核心区", result.Failures.Any(f => f.Code == "BIRTH_CORE_NOT_FLAT"));
         }
 
-        // 规格 terrain-surfaces · map-definition 第 6 条（底线）：出生区（核心区 AP17；原 6 号平台的 S26）内的新地表另报出生区编号、坐标与地表。
-        // 变异验证 M-S0c（retire-legacy-maps 实跑）：ValidateBirthZones 漏掉 Shallows → 本测试与「出生区内四种新地表都被拒(Shallows)」各红 1。
-        MapData core = map with { TerrainData = Overlay(map, surfaces: [("AP17", Surface.Shallows)]) };
+        // 出生区（核心区 V8–X10，选 W9）内的新地表另报出生区编号、坐标与地表。
+        MapData core = map with { TerrainData = Overlay(map, surfaces: [("W9", Surface.Shallows)]) };
         MapValidationFailure zone = Assert.Single(MapValidator.Validate(core).Failures, f => f.Code == "BIRTH_ZONE_SPECIAL_SURFACE");
         Assert.Contains("出生区 2", zone.Message, StringComparison.Ordinal);
-        Assert.Contains("AP17", zone.Message, StringComparison.Ordinal);
+        Assert.Contains("W9", zone.Message, StringComparison.Ordinal);
         Assert.Contains("浅滩", zone.Message, StringComparison.Ordinal);
-        Assert.Equal([Coord.Parse("AP17")], zone.Coords);
+        Assert.Equal([Coord.Parse("W9")], zone.Coords);
     }
 
     [Theory]

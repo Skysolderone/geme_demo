@@ -46,14 +46,9 @@ public sealed class 建局与插旗Tests
     }
 
     [Fact]
-    public void 大图与人数不符拒绝建局()
+    public void 人数不符拒绝建局()
     {
-        MapData small = MapCatalog.Resolve("link:1:4");
-        Assert.Throws<ArgumentException>(() => SimulFlow.Create(small, Seed, PlayersOf(2)));
-
-        MapData large = MapCatalog.Resolve("link:1:4:l");
-        Assert.Equal(MapTier.Large, large.Tier);
-        ArgumentException e = Assert.Throws<ArgumentException>(() => SimulFlow.Create(large, Seed, PlayersOf(4)));
-        Assert.Contains("小图", e.Message, StringComparison.Ordinal);
+        MapData map = MapCatalog.Resolve("link:1:4");
+        Assert.Throws<ArgumentException>(() => SimulFlow.Create(map, Seed, PlayersOf(2)));
     }
 }

@@ -55,10 +55,9 @@ public class 棋盘清单Tests
             Assert.All(b.Cells(), c => Assert.Equal(core.Contains(c) ? (int?)i : null, map.BirthZoneOf(c)));
         }
 
-        // link:1:2 的第 2 块（seat-gap-25 东座位）：左下角 AN15、8×8 → 出生区 AP17–AR19（西起第 3–5 列、南起第 3–5 行，宽高为偶数偏西 / 偏南）；中立平台不对应出生区。
-        // 历史：map-expand-25 浮空岛时为左下角 Y5、7×6、出生区 AA6–AC8；terrain-density 时为左下角 J10、出生区 K11–M13；open-map 3+2 布局时为左下角 K9、出生区 L10–N12。
-        Assert.Equal("AN15", births[1].Origin.ToNotation());
-        Assert.Equal(["AP17", "AR19"], new[] { map.BirthZones[1].Min(), map.BirthZones[1].Max() }.Select(c => c.ToNotation()));
+        // link:1:2 的第 2 块（compact-map-redesign 东座位）：左下角 U7、6×6 → 出生区 V8–X10（西起第 2–4 列、南起第 2–4 行）；中立平台不对应出生区。
+        Assert.Equal("U7", births[1].Origin.ToNotation());
+        Assert.Equal(["V8", "X10"], new[] { map.BirthZones[1].Min(), map.BirthZones[1].Max() }.Select(c => c.ToNotation()));
         Assert.All(map.Boards.Where(b => b.Kind == BoardPlateKind.Public).SelectMany(b => b.Cells()), c => Assert.Null(map.BirthZoneOf(c)));
 
         // 规格算例：宽 7（奇）、高 6（偶）的出生棋盘 → 出生区（核心区）恰是西起第 3–5 列、南起第 2–4 行这 9 格（高为偶数偏南）。
@@ -154,10 +153,10 @@ public class 棋盘清单Tests
         // seat-gap-25：link:1:2 换图为 2 个座位 + 3 块中立平台（中立平台同样带主题）：林地 ×2、混合 ×2、河流 ×1（原 6 块：河流 ×3、栅栏阵 ×2、林地 ×1）。
         MapData map = MapCatalog.Resolve("link:1:2");
         BoardTheme?[] themes = [.. map.Boards.Select(b => b.Theme)];
-        Assert.Equal(5, themes.Length);
+        Assert.Equal(3, themes.Length);
         Assert.Contains(map.Boards, b => b.Kind == BoardPlateKind.Public);
         Assert.All(themes, t => Assert.NotNull(t));
-        Assert.Equal(3, themes.Distinct().Count());
+        Assert.Equal(2, themes.Distinct().Count());
 
         string json = MapFile.ToJson(map);
         Assert.Contains($"\"Theme\": \"{themes[2]}\"", json, StringComparison.Ordinal);   // 主题写成枚举名

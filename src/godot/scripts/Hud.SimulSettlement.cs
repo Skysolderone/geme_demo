@@ -140,7 +140,9 @@ public sealed partial class Hud
         _simulSkipBtn.Visible = true;
         if (_simulShowPhaseLabel is not null)
         {
-            string label = SimulTexts.ShowPhaseLabel(state.Phase);
+            string label = state.ActiveResonance is { } res
+                ? $"{SimulTexts.ShowPhaseLabel(state.Phase)} · {SimulTexts.ResonanceSummary(res.Terraforms, res.FieldAfter)}"
+                : SimulTexts.ShowPhaseLabel(state.Phase);
             _simulShowPhaseLabel.Text = label;
             _simulShowPhaseLabel.Visible = label.Length > 0;
         }

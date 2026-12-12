@@ -140,9 +140,9 @@ public sealed partial class Hud
 
         foreach (RecruitCandidateView candidate in panel.Candidates)
         {
-            RecruitRowView row = HudPanelRows.RecruitRow(candidate, ownHand);
+            RecruitRowView row = HudPanelRows.RecruitRow(candidate, ownHand, simulMode: true);
             RecruitCardVisualState? cardState = snap.Cards.FirstOrDefault(c => c.Index == candidate.Index);
-            CardQualityTier quality = cardState?.Quality ?? CardQualityResolver.DefaultFor(candidate.Type);
+            CardQualityTier quality = cardState?.Quality ?? session.RecruitReveal.QualityResolver.Resolve(candidate.Type);
             SimulCardWidget widget = CreateSimulBlindCard(row, quality);
             _simulCards.Add(widget);
             grid.AddChild(widget.Button);

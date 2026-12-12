@@ -255,19 +255,23 @@ public sealed partial class GameRoot
         _dirty = true;
     }
 
-    /// <summary>选座之后开局（D6）：本机选的座位 + 其余玩家盲选，重搭场景、开局对准自己的出生岛。</summary>
-    private void StartSimul(int zone)
+    /// <summary>选座之后开局：本机选的座位 + 其余玩家盲选，重搭场景、开局对准自己的出生岛。</summary>
+    private void StartSimul(int zone) =>
+        FinishStartSimul(StartSimulSession(zone), $"出生座位 {BirthZoneLabel.Of(zone)}");
+
+    private void FinishStartSimul(SimulSession session, string seatLog)
     {
-        _simul = StartSimulSession(zone);   // simul-c C3：带入、Begin 与回合上限（见 GameRoot.SimulCarry）
+        _simul = session;
         _simulStartRound = _simul.Round;
         _board.SetFlagPreview(null, false);
         _board.SimulMode = true;   // simul-b B3 E3：预告标签按"回合"写
         _board.Build(_simul.World.Board(), _simul.ZoneOwners);
         FocusHome(opening: true);
+        _board.UpdateStreaming();
         _simul.BeginRecruitReveal(skipBanner: false, instant: Unattended || _simulCheck || _simul.FastForward);
         _sounds?.PlayRecruitCues(_simul.RecruitReveal.DrainCues());
         _dirty = true;
-        GD.Print($"[simul] 新玩法开局：地图 {CurrentMap.Id}，对局种子 {_matchSeed}，你是 {Labels.Player(_simul.Me)}，出生座位 {BirthZoneLabel.Of(zone)}，结算顺位 {string.Join(" > ", _simul.World.Public.View.ActionOrder.Select(Labels.Player))}");
+        GD.Print($"[simul] 新玩法开局：地图 {CurrentMap.Id}，对局种子 {_matchSeed}，你是 {Labels.Player(_simul.Me)}，{seatLog}，结算顺位 {string.Join(" > ", _simul.World.Public.View.ActionOrder.Select(Labels.Player))}");
         PrintSimulCarryStart();
     }
 
@@ -453,6 +457,7 @@ public sealed partial class GameRoot
             // 正常有人值守对局与 --simul-check 首回合：播两段六阶段回合结算演出。
             _pendingFlash = flash;
             _simulSavedCamera = _board.Rig.Pose;
+            _board.SetSimulBlueprint(SimulBlueprintDiff.Empty);
             _simulShow.Start(plan, instant: false);
             _hud.SetTurnSummary(null, default);
             _simulLastShowMs = _simulShow.TotalDurationMs;
@@ -560,13 +565,23 @@ public sealed partial class GameRoot
         SimulSession simul = _simul!;
         ShowMask mask = SimulShowPlaying ? _simulShow.State.BoardMask : ShownMask();
         ViewerWorld world = simul.World;
-        _board.Refresh(world, _layers.Active, _layers.Reading, _layers.Treatment, LibertyThresholds.Default, _flash, _hover, mask);
+        _board.Refresh(world, _layers.Active, _layers.Reading, _layers.Treatment, LibertyThresholds.Default, _flash, _hover, mask, SimulGridRange(simul));
         // 可部署格铺色（D5）：只在本机准备中、未提交、不在演出中时铺；数据只来自 Core。
         _board.SetDeployable(simul.CanEdit && !ShowPlaying ? simul.DeployableCells : []);
         _board.SetLockedTerritory(simul.Payload.LockedTerritory);
         _board.SetUrgentThreats(simul.Payload.UrgentThreatCells);
-        _hud.SetHoverReadout(HoverReadout.Of(_hover, world.Board()));
-        _minimap.Visible = false;
+        _board.SetSimulField(simul.Field);
+        SimulBlueprintDiff blueprint = simul.CanEdit && !ShowPlaying ? simul.BlueprintForHover(_hover) : SimulBlueprintDiff.Empty;
+        _board.SetSimulBlueprint(blueprint);
+        string readout = HoverReadout.Of(_hover, world.Board());
+        string bpSummary = SimulTexts.BlueprintSummary(blueprint);
+        _hud.SetHoverReadout(bpSummary.Length > 0 ? (readout.Length > 0 ? $"{readout} · {bpSummary}" : bpSummary) : readout);
+        _minimap.Visible = _board.Streaming && !Selecting && !Supplying && !_minimapHidden;
+        if (_minimap.Visible)
+        {
+            _minimap.Refresh(world.Board(), simul.ZoneOwners, _board.Rig.Pose, _board.Rig.VisibleWidth, _board.Rig.VisibleDepth);
+        }
+
         _hud.OverviewActive = _board.Rig.IsOverview;
         _hud.FollowActive = _follow.Enabled;
         _hud.OverviewAvailable = _board.Rig.OverviewAvailable;
@@ -574,7 +589,17 @@ public sealed partial class GameRoot
         _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking);
     }
 
-    /// <summary>新玩法下点格：选座阶段点带编号的出生座位即开局（D6）；开局后切换本机暂放。演出中不接受。</summary>
+    private System.Collections.Generic.IReadOnlySet<Coord>? SimulGridRange(SimulSession simul)
+    {
+        if (!_board.Streaming || !simul.CanEdit || ShowPlaying)
+        {
+            return null;
+        }
+
+        return new System.Collections.Generic.HashSet<Coord>(simul.DeployableCells);
+    }
+
+    /// <summary>新玩法下点格：点带编号的出生座位即开局；开局后切换本机暂放。演出中不接受。</summary>
     private void OnBoardClickedSimul(Coord coord)
     {
         if (_simul is null)

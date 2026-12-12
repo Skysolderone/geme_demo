@@ -24,7 +24,7 @@ public static class LinkMapId
     public const int MaxPlayers = 4;
 
     private const string FormatHelp =
-        "链接图标识的格式为 link:<地图种子>:<人数>[:<档>]：种子是十进制无符号 64 位整数，人数为 2–4，档位可选（s 小图 = 三段写法，l 大图）；例如 link:1:4、link:12345:2、link:7:4:l。";
+        "链接图标识的格式为 link:<地图种子>:<人数>：种子是十进制无符号 64 位整数，人数为 2–4；例如 link:1:4、link:12345:2。（大图档 :l 已移除）";
 
     /// <summary>档位段的写法：小图 <c>s</c>、大图 <c>l</c>（big-map D1）。</summary>
     public const string SmallTierCode = "s";
@@ -50,13 +50,17 @@ public static class LinkMapId
     public static string Format(ulong mapSeed, int players, MapTier tier)
     {
         RequirePlayers(players);
-        string head = $"{Prefix}:{mapSeed.ToString(CultureInfo.InvariantCulture)}:{players.ToString(CultureInfo.InvariantCulture)}";
-        return tier switch
+        if (tier == MapTier.Large)
         {
-            MapTier.Small => head,
-            MapTier.Large => $"{head}:{LargeTierCode}",
-            _ => throw new ArgumentOutOfRangeException(nameof(tier), tier, "链接图的档位只能是小图或大图。"),
-        };
+            throw new ArgumentOutOfRangeException(nameof(tier), tier, "大图档（:l）已移除，现在统一为按人数自适应的紧凑浮空岛，请使用三段写法 link:<地图种子>:<人数>。");
+        }
+
+        if (tier != MapTier.Small)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tier), tier, "链接图的档位已取消，只支持统一紧凑浮空岛。");
+        }
+
+        return $"{Prefix}:{mapSeed.ToString(CultureInfo.InvariantCulture)}:{players.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>档位段的写法（<see cref="SmallTierCode"/> / <see cref="LargeTierCode"/>）。</summary>
@@ -102,8 +106,8 @@ public static class LinkMapId
             tier = parts[3] switch
             {
                 SmallTierCode => MapTier.Small,
-                LargeTierCode => MapTier.Large,
-                _ => throw new FormatException($"链接图标识 \"{id}\" 的档位 \"{parts[3]}\" 无法识别：只能是 {SmallTierCode}（小图）或 {LargeTierCode}（大图）。{FormatHelp}"),
+                LargeTierCode => throw new FormatException($"链接图标识 \"{id}\" 使用的大图档（:{LargeTierCode}）已移除，现在统一为按人数自适应的紧凑浮空岛，请使用三段写法 {Prefix}:{parts[1]}:{parts[2]}。"),
+                _ => throw new FormatException($"链接图标识 \"{id}\" 的档位 \"{parts[3]}\" 无法识别：大小图两档已取消，请使用三段写法 link:<地图种子>:<人数>。{FormatHelp}"),
             };
         }
 

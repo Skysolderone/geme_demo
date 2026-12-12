@@ -151,53 +151,19 @@ public static class Labels
     public const int RoundCapNoticeWindow = 5;
 
     /// <summary>
-    /// 链接图座位布局的一句话（seat-gap-25 E6）：选图说明、插旗面板与新局面板共用，间距只取生成器常量 <see cref="Core.Board.Maps.LinkMapGenerator.SeatGap"/>，不另写数字。
-    /// 选图界面的源码不直接引用生成器（选图界面守门），经这里取文案。
+    /// 链接图座位布局的一句话（seat-gap-25 E6）：选图说明、插旗面板与新局面板共用。
     /// </summary>
-    public static string SeatLayout => $"玩家各占一个出生座位，座位之间至少隔 {Core.Board.Maps.LinkMapGenerator.SeatGap} 格战场，其余为中立平台";
-    /// <summary>
-    /// 大图自由插旗的一句话（big-map 裁决 2 / 4 / 5）：插旗面板与新局面板共用，间距与出生范围只取 <see cref="Core.Match.FlagRules"/> 的常量，不另写数字。
-    /// </summary>
-    public static string FlagLayout =>
-        $"全图任一合规格都可插旗，旗与旗之间至少隔 {Core.Match.FlagRules.FlagGap} 格；锁定后旗帜周围 {Core.Match.FlagRules.BirthPlateSide}×{Core.Match.FlagRules.BirthPlateSide} 是构筑范围、{Core.Match.FlagRules.BirthRingSide}×{Core.Match.FlagRules.BirthRingSide} 是出生圈";
+    public static string SeatLayout => "玩家各占一个出生座位，座位之间隔着紧凑战场，其余为中立平台";
 
-    /// <summary>新局界面尺寸选项的显示名（big-map 裁决 11 / large-default 裁决 2）：大 = 150×150 大陆、小 = 浮空岛（标"旧模式"）；边长只取生成器常量。</summary>
-    public static string TierName(Core.Board.MapTier tier) =>
-        tier == Core.Board.MapTier.Large ? $"大（{Core.Board.Maps.LinkMapGenerator.LargeIslandSide}×{Core.Board.Maps.LinkMapGenerator.LargeIslandSide}）" : "小（浮空岛，旧模式）";
-
-    /// <summary>新局界面的尺寸说明一行（选图界面不直接引用生成器与规则常量，经这里取）；先写大图、后写小图（large-default 裁决 3）。</summary>
-    public static string TierHint =>
-        $"大：{Core.Board.Maps.LinkMapGenerator.LargeIslandSide}×{Core.Board.Maps.LinkMapGenerator.LargeIslandSide} 大陆、全图自由插旗、第 {Core.Match.MatchOptions.DefaultRoundCapLarge} 大回合到点按势力结算；小：浮空岛、座位盲选（旧模式）。";
-
-    /// <summary>新局界面选小图（旧模式）时的开头说明：座位盲选口径（原 Hud 内联文案逐字搬入，large-default 裁决 3）。</summary>
+    /// <summary>新局界面时的开头说明：座位盲选口径。</summary>
     public static string SmallMapIntro =>
         $"{SeatLayout}（不可出生）；每名玩家盲选一个座位，前 3 个大回合在自己座位构筑，第 4 大回合起全岛开战。地图由地图种子与人数决定。";
 
-    /// <summary>新局界面选大图时的开头说明。</summary>
-    public static string LargeMapIntro =>
-        $"大图：{Core.Board.Maps.LinkMapGenerator.LargeIslandSide}×{Core.Board.Maps.LinkMapGenerator.LargeIslandSide} 大陆，{FlagLayout}；第 4 大回合起全图开战，第 {Core.Match.MatchOptions.DefaultRoundCapLarge} 大回合到点按势力结算。地图由地图种子、人数与尺寸决定。";
-
-    /// <summary>信物遗址的档位名（relic-sites 裁决 10）：缩略 / 小地图悬停与 3D 标注共用。</summary>
-    public static string RelicSite(RelicTier tier) => tier == RelicTier.Rare ? "稀有信物遗址" : "普通信物遗址";
-
-    /// <summary>稀有遗址区域的悬停读数（relic-zones 裁决 7）：只说区域、不给遗址坐标。</summary>
-    public static string RareZone => "稀有信物遗址区域，具体位置需进图探索";
-
-    /// <summary>新局面板大图未选格时"开始"旁的提示（relic-sites 裁决 3）。</summary>
-    public static string PickFlagHint => "先在地图上点一格插旗";
-
-    /// <summary>新局面板大图选中格之后"开始"按钮的文案（relic-sites 裁决 3）。</summary>
-    public static string PlantAndStart => "插旗并开始";
-
-    /// <summary>大图插旗阶段的构筑期说明（big-map 裁决 5）：前三个大回合限在旗帜周围 13×13 落子、改造。</summary>
-    public static string FlagBuildHint =>
-        $"前三个大回合限在旗帜周围 {Core.Match.FlagRules.BirthPlateSide}×{Core.Match.FlagRules.BirthPlateSide} 落子、改造；\n第四回合起可在全图行动（含中立平台）。\n全员整轮 Pass、只剩一人，\n或到第 {Core.Match.MatchOptions.DefaultRoundCapLarge} 大回合按势力结算时终局。";
-
     /// <summary>
-    /// 回合横幅的大回合标题（big-map 裁决 6：大图界面明示"第 X / 60 大回合"，分母取对局的大回合上限；小图照旧不带分母）。
+    /// 回合横幅的大回合标题。
     /// </summary>
-    public static string MajorRoundTitle(int majorRound, int roundCap, Core.Board.MapTier tier) =>
-        tier == Core.Board.MapTier.Large && roundCap > 0 ? $"第 {majorRound} / {roundCap} 大回合" : $"第 {majorRound} 大回合";
+    public static string MajorRoundTitle(int majorRound, int roundCap, Core.Board.MapTier _) =>
+        $"第 {majorRound} 大回合";
 
     /// <summary>终端大回合开始行的上限段：<c>上限 100（还剩 97）</c>；不启用时 <c>上限 不启用</c>。</summary>
     public static string RoundCapStatus(int roundCap, int majorRound) =>
@@ -242,13 +208,13 @@ public static class Labels
 
     /// <summary>新局面板选新玩法时的开头说明。</summary>
     public static string SimulIntro =>
-        $"新玩法：全员同时准备、同时揭晓；同一格有多人部署时比战力（基础战力 + 回合开始时相接的己方单位数），并列掷骰。"
-        + $"每回合部署上限基础 {Core.Simul.SimulRules.DeployLimit} 个单位，插槽里生效的号令信物每件 +1；同一座岛上自己的落点之间至少隔一格；活形内部格双方都不能部署。"
+        "同时部署：盲选出生座位后开局，全员同时准备、同时揭晓；同一格有多人部署时比战力（基础战力 + 回合开始时相接的己方单位数），并列掷骰。"
+        + $"每回合部署上限基础 {Core.Simul.SimulRules.DeployLimit} 个单位，插槽里生效的号令信物每件 +1；同区落点之间至少隔一格；活形内部格双方都不能部署。"
         + "地图上会刷出信物：单位占住信物所在格即取得；取得后的下一回合起，装在插槽里的信物才生效；失去那一格就失去信物。"
-        + "全灭不判负；可部署格占满、全员一回合不部署或到回合上限即终局。只开小图（浮空岛）。";
+        + "全部玩家提交部署后统一结算并结束本回合；全灭不判负，可部署格占满、全员一回合不部署或到回合上限即终局。";
 
-    /// <summary>新玩法下点了大图尺寸时的提示（K4）。</summary>
-    public static string SimulTierLocked => "新玩法只开小图（浮空岛）。";
+    /// <summary>旧占位提示（已开放大图，仅保留属性避免破坏外部引用）。</summary>
+    public static string SimulTierLocked => "同时部署已开放大陆大图与浮空岛小图。";
 
     /// <summary>新玩法的回合标题。</summary>
     public static string SimulRoundTitle(int round) => $"第 {round} 回合";

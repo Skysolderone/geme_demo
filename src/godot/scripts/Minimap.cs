@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using Godot;
 using Siege.Core.Board;
-using Siege.Core.PieceRelics;
 using Siege.Presentation.Camera;
 using Siege.Presentation.Visibility;
 
@@ -26,7 +24,6 @@ public sealed partial class Minimap : Control
     private ImageTexture? _terrain;
     private readonly List<(Vector2 At, Color Color)> _pieces = [];
     private readonly List<(Rect2 Rect, Color Color)> _zones = [];
-    private ImmutableArray<RelicSite> _sites;
     private Rect2 _view;
 
     /// <summary>点了小地图上的某格。</summary>
@@ -52,7 +49,6 @@ public sealed partial class Minimap : Control
             _terrain = BuildTerrain(board);
         }
 
-        _sites = board.RelicSites;
         _pieces.Clear();
         var zoneCells = new Dictionary<int, (int MinX, int MinY, int MaxX, int MaxY)>();
         foreach (BoardCellView cell in board.Cells)
@@ -381,8 +377,6 @@ public sealed partial class Minimap : Control
             DrawTextureRect(_terrain, full, false);
         }
 
-        DrawRelicSites(this, _sites, PixelOf, _board is null ? 1f : Size.X / Math.Max(1, _board.Width), _board?.Width ?? 1, _board?.Height ?? 1);
-
         // chibi-world 段 ③：出生区框、棋子点、视野框都先垫一层墨色（每边宽出 1 像素），再画原色；外框在金边外侧再描一圈 2 像素墨线（同 InkRimBox）。
         foreach ((Rect2 rect, Color color) in _zones)
         {
@@ -409,44 +403,6 @@ public sealed partial class Minimap : Control
         {
             DrawCircle(corner, 2.2f, Ui.Ink);
             DrawCircle(corner, 1.3f, Ui.PanelTop);
-        }
-    }
-
-    /// <summary>
-    /// 信物遗址标记（relic-sites 裁决 10 / relic-zones 裁决 2 / 5）：稀有遗址只画所在<b>区域</b>（Core <see cref="RelicSites.RareZoneOf"/> 的网格块：金色淡填充 + 金色描边，不画精确格，让玩家进图自己找）；
-    /// 普通遗址仍是白色点（带墨色描边，浅色地砖上才看得见）。小地图与新局面板缩略共用这一份画法，在叠层画、不进底图。
-    /// 只按视图模型的遗址清单画；格 → 像素经调用方给的那一份映射（<see cref="BoardGeometry.MinimapPixelOf"/>），这里不另算；区域几何只取 Core，这里不另写。
-    /// </summary>
-    public static void DrawRelicSites(CanvasItem canvas, ImmutableArray<RelicSite> sites, Func<float, float, Vector2> pixelOf, float pixelsPerCell, int width, int height)
-    {
-        ArgumentNullException.ThrowIfNull(canvas);
-        ArgumentNullException.ThrowIfNull(pixelOf);
-        if (sites.IsDefaultOrEmpty)
-        {
-            return;
-        }
-
-        foreach (RareSiteZone zone in RelicSites.RareZones(sites, width, height))
-        {
-            Vector2 a = pixelOf(zone.Origin.X, zone.Origin.Y + zone.Height);
-            Vector2 b = pixelOf(zone.Origin.X + zone.Width, zone.Origin.Y);
-            var rect = new Rect2(a, b - a);
-            canvas.DrawRect(rect, new Color(Visuals.RelicForecast, 0.22f));
-            canvas.DrawRect(rect, Visuals.OutlineInk, false, 3f);   // chibi-world 段 ③：底座墨 → 卡通墨色
-            canvas.DrawRect(rect, Visuals.RelicForecast, false, 1.5f);
-        }
-
-        float dot = Math.Max(1.6f, pixelsPerCell * 0.55f);
-        foreach (RelicSite site in sites)
-        {
-            if (site.Tier == RelicTier.Rare)
-            {
-                continue;
-            }
-
-            Vector2 at = pixelOf(site.Cell.X + 0.5f, site.Cell.Y + 0.5f);
-            canvas.DrawCircle(at, dot + 1f, Visuals.OutlineInk);
-            canvas.DrawCircle(at, dot, Colors.White);
         }
     }
 

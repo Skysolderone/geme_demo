@@ -58,7 +58,7 @@ public sealed partial class GameRoot
         HomeCheckLeft = false;
         if (_homeArrived is { } home)
         {
-            GD.Print($"[home] 场景重载：进首页，预选 {home.Choice.Mode} · {home.Choice.Players} 人 · {home.Choice.PlayTier} · {home.Choice.Difficulty}，"
+            GD.Print($"[home] 场景重载：进首页，预选 {home.Choice.Mode} · {home.Choice.Players} 人 · {home.Choice.Difficulty}，"
                 + $"{(home.FreshSeed ? "换新种子" : $"沿用种子 {home.MapSeed}")}{(home.DirectStart ? "，直接开局" : string.Empty)}（命令行 --map= 不生效）");
         }
     }
@@ -131,13 +131,12 @@ public sealed partial class GameRoot
         ConfirmLeave("确认退出", () => GetTree().Quit());
     }
 
-    /// <summary>离开的这一局的选择与地图种子：地图标识 + 玩法 + 难度（从首页开的局另带经典那一侧的尺寸）；不是链接图（不应发生）即缺省选择、新种子。</summary>
+    /// <summary>离开的这一局的选择与地图种子：地图标识 + 玩法 + 难度；不是链接图（不应发生）即缺省选择、新种子。</summary>
     private (NewGameChoice Choice, ulong MapSeed) CurrentChoice()
     {
-        GameMode mode = _simulMode ? GameMode.Simul : GameMode.Classic;
         try
         {
-            return HomeReturn.FromMatch(CurrentMap.Id, mode, _difficulty, _homeChoice?.ClassicTier);
+            return HomeReturn.FromMatch(CurrentMap.Id, GameMode.Simul, _difficulty);
         }
         catch (System.FormatException)
         {
@@ -243,9 +242,9 @@ public sealed partial class GameRoot
                 OnResultReplay();   // 与结果框「再来一局」同一入口（对局未终局也可走：守卫只看带入）
                 HomeReturn? replay = PendingHome;
                 HomeCheckLeft = replay is not null;
-                what = $"点「再来一局」（没有带入、不弹确认）：去处 {replay?.Choice.Mode} · {replay?.Choice.Players} 人 · {replay?.Choice.PlayTier}，{(replay?.DirectStart == true ? "直接开局" : "回首页")}";
+                what = $"点「再来一局」（没有带入、不弹确认）：去处 {replay?.Choice.Mode} · {replay?.Choice.Players} 人，{(replay?.DirectStart == true ? "直接开局" : "回首页")}";
                 ok = calm && !_hud.ConfirmOpen && replay is not null && replay == HomeReturn.Replay(again, previous)
-                    && replay.DirectStart == (again.PlayTier == Siege.Core.Board.MapTier.Small);
+                    && replay.DirectStart;
                 break;
             default:
                 OpenMenu();
@@ -254,7 +253,7 @@ public sealed partial class GameRoot
                 OnMenuHome();   // 与「回到首页」同一入口
                 HomeReturn? pending = PendingHome;
                 HomeCheckLeft = pending is not null;
-                what = $"点「回到首页」（第 {_session.Match.MajorRound} 回合，没有带入、不弹确认）：去处 {pending?.Choice.Mode} · {pending?.Choice.Players} 人 · {pending?.Choice.PlayTier} · 种子 {pending?.MapSeed}";
+                what = $"点「回到首页」（第 {_session.Match.MajorRound} 回合，没有带入、不弹确认）：去处 {pending?.Choice.Mode} · {pending?.Choice.Players} 人 · 种子 {pending?.MapSeed}";
                 ok = quiet && !_hud.MenuOpen && !_hud.ConfirmOpen && pending == HomeReturn.Home(choice, seed) && GetTree().AutoAcceptQuit;
                 break;
         }
@@ -283,7 +282,7 @@ public sealed partial class GameRoot
         MapSelectModel model = _select!;
         int confirmEvents = InputMap.ActionGetEvents(InputBindings.ConfirmAction).Count;
         bool ok = _homeCheckLeft && !home.DirectStart && Selecting && _hud.MapSelectOpen && !_hud.MenuOpen && !_hud.MenuButtonVisible
-            && model.Mode == home.Choice.Mode && model.Players == home.Choice.Players && model.Tier == home.Choice.PlayTier && model.ClassicTier == home.Choice.Tier
+            && model.Mode == home.Choice.Mode && model.Players == home.Choice.Players
             && model.Difficulty == home.Choice.Difficulty && (home.FreshSeed ? model.MapSeed != home.MapSeed : model.MapSeed == home.MapSeed) && _session.Match.Map.Id == model.CurrentId
             && _settingsStore is null && GetTree().AutoAcceptQuit && confirmEvents == 2;
         GD.Print($"[home-check] 重载后：首页{(_hud.MapSelectOpen ? "已打开" : "没打开")}，{model.CurrentId}（{model.Mode}，{model.Difficulty}，{(home.FreshSeed ? $"上一局种子 {home.MapSeed}，已换新" : "种子沿用")}），"
@@ -300,9 +299,9 @@ public sealed partial class GameRoot
     {
         HomeReturn home = _homeArrived!;
         RefreshViews();
-        (ulong seed, int players, Siege.Core.Board.MapTier tier) = Siege.Core.Board.Maps.LinkMapId.Parse(CurrentMap.Id);
+        (ulong seed, int players, _) = Siege.Core.Board.Maps.LinkMapId.Parse(CurrentMap.Id);
         bool ok = _homeCheckLeft && home.DirectStart && !Selecting && _hud.MenuButtonVisible && !_hud.MapSelectOpen
-            && (_simulMode ? GameMode.Simul : GameMode.Classic) == home.Choice.Mode && players == home.Choice.Players && tier == home.Choice.PlayTier
+            && (_simulMode ? GameMode.Simul : GameMode.Classic) == home.Choice.Mode && players == home.Choice.Players
             && _difficulty == home.Choice.Difficulty && seed != home.MapSeed && _homeChoice is { IsConfirmed: true } && GetTree().AutoAcceptQuit;
         GD.Print($"[home-check] 再来一局重载后：直接开局 {CurrentMap.Id}（上一局种子 {home.MapSeed}），{(Selecting ? "停在首页" : "未停在首页")}，"
             + $"菜单按钮{(_hud.MenuButtonVisible ? "在" : "不在")}：{(ok ? "通过" : "失败")}");

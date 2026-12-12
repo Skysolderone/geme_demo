@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using Siege.Core.Board;
+using Siege.Core.Simul;
 
 namespace Siege.Godot;
 
@@ -16,6 +18,10 @@ public sealed partial class BoardView
     private int _lockedTerritoryKey;
     private MeshInstance3D? _urgentThreats;
     private int _urgentThreatsKey;
+    private MeshInstance3D? _simulField;
+    private int _simulFieldKey;
+    private MeshInstance3D? _simulBlueprint;
+    private int _simulBlueprintKey;
 
     private static readonly StandardMaterial3D VertexUnshadedAlpha = new()
     {
@@ -232,5 +238,284 @@ public sealed partial class BoardView
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_urgentThreats);
+    }
+
+    /// <summary>
+    /// 渲染新玩法当前生效的动态场域层（连线光带、三角圣域结界、组合技连线与光环地块），数据只来自 Core 投影。
+    /// </summary>
+    public void SetSimulField(SimulFieldOverlayView field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        int key = FieldKey(field);
+        if (_simulField is not null && GodotObject.IsInstanceValid(_simulField) && key == _simulFieldKey)
+        {
+            return;
+        }
+
+        FreeOverlay(ref _simulField);
+        _simulFieldKey = key;
+        if (field.Lines.IsEmpty && field.Sanctuaries.IsEmpty && field.Combos.IsEmpty && field.Auras.IsEmpty)
+        {
+            return;
+        }
+
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+
+        foreach (SimulSanctuaryEffect san in field.Sanctuaries)
+        {
+            Color col = Visuals.FactionColorOf(san.Owner);
+            Color fill = col with { A = 0.20f };
+            Color edge = col with { A = 0.78f };
+            Vector3 va = CenterOf(san.A) + new Vector3(0f, 0.015f, 0f);
+            Vector3 vb = CenterOf(san.B) + new Vector3(0f, 0.015f, 0f);
+            Vector3 vc = CenterOf(san.C) + new Vector3(0f, 0.015f, 0f);
+            AddTriangle(tool, va, vb, vc, fill);
+            AddStrip(tool, CenterOf(san.A), CenterOf(san.B), 0.017f, 0.06f, edge);
+            AddStrip(tool, CenterOf(san.B), CenterOf(san.C), 0.017f, 0.06f, edge);
+            AddStrip(tool, CenterOf(san.C), CenterOf(san.A), 0.017f, 0.06f, edge);
+        }
+
+        foreach (SimulAuraEffect aura in field.Auras)
+        {
+            Color auraCol = aura.Kind switch
+            {
+                SimulAuraKind.VerdantGrove => new Color(0.28f, 0.78f, 0.44f, 0.24f),
+                SimulAuraKind.AstrolabeDomain => new Color(0.54f, 0.68f, 0.98f, 0.26f),
+                _ => new Color(0.75f, 0.75f, 0.85f, 0.20f),
+            };
+            foreach (Coord cell in aura.Cells)
+            {
+                AddCellFrame(tool, cell, 0.016f, 0.42f, 0.31f, auraCol);
+            }
+        }
+
+        foreach (SimulLineEffect line in field.Lines)
+        {
+            Color lineCol = LineColor(line.Kind, dashed: false);
+            AddStrip(tool, CenterOf(line.Start), CenterOf(line.End), 0.018f, 0.08f, lineCol);
+        }
+
+        foreach (SimulComboEffect combo in field.Combos)
+        {
+            Color comboCol = Visuals.FactionColorOf(combo.Owner) with { A = 0.72f };
+            AddStrip(tool, CenterOf(combo.Primary), CenterOf(combo.Secondary), 0.020f, 0.065f, comboCol);
+        }
+
+        _simulField = new MeshInstance3D
+        {
+            Name = "SimulFieldOverlay",
+            Mesh = tool.Commit(),
+            MaterialOverride = VertexUnshadedAlpha,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_simulField);
+    }
+
+    /// <summary>
+    /// 渲染准备阶段暂放与悬停的虚线蓝图预览（新增连线、圣域、组合技、光环及预计永久改地），数据只来自 Core 投影。
+    /// </summary>
+    public void SetSimulBlueprint(SimulBlueprintDiff diff)
+    {
+        ArgumentNullException.ThrowIfNull(diff);
+        int key = BlueprintKey(diff);
+        if (_simulBlueprint is not null && GodotObject.IsInstanceValid(_simulBlueprint) && key == _simulBlueprintKey)
+        {
+            return;
+        }
+
+        FreeOverlay(ref _simulBlueprint);
+        _simulBlueprintKey = key;
+        if (diff.IsEmpty)
+        {
+            return;
+        }
+
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+
+        foreach (SimulSanctuaryEffect san in diff.NewSanctuaries)
+        {
+            Color edge = new Color(0.98f, 0.86f, 0.35f, 0.90f);
+            AddDashedStrip(tool, CenterOf(san.A), CenterOf(san.B), 0.024f, 0.055f, edge);
+            AddDashedStrip(tool, CenterOf(san.B), CenterOf(san.C), 0.024f, 0.055f, edge);
+            AddDashedStrip(tool, CenterOf(san.C), CenterOf(san.A), 0.024f, 0.055f, edge);
+        }
+
+        foreach (SimulLineEffect line in diff.NewLines)
+        {
+            AddDashedStrip(tool, CenterOf(line.Start), CenterOf(line.End), 0.025f, 0.075f, LineColor(line.Kind, dashed: true));
+        }
+
+        foreach (SimulComboEffect combo in diff.NewCombos)
+        {
+            AddDashedStrip(tool, CenterOf(combo.Primary), CenterOf(combo.Secondary), 0.026f, 0.06f, new Color(0.45f, 0.96f, 0.88f, 0.90f));
+        }
+
+        foreach (SimulAuraEffect aura in diff.NewAuras)
+        {
+            foreach (Coord cell in aura.Cells)
+            {
+                AddCellFrame(tool, cell, 0.023f, 0.45f, 0.35f, new Color(0.55f, 0.88f, 1.0f, 0.55f));
+            }
+        }
+
+        foreach (SimulTerraformOutcome tf in diff.ExpectedTerraforms)
+        {
+            Color tfCol = new Color(0.32f, 0.96f, 0.72f, 0.92f);
+            AddCellFrame(tool, tf.Op.Cell, 0.027f, 0.46f, 0.33f, tfCol);
+            if (tf.Op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence)
+            {
+                AddStrip(tool, CenterOf(tf.Op.Edge.A), CenterOf(tf.Op.Edge.B), 0.027f, 0.07f, tfCol);
+            }
+        }
+
+        _simulBlueprint = new MeshInstance3D
+        {
+            Name = "SimulBlueprintPreview",
+            Mesh = tool.Commit(),
+            MaterialOverride = VertexUnshadedAlpha,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_simulBlueprint);
+    }
+
+    private static void FreeOverlay(ref MeshInstance3D? node)
+    {
+        if (node is not null && GodotObject.IsInstanceValid(node))
+        {
+            node.QueueFree();
+        }
+
+        node = null;
+    }
+
+    private static Color LineColor(SimulLineKind kind, bool dashed) => kind switch
+    {
+        SimulLineKind.ShieldWall => new Color(0.35f, 0.74f, 0.98f, dashed ? 0.92f : 0.76f),
+        SimulLineKind.CrossfireCorridor => new Color(0.98f, 0.46f, 0.24f, dashed ? 0.94f : 0.80f),
+        SimulLineKind.BastionLine => new Color(0.95f, 0.78f, 0.30f, dashed ? 0.92f : 0.76f),
+        SimulLineKind.ObeliskLeyline => new Color(0.34f, 0.88f, 0.56f, dashed ? 0.92f : 0.76f),
+        SimulLineKind.SpiritForest => new Color(0.45f, 0.96f, 0.68f, dashed ? 0.94f : 0.78f),
+        _ => new Color(0.85f, 0.85f, 0.95f, 0.70f),
+    };
+
+    private static void AddTriangle(SurfaceTool tool, Vector3 a, Vector3 b, Vector3 c, Color color)
+    {
+        foreach (Vector3 v in new[] { a, b, c })
+        {
+            tool.SetColor(color);
+            tool.SetNormal(Vector3.Up);
+            tool.AddVertex(v);
+        }
+    }
+
+    private static void AddStrip(SurfaceTool tool, Vector3 from, Vector3 to, float lift, float halfWidth, Color color)
+    {
+        Vector3 delta = to - from;
+        delta.Y = 0f;
+        float len = delta.Length();
+        if (len < 0.001f)
+        {
+            return;
+        }
+
+        Vector3 right = new Vector3(-delta.Z, 0f, delta.X).Normalized() * halfWidth;
+        Vector3 p0 = new(from.X, from.Y + lift, from.Z);
+        Vector3 p1 = new(to.X, to.Y + lift, to.Z);
+        AddQuad(tool, p0 - right, p0 + right, p1 + right, p1 - right, color);
+    }
+
+    private static void AddDashedStrip(SurfaceTool tool, Vector3 from, Vector3 to, float lift, float halfWidth, Color color)
+    {
+        Vector3 delta = to - from;
+        float planarLen = new Vector2(delta.X, delta.Z).Length();
+        if (planarLen < 0.05f)
+        {
+            return;
+        }
+
+        int dashes = Math.Clamp((int)(planarLen / 0.36f), 2, 18);
+        for (int i = 0; i < dashes; i += 2)
+        {
+            float t0 = i / (float)dashes;
+            float t1 = Math.Min(1f, (i + 1) / (float)dashes);
+            AddStrip(tool, from.Lerp(to, t0), from.Lerp(to, t1), lift, halfWidth, color);
+        }
+    }
+
+    private void AddCellFrame(SurfaceTool tool, Coord cell, float lift, float outerRatio, float innerRatio, Color color)
+    {
+        Vector3 c = CenterOf(cell);
+        float y = c.Y + lift;
+        float outer = BoardGeometry.CellSize * outerRatio;
+        float inner = BoardGeometry.CellSize * innerRatio;
+        AddQuad(tool, new(c.X - outer, y, c.Z - outer), new(c.X + outer, y, c.Z - outer), new(c.X + inner, y, c.Z - inner), new(c.X - inner, y, c.Z - inner), color);
+        AddQuad(tool, new(c.X + inner, y, c.Z - inner), new(c.X + outer, y, c.Z - outer), new(c.X + outer, y, c.Z + outer), new(c.X + inner, y, c.Z + inner), color);
+        AddQuad(tool, new(c.X - inner, y, c.Z + inner), new(c.X + inner, y, c.Z + inner), new(c.X + outer, y, c.Z + outer), new(c.X - outer, y, c.Z + outer), color);
+        AddQuad(tool, new(c.X - outer, y, c.Z - outer), new(c.X - inner, y, c.Z - inner), new(c.X - inner, y, c.Z + inner), new(c.X - outer, y, c.Z + outer), color);
+    }
+
+    private static void AddQuad(SurfaceTool tool, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
+    {
+        AddTriangle(tool, a, b, c, color);
+        AddTriangle(tool, a, c, d, color);
+    }
+
+    private static int FieldKey(SimulFieldOverlayView field)
+    {
+        int key = unchecked((field.Lines.Length * 131) + (field.Sanctuaries.Length * 313) + (field.Combos.Length * 617) + field.Auras.Length);
+        foreach (SimulLineEffect l in field.Lines)
+        {
+            key = unchecked((key * 31) + l.Start.X + (l.Start.Y * 37) + (l.End.X * 101) + (l.End.Y * 211) + (int)l.Kind);
+        }
+
+        foreach (SimulSanctuaryEffect s in field.Sanctuaries)
+        {
+            key = unchecked((key * 31) + s.A.X + (s.B.Y * 43) + (s.C.X * 97) + s.Owner.Value);
+        }
+
+        foreach (SimulComboEffect c in field.Combos)
+        {
+            key = unchecked((key * 31) + c.Primary.X + (c.Secondary.Y * 53) + (int)c.Kind);
+        }
+
+        foreach (SimulAuraEffect a in field.Auras)
+        {
+            key = unchecked((key * 31) + a.Cells.Length + (int)a.Kind + a.EffectCount + a.Owner.Value);
+        }
+
+        return key;
+    }
+
+    private static int BlueprintKey(SimulBlueprintDiff diff)
+    {
+        int key = unchecked((diff.NewLines.Length * 137) + (diff.NewSanctuaries.Length * 317) + (diff.NewCombos.Length * 619) + (diff.NewAuras.Length * 911) + diff.ExpectedTerraforms.Length);
+        foreach (SimulLineEffect l in diff.NewLines)
+        {
+            key = unchecked((key * 31) + l.Start.X + (l.Start.Y * 37) + (l.End.X * 101) + (l.End.Y * 211) + (int)l.Kind);
+        }
+
+        foreach (SimulSanctuaryEffect s in diff.NewSanctuaries)
+        {
+            key = unchecked((key * 31) + s.A.X + (s.B.Y * 43) + (s.C.X * 97));
+        }
+
+        foreach (SimulComboEffect c in diff.NewCombos)
+        {
+            key = unchecked((key * 31) + c.Primary.X + (c.Secondary.Y * 53) + (int)c.Kind);
+        }
+
+        foreach (SimulAuraEffect a in diff.NewAuras)
+        {
+            key = unchecked((key * 31) + a.Cells.Length + (int)a.Kind);
+        }
+
+        foreach (SimulTerraformOutcome t in diff.ExpectedTerraforms)
+        {
+            key = unchecked((key * 31) + t.Op.Cell.X + (t.Op.Cell.Y * 71) + (int)t.Recipe);
+        }
+
+        return key;
     }
 }

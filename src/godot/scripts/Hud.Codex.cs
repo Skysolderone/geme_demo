@@ -19,6 +19,7 @@ public sealed partial class Hud
     private readonly List<Button> _codexTabButtons = [];
     private readonly List<VBoxContainer> _codexTabPages = [];
     private int _codexTab;
+    private bool _codexSimulMode;
 
     /// <summary>点图鉴「关闭」。</summary>
     public event Action? CodexClosePressed;
@@ -29,9 +30,19 @@ public sealed partial class Hud
     /// <summary>图鉴面板在屏幕上的矩形。</summary>
     public Rect2 CodexRect => _codexPanel?.GetGlobalRect() ?? default;
 
-    /// <summary>打开图鉴页并切换到指定标签页（默认第 0 页「核心规则」）。</summary>
-    public void ShowCodex(int initialTab = 0)
+    /// <summary>打开图鉴页并切换到指定标签页（默认第 0 页「核心规则」）。<paramref name="simulMode"/> 为真时展示新玩法 8 单位。</summary>
+    public void ShowCodex(int initialTab = 0, bool simulMode = false)
     {
+        if (_codexRoot is not null && _codexSimulMode != simulMode)
+        {
+            _codexRoot.QueueFree();
+            _codexRoot = null;
+            _codexPanel = null;
+            _codexTabButtons.Clear();
+            _codexTabPages.Clear();
+        }
+
+        _codexSimulMode = simulMode;
         if (_codexRoot is null)
         {
             BuildCodex();
@@ -98,7 +109,12 @@ public sealed partial class Hud
         Label title = Ui.Text("玩法说明与图鉴", Ui.PanelTop, UiTheme.Title);
         title.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         titleBody.AddChild(title);
-        titleBody.AddChild(Ui.Text("核心规则 · 十种单位 · 五种信物 · 九种地表与三档高程修正", Ui.SecondaryMutedText, UiTheme.Caption));
+        titleBody.AddChild(Ui.Text(
+            _codexSimulMode
+                ? "核心规则 · 八种单位 · 五种信物 · 九种地表与三档高程修正"
+                : "核心规则 · 十种单位 · 五种信物 · 九种地表与三档高程修正",
+            Ui.SecondaryMutedText,
+            UiTheme.Caption));
         body.AddChild(titleBar);
 
         // 标签栏。
@@ -201,7 +217,7 @@ public sealed partial class Hud
         grid.AddThemeConstantOverride("v_separation", 8);
         page.AddChild(grid);
 
-        foreach (CodexUnitEntry unit in CodexCatalog.Units)
+        foreach (CodexUnitEntry unit in _codexSimulMode ? CodexCatalog.SimulUnits : CodexCatalog.Units)
         {
             (PanelContainer card, VBoxContainer cardBody) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space0);
             card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;

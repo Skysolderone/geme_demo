@@ -108,55 +108,35 @@ public static class MapValidator
     /// 出生棋盘两两间距 ≥ 7（旗间距 20 − 13，large-60 起；原 60 − 13 = 47，<see cref="PlateRules.SeatGap"/>）、与中立平台至少隔 1 格（<see cref="PlateRules.BirthGap"/> 1 = 合规旗格的 <c>FlagRules.PlateClearance</c>，坡道朝外格保持低地；小图沿用 3）。
     /// 两档都生效——整岛气边连通、中立平台两两间隔 ≥ 3、每块中立平台的全部平台规则、新地表只在中间带、可落子格区间、画布尺寸、出生区容量与出生区内无新地表、必死口袋。
     /// </para>
+    /// <para>
+    /// compact-map-redesign（2026-12-12）：统一为单一紧凑浮空岛体系，移除小图 / 大图双档位、自由插旗与信物遗址。
+    /// 岛宽高（含 2 格留白画布）按人数自适应：2 人 24×14（28×18）、3 人 25×21（29×25）、4 人 25×25（29×29）；
+    /// 出生座位 6×6（核心 3×3）、中立平台 6–7 边长（2 人 1 块、3 人 1–2 块、4 人 2–3 块）、座位间距 ≥ 10 / 7 / 11、平台间隔 ≥ 2。
+    /// 种子 0–1000 全扫（只生成地图、不跑局，共 3003 张，无失败）：陆地格 2 人 249–299（中位 273）、3 人 398–470（中位 437）、4 人 497–564（中位 530）；
+    /// 下限 ×0.95 向下取整到十、上限 ×1.05 向上取整到十，定为 230–320 / 370–500 / 470–600。
+    /// </para>
     /// 各地图共用、不在表里的规则：结构、地形边界、可落子格预算、出生区（保护期容量、出生区内无新地表）、豁免理由、必死口袋。
     /// 旋转对称不在校验器里（原 MapSymmetry 只由标准档基准图的测试调用，已随旧地图删除——retire-legacy-maps）。
     /// </summary>
     private static readonly ImmutableDictionary<MapProfile, ProfileRules> Rules =
         new Dictionary<MapProfile, ProfileRules>
         {
-            // 链接档（seat-gap-25 E5；big-map D2 按档位两组）：小图按人数的出生座位浮空岛，大图不分人数的 150×150 大陆；没有咽喉、不做距离均衡、不要求到中央入口可达。
             [MapProfile.Link] = new(
                 "链接档只提供 2–4 人的预算表",
-                new Dictionary<MapTier, ImmutableDictionary<int, Budget>>
+                new Dictionary<int, Budget>
                 {
-                    [MapTier.Small] = new Dictionary<int, Budget>
-                    {
-                        [2] = new(1060, 1280, (2, 2), (9, 9), (2, 3), Island: (45, 33), Canvas: (49, 37)),
-                        [3] = new(1480, 1760, (3, 3), (9, 9), (3, 4), Island: (45, 45), Canvas: (49, 49)),
-                        [4] = new(1500, 1780, (4, 4), (9, 9), (4, 5), Island: (45, 45), Canvas: (49, 49)),
-                    }.ToImmutableDictionary(),
-                    [MapTier.Large] = new Dictionary<int, Budget>
-                    {
-                        [2] = new(2600, 3100, (0, 2), null, (5, 8), Island: (60, 60), Canvas: (64, 64)),
-                        [3] = new(2600, 3100, (0, 3), null, (5, 8), Island: (60, 60), Canvas: (64, 64)),
-                        [4] = new(2600, 3100, (0, 4), null, (5, 8), Island: (60, 60), Canvas: (64, 64)),
-                    }.ToImmutableDictionary(),
+                    [2] = new(230, 320, (2, 2), (9, 9), (1, 1), Island: (24, 14), Canvas: (28, 18), SeatGap: 10),
+                    [3] = new(370, 500, (3, 3), (9, 9), (1, 2), Island: (25, 21), Canvas: (29, 25), SeatGap: 7),
+                    [4] = new(470, 600, (4, 4), (9, 9), (2, 3), Island: (25, 25), Canvas: (29, 29), SeatGap: 11),
                 }.ToImmutableDictionary(),
-                new Dictionary<MapTier, PlateRules>
-                {
-                    [MapTier.Small] = new((6, 8), (8, 8), MinEditTargets: 2, MaxSpecialSurfaces: 4, MinGap: 3, Ramps: (2, 3), SeatGap: 25, BirthTerrain: true, BirthGap: 3),
-                    [MapTier.Large] = new((8, 15), (13, 13), MinEditTargets: 2, MaxSpecialSurfaces: 4, MinGap: 3, Ramps: (2, 3), SeatGap: 7, BirthTerrain: false, BirthGap: 1),
-                }.ToImmutableDictionary()),
+                new PlateRules((6, 7), (6, 6), MinEditTargets: 2, MaxSpecialSurfaces: 4, MinGap: 2, Ramps: (2, 3), BirthTerrain: true, BirthGap: 2)),
         }.ToImmutableDictionary();
 
-    /// <summary>
-    /// 一个规格档的全部分流声明：支持的人数说明、人数预算、棋盘清单规则。
-    /// retire-legacy-maps 4.2：距离处理方式、连通性模式、咽喉标注、出生区到中央入口四个字段随旧档删除。
-    /// map-expand-25 D7：外接列数与行数区间并入按人数的预算行（画布边长恰等于 W(n)+2M）。
-    /// seat-gap-25 E5：声明字段"出生区数须多于人数"删除——出生区数恰等于人数，由预算行的出生区数区间 (n, n) 表达。
-    /// </summary>
     private sealed record ProfileRules(
         string SupportedPlayers,
-        ImmutableDictionary<MapTier, ImmutableDictionary<int, Budget>> Budgets,
-        ImmutableDictionary<MapTier, PlateRules> PlateList);
+        ImmutableDictionary<int, Budget> Budgets,
+        PlateRules PlateList);
 
-    /// <summary>
-    /// 棋盘清单规则：平台边长区间、出生座位边长区间（<c>SEAT_SIZE</c>）、可改造目标（林地格 + 未架桥深水格）下限、
-    /// 新地表（荒漠 / 沼泽 / 岩台 / 浅滩）格数上限、两块平台外接矩形的最小间隔、每块平台的坡道数区间、任意两座位外接矩形的最小间距（<c>SEAT_GAP</c>）。
-    /// map-expand-25 D7：加间隔与坡道；不放静态信物格（D5，relic-redesign R29）后，出生区档信物格数与每块公共信物上限一并删除。seat-gap-25 E5：加座位间距。
-    /// big-map D2 / D4：加 <paramref name="BirthTerrain"/>（出生棋盘是否按地形平台校验：主题、抬高、坡道、核心区 = 出生区；大图为 false——出生棋盘是锁定时物化的 13×13 低地平台，
-    /// 只查边长、在盘内、出生区 ⊆ 平台 ∩ 可落子）与 <paramref name="BirthGap"/>（出生棋盘与任何平台之间的最小间隔；大图 1）。
-    /// </summary>
     private sealed record PlateRules(
         (int Min, int Max) Side,
         (int Min, int Max) BirthSide,
@@ -164,11 +144,9 @@ public static class MapValidator
         int MaxSpecialSurfaces,
         int MinGap,
         (int Min, int Max) Ramps,
-        int SeatGap,
         bool BirthTerrain,
         int BirthGap);
 
-    /// <summary>一档人数的规模预算（map-expand-25 D7：另带岛与画布尺寸；seat-gap-25 E5：岛与画布改为宽 × 高，另带中立平台数区间）。</summary>
     private readonly record struct Budget(
         int MinPlayable,
         int MaxPlayable,
@@ -176,7 +154,8 @@ public static class MapValidator
         (int Min, int Max)? BirthZoneCells,
         (int Min, int Max) NeutralPlates,
         (int Width, int Height) Island,
-        (int Width, int Height) Canvas);
+        (int Width, int Height) Canvas,
+        int SeatGap);
 
     /// <summary>全文件唯一读取规格档的地方。未定义的规格档值（只可能来自手工构造）没有声明行，返回 <c>null</c>。</summary>
     private static ProfileRules? RulesOf(MapData map) => Rules.GetValueOrDefault(map.Profile);
@@ -200,18 +179,25 @@ public static class MapValidator
             return new MapValidationResult(f.ToImmutable());
         }
 
-        // big-map D2：档位（小图 / 大图）在这里读一次，按它取预算行与清单规则；下面各条规则只读取到的字段，不再看档位。
-        MapTier tier = map.Tier;
-        Budget? budget = rules.Budgets[tier].TryGetValue(map.MaxPlayers, out Budget found) ? found : null;
+        if (map.Tier == MapTier.Large)
+        {
+            f.Add(new MapValidationFailure(
+                "MAP_TIER_REMOVED",
+                "大图档已随紧凑地图重设计移除，不再允许加载大图地图。",
+                ImmutableArray<Coord>.Empty));
+            return new MapValidationResult(f.ToImmutable());
+        }
+
+        Budget? budget = rules.Budgets.TryGetValue(map.MaxPlayers, out Budget found) ? found : null;
 
         // 画布尺寸不合该人数的预算、或棋盘清单与该档不符：规模已经不对，到此为止——后面的规则只会报出一堆派生失败。
         // 人数不受支持时没有预算行，画布不查，由 ValidateBudgets 报 UNSUPPORTED_PLAYER_COUNT。
-        if (!ValidateExtent(map, budget, f) || !ValidatePlateList(map, rules, tier, budget, f, out PlateRules plates))
+        if (!ValidateExtent(map, budget, f) || !ValidatePlateList(map, rules, budget, f, out PlateRules plates))
         {
             return new MapValidationResult(f.ToImmutable());
         }
 
-        ValidateRelicSites(map, tier, f);
+        ValidateRelicSites(map, f);
         ValidateTerrainBounds(map, f);
         ValidatePlayableCount(map, budget, f);
         ValidateBudgets(map, rules, budget, f);
@@ -255,9 +241,9 @@ public static class MapValidator
     /// 改为平台高度与坡道、主题不为高台、平台间隔、整岛气边连通、可落子区外接矩形（不放静态信物格后，公共信物位置 / 数量规则一并删除）。
     /// seat-gap-25 E5：平台规则对出生座位与中立平台（公共棋盘）同样适用；另加座位尺寸、座位间距与中立平台数。
     /// </summary>
-    private static bool ValidatePlateList(MapData map, ProfileRules rules, MapTier tier, Budget? budget, ImmutableArray<MapValidationFailure>.Builder f, out PlateRules plates)
+    private static bool ValidatePlateList(MapData map, ProfileRules rules, Budget? budget, ImmutableArray<MapValidationFailure>.Builder f, out PlateRules plates)
     {
-        plates = rules.PlateList[tier];
+        plates = rules.PlateList;
         if (map.Boards.IsDefaultOrEmpty)
         {
             f.Add(new MapValidationFailure(
@@ -642,16 +628,19 @@ public static class MapValidator
             }
         }
 
-        for (int i = 0; i < seats.Length; i++)
+        if (known is { } seatBudget)
         {
-            for (int j = i + 1; j < seats.Length; j++)
+            for (int i = 0; i < seats.Length; i++)
             {
-                if (!PlatesApart(seats[i], seats[j], plates.SeatGap))
+                for (int j = i + 1; j < seats.Length; j++)
                 {
-                    f.Add(new MapValidationFailure(
-                        "SEAT_GAP",
-                        $"{Describe(seats[i])} 与 {Describe(seats[j])} 的间距不足 {plates.SeatGap} 格：任意两个出生座位之间必须留出 {plates.SeatGap}×{plates.SeatGap} 的战场。",
-                        [seats[i].Origin, seats[j].Origin]));
+                    if (!PlatesApart(seats[i], seats[j], seatBudget.SeatGap))
+                    {
+                        f.Add(new MapValidationFailure(
+                            "SEAT_GAP",
+                            $"{Describe(seats[i])} 与 {Describe(seats[j])} 的间距不足 {seatBudget.SeatGap} 格：任意两个出生座位之间必须留出 {seatBudget.SeatGap}×{seatBudget.SeatGap} 的战场。",
+                            [seats[i].Origin, seats[j].Origin]));
+                    }
                 }
             }
         }
@@ -671,75 +660,16 @@ public static class MapValidator
         }
     }
 
-    /// <summary>
-    /// 信物遗址清单（relic-sites 裁决 6 / 7 / 9）：小图 MUST 为空（<c>RELIC_SITES_FORBIDDEN</c>）；大图稀有恰 1、普通恰 3（large-60；<c>RELIC_SITE_COUNT</c>），
-    /// 每处都满足 <see cref="RelicSites.IsSiteGround"/>（可落子、高度 0 且八邻可落子，追加裁决 13）且不重复（<c>RELIC_SITE_GROUND</c>），两两切比雪夫距离 ≥ <see cref="RelicSites.UncalibratedSiteGap"/>（<c>RELIC_SITE_GAP</c>），
-    /// 不在任何出生棋盘内（<c>RELIC_SITE_IN_BIRTH</c>——落座图也过这条校验；合规旗格与遗址 ≥ 7 保证 13×13 盖不住遗址，这里是兜底）。
-    /// </summary>
-    private static void ValidateRelicSites(MapData map, MapTier tier, ImmutableArray<MapValidationFailure>.Builder f)
+    /// <summary>信物遗址清单已随大图档移除，任何地图的遗址清单都必须为空（<c>RELIC_SITES_FORBIDDEN</c>）。</summary>
+    private static void ValidateRelicSites(MapData map, ImmutableArray<MapValidationFailure>.Builder f)
     {
         ImmutableArray<RelicSite> sites = map.RelicSites.IsDefault ? [] : map.RelicSites;
-        if (tier != MapTier.Large)
-        {
-            if (!sites.IsEmpty)
-            {
-                f.Add(new MapValidationFailure(
-                    "RELIC_SITES_FORBIDDEN",
-                    $"小图带了 {sites.Length} 处信物遗址：只有大图有信物遗址，小图的清单必须为空。",
-                    [.. sites.Select(s => s.Cell)]));
-            }
-
-            return;
-        }
-
-        int rare = RelicSites.CountOf(sites, RelicTier.Rare);
-        int common = RelicSites.CountOf(sites, RelicTier.Common);
-        if (rare != RelicSites.RareCount(map.MaxPlayers) || common != RelicSites.CommonCount(map.MaxPlayers))
+        if (!sites.IsEmpty)
         {
             f.Add(new MapValidationFailure(
-                "RELIC_SITE_COUNT",
-                $"{map.MaxPlayers} 人大图的信物遗址为稀有 {rare} / 普通 {common} 处，应为稀有 {RelicSites.RareCount(map.MaxPlayers)} / 普通 {RelicSites.CommonCount(map.MaxPlayers)} 处。",
+                "RELIC_SITES_FORBIDDEN",
+                $"地图带了 {sites.Length} 处信物遗址：大图档与信物遗址已移除，清单必须为空。",
                 [.. sites.Select(s => s.Cell)]));
-        }
-
-        var seen = new HashSet<Coord>();
-        ImmutableArray<Coord> bad = [.. sites.Where(s => !seen.Add(s.Cell) || !RelicSites.IsSiteGround(map, s.Cell)).Select(s => s.Cell)];
-        if (!bad.IsEmpty)
-        {
-            f.Add(new MapValidationFailure(
-                "RELIC_SITE_GROUND",
-                $"信物遗址 {string.Join(" ", bad.Select(c => c.ToNotation()))} 不合位置规则：每处须是高度 0 的可落子格（低地）、八邻都是陆地（不贴岸线与深水；terrain-bonus 段 B 起岩石是陆地，可以贴），且不重复。",
-                bad));
-        }
-
-        var close = new List<Coord>();
-        for (int i = 0; i < sites.Length; i++)
-        {
-            for (int j = i + 1; j < sites.Length; j++)
-            {
-                if (RelicSites.Distance(sites[i].Cell, sites[j].Cell) < RelicSites.UncalibratedSiteGap)
-                {
-                    close.Add(sites[i].Cell);
-                    close.Add(sites[j].Cell);
-                }
-            }
-        }
-
-        if (close.Count > 0)
-        {
-            f.Add(new MapValidationFailure(
-                "RELIC_SITE_GAP",
-                $"信物遗址 {string.Join(" ", close.Distinct().Order().Select(c => c.ToNotation()))} 两两切比雪夫距离不足 {RelicSites.UncalibratedSiteGap}。",
-                [.. close.Distinct().Order()]));
-        }
-
-        ImmutableArray<Coord> covered = [.. sites.Where(s => map.BirthBoardAt(s.Cell) is not null).Select(s => s.Cell)];
-        if (!covered.IsEmpty)
-        {
-            f.Add(new MapValidationFailure(
-                "RELIC_SITE_IN_BIRTH",
-                $"信物遗址 {string.Join(" ", covered.Select(c => c.ToNotation()))} 落在出生棋盘内：旗心与任一遗址须相距 ≥ {RelicSites.FlagClearance}。",
-                covered));
         }
     }
 

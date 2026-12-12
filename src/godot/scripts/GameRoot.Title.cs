@@ -70,7 +70,7 @@ public sealed partial class GameRoot
 
     private void OpenCodex()
     {
-        _hud.ShowCodex();
+        _hud.ShowCodex(simulMode: _simulMode || _simul is not null || _select?.Mode == Siege.Presentation.MapSelect.GameMode.Simul);
         _dirty = true;
     }
 

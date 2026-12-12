@@ -179,18 +179,23 @@ public sealed partial class GameRoot
         _supplyMap = null;
         _supplyData = null;
         _hud.HideSupply();
+        _board.Build(_session.World.Board(), _session.ZoneOwners);
+
         _dirty = true;
         GD.Print(_simulCarry is null
             ? "[carry] 新玩法：本局关闭带入带出。"
-            : $"[carry] 新玩法{CarryTexts.Loadout(_simulCarry)}，点座位开局时登记（档案 {_carryStore!.FilePath}）");
+            : $"[carry] 新玩法{CarryTexts.Loadout(_simulCarry)}，开局时登记（档案 {_carryStore!.FilePath}）");
     }
 
     /// <summary>点座位开局：按带入面板的清单（或探针的全员抽取）建局；带入带出开启时立即登记在途记录，关窗开始提示。</summary>
-    private SimulSession StartSimulSession(int zone)
+    private SimulSession StartSimulSession(int zone) =>
+        StartSimulCore((carry, drawAll, cap, slots) => SimulSession.Start(CurrentMap, _matchSeed, zone, carry, drawAll, cap, slots));
+
+    private SimulSession StartSimulCore(System.Func<RelicLoadout?, int, int?, ImmutableArray<int?>?, SimulSession> factory)
     {
         bool carryOn = _carryStore is not null && _simulCarry is not null;
         int? cap = _simulFinish ? _rounds : _simulCheck ? SimulCheckCarryRoundCap : null;   // --simul-check 两种跑法都在回合上限终局后走清算面板
-        SimulSession session = SimulSession.Start(CurrentMap, _matchSeed, zone, carryOn ? _simulCarry : null, _simulCarryAll, cap, carryOn ? _simulCarrySlots : null);
+        SimulSession session = factory(carryOn ? _simulCarry : null, _simulCarryAll, cap, carryOn ? _simulCarrySlots : null);
         if (carryOn)
         {
             // 对局标识只用于在途记录的"同一局只结算一次"：种子 + 计时器读数（不参与任何对局随机），加 simul- 前缀以便在档案里区分。

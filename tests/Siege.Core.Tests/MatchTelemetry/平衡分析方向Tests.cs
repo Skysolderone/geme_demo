@@ -190,8 +190,9 @@ public class 平衡分析方向Tests
         // Hash 改为每行去掉末尾 \r 后以 \n 拼接，两平台同值。实跑核对：改前代码里把报告换成 \r\n 行尾（模拟 Windows），旧值照常通过。
         // 变异（测试侧，Mac）：去掉 TrimEnd('\r') 归一并改用 "\r\n" 拼接 → 红 1（算出的正是旧值）；保留归一、把报告换成 \r\n 行尾 → 绿；
         // 去掉归一、把报告换成 \r\n 行尾 → 红 1。旧值 1EAADA2135410D536CF63EE37FB1847BDFDC16DEBCA0FD8CB86C14F5EB8E0AF7 / E06C6A1CD84A4A7E88B73E5B7BB2BB4DC3550714A09AE33707CBC18FFB31D176。
-        Assert.True("78FF6CA203D8BB97E921EF3F0A7B0DC2266EC3EE2276DF455672C9EFA6155CCF" == sample, $"Sample 报告哈希：{sample}；RankedSample 报告哈希：{ranked}");   // pixel3d-landscape 重钉（自然生态低地与山脊塑造改变 link:1:4 走法）：旧值 B2992D447A03B2902121DF26A7C81FF7F23CB67CFF2E3F848312FE4AC4DDEE11
-        Assert.True("7157C19D3F252E705E0200B5D1EDE9F8A4AE6F4507FD123BB820D01EE941E935" == ranked, $"RankedSample 报告哈希：{ranked}");   // pixel3d-landscape 重钉：旧值 69E5E7049A6C13134830C66B21FBBDAB1199F62DEEA863297FA181E91FCCA86F
+        // compact-map-redesign 重钉（地图改为 25×25 紧凑浮空岛）：旧值 78FF6CA203D8BB97E921EF3F0A7B0DC2266EC3EE2276DF455672C9EFA6155CCF / 7157C19D3F252E705E0200B5D1EDE9F8A4AE6F4507FD123BB820D01EE941E935。
+        Assert.True("A620BD892D48E8BCFB7C944DA79E819461B79FA2E256CCADAD56B1D694B1C341" == sample, $"Sample 报告哈希：{sample}；RankedSample 报告哈希：{ranked}");
+        Assert.True("D19219BDA35E5FB120490BB9430FA200B2AAA9633F181E4B1B70FB851CEF1EB2" == ranked, $"RankedSample 报告哈希：{ranked}");
     }
 
     /// <summary>经文本往返复制一份日志并把首部内容集改为 <paramref name="set"/>。</summary>

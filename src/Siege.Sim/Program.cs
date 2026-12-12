@@ -95,14 +95,14 @@ public static class Program
     private static void PrintUsage()
     {
         Console.WriteLine("用法：");
-        Console.WriteLine($"  Siege.Sim play [--seed <种子>] [--players <人数 2–4，缺省取地图标识的人数，都没给为 {DefaultPlayers}>] [--seat <你的玩家编号 1–人数（不是出生座位；出生座位在开局盲选）>] [--difficulty <{Core.Ai.AiDifficultyNames.Usage}>] [--map <link:地图种子:人数[:档]，缺省 link:1:<人数>；档 s 小图 / l 大图>] [--cell-limit <AI 候选格上限，0=不限，缺省按地图大小>]");
+        Console.WriteLine($"  Siege.Sim play [--seed <种子>] [--players <人数 2–4，缺省取地图标识的人数，都没给为 {DefaultPlayers}>] [--seat <你的玩家编号 1–人数（不是出生座位；出生座位在开局盲选）>] [--difficulty <{Core.Ai.AiDifficultyNames.Usage}>] [--map <link:地图种子:人数，缺省 link:1:<人数>>] [--cell-limit <AI 候选格上限，0=不限，缺省按地图大小>]");
         Console.WriteLine("                [--profile <档案路径，缺省 %APPDATA%\\Siege\\profile.json>] [--no-carry（关闭带入带出，不读写档案）]");
-        Console.WriteLine("  Siege.Sim map [--map <link:地图种子:人数[:档]，缺省 link:1:<人数>>] [--players <人数 2–4>] [--out <导出的地图文件>]（打印档位、外接矩形、可落子与合规旗格数、生成耗时、文本图、出生座位与中立平台清单、校验报告；给 --out 才导出）");
+        Console.WriteLine("  Siege.Sim map [--map <link:地图种子:人数，缺省 link:1:<人数>>] [--players <人数 2–4>] [--out <导出的地图文件>]（打印外接矩形、可落子格、生成耗时、文本图、出生座位与中立平台清单、校验报告；给 --out 才导出）");
         Console.WriteLine("  Siege.Sim run --out <目录> [--config <json>] [--seed <首个种子>] [--count <局数>] [--parallel <并行度|0=核数>]");
         Console.WriteLine($"                [--map <link:地图种子:人数，缺省 link:1:<人数>>] [--players <人数 2–4，缺省取地图标识的人数，都没给为 {DefaultPlayers}>] [--difficulty <{Core.Ai.AiDifficultyNames.Usage}>] [--turn-limit <小回合数截断，默认 600，0=不截断>]");
         Console.WriteLine($"                [--artisan-weight <匠人征募权重，默认 10>] [--cell-limit <AI 候选格上限，0=不限，缺省按地图大小>] [--pass-threshold <AI 停手阈值，非负整数，缺省 {Core.Ai.AiSearchConfig.DefaultPassThreshold}（v2-recalibration 在内容集 V2 上复核的校准值）>]（AI 权重只能经 --config 的 Players[].Weights 指定，整表生效；优先级：配置文件的权重 > 地图专属覆盖（按地图标识登记，AI 配置而非规则） > 缺省表；同时给 --difficulty / --players 会重建玩家列表、丢弃配置文件里的权重，改按地图覆盖、再按缺省表取值）");
         Console.WriteLine("                [--carry-in <每名 AI 的带入件数 0–5，缺省 0 = 关闭带入带出；1–5 = 每名 AI 从 carry-ai 子流随机带入该件数的普通信物（随机至多 2 件保险），结算只写日志、不读写档案>]");
-        Console.WriteLine($"                [--round-cap <大回合上限安全网，非负整数，缺省按档位：小图 {Core.Match.MatchOptions.DefaultRoundCap} / 大图 {Core.Match.MatchOptions.DefaultRoundCapLarge}，0=不启用；到达时按势力强制结算（cycle-stop / big-map）>] [--stagnation-rounds <AI 停滞大回合数 K，非负整数，缺省 {Core.Ai.AiSearchConfig.DefaultStagnationRounds}，0=不启用；连续 K 个大回合无净增且候选全是提子 / 反提即 Pass>]");
+        Console.WriteLine($"                [--round-cap <大回合上限安全网，非负整数，缺省 {Core.Match.MatchOptions.DefaultRoundCap}，0=不启用；到达时按势力强制结算（cycle-stop）>] [--stagnation-rounds <AI 停滞大回合数 K，非负整数，缺省 {Core.Ai.AiSearchConfig.DefaultStagnationRounds}，0=不启用；连续 K 个大回合无净增且候选全是提子 / 反提即 Pass>]");
         Console.WriteLine($"                [--whole-batch <AI 整批候选开关 0|1，缺省 {Core.Ai.AiSearchConfig.DefaultWholeBatch}；1 = 标准 / 高难 / 专家另加剪枝候选与配对候选（逐枚为负、整批为正的组合），0 = 关闭（与引入之前逐步相同）>]");
         Console.WriteLine($"                [--edit-seed <AI 搭桥候选开关 0|1，缺省 {Core.Ai.AiSearchConfig.DefaultEditSeed}；1 = 标准 / 高难 / 专家另加以搭桥单点为起点的候选（全部合法空格、不经预筛、不受前 N），0 = 关闭（与引入之前逐步相同）>]");
         Console.WriteLine("                [--map-per-match（每局换一张图：--map link:<起始地图种子>:<人数>，第 i 局用 起始 + i，人数不变）]");
@@ -111,7 +111,7 @@ public static class Program
         Console.WriteLine("                （AI 一律按座位视野；open-map 起锁定后整张地图是唯一战场，座位视野即全图，没有全知开关）");
         Console.WriteLine($"  地图标识：play / run / replay 只接受 link:<地图种子>:<人数>（人数 2–4，缺省 {DefaultMapId}）；只写 link 即随机取一个地图种子、人数取 --players，并打印完整标识。");
         Console.WriteLine("    人数：--players 决定人数；不给 --map 即 link:1:<人数>；--map 给了完整标识而不给人数即按标识的人数；两者不一致报错退出。");
-        Console.WriteLine($"    地图：每名玩家一个 8×8 出生座位（座位数 = 人数，开局盲选、座位互斥），座位之间至少隔 {LinkMapGenerator.SeatGap} 格战场，其余为中立平台（不可出生，第 {Core.Match.MatchFlow.BuildProtectionRounds + 1} 大回合起可落子）。");
+        Console.WriteLine($"    地图：每名玩家一个 {LinkMapGenerator.SeatSide}×{LinkMapGenerator.SeatSide} 出生座位（座位数 = 人数，开局盲选、座位互斥；紧凑浮空岛：2 人 {LinkMapGenerator.IslandWidthTwoPlayers}×{LinkMapGenerator.IslandHeightTwoPlayers}、3 人 {LinkMapGenerator.IslandWidthThreePlayers}×{LinkMapGenerator.IslandHeightThreePlayers}、4 人 {LinkMapGenerator.IslandWidthFourPlayers}×{LinkMapGenerator.IslandHeightFourPlayers}），其余为中立平台（不可出生，第 {Core.Match.MatchFlow.BuildProtectionRounds + 1} 大回合起可落子）。");
         Console.WriteLine("  Siege.Sim replay --file <match-*.jsonl>   或   replay --dir <目录> --seed <十六进制种子>（只回放 link: 对局的日志）");
         Console.WriteLine(Simul.SimulCommand.Usage + "（新玩法：同时决策 + 同格冲突，全 AI 跑局）");
         Console.WriteLine("  Siege.Sim analyze --dir <目录> [--include-contaminated] [--review-defeats] [--review-artisan] [--review-cycles] [--out <报告文件>]");
@@ -246,20 +246,8 @@ public static class Program
         TerrainData terrain = map.TerrainData;
         Coord[] all = [.. map.AllCoords()];
 
-        // big-map D7：档位、外接矩形（画布减留白）、生成耗时；大图另给合规旗格数（自由插旗的候选，FlagRules 唯一实现）。
         int inset = LinkMapGenerator.Margin * 2;
-        string tier = map.Tier == MapTier.Large ? "大图" : "小图";
-        Console.WriteLine($"地图 {map.Id}  {map.Width}×{map.Height}  档位 {tier}  外接矩形 {map.Width - inset}×{map.Height - inset}  生成耗时 {generation.ElapsedMilliseconds} ms");
-        if (map.Tier == MapTier.Large)
-        {
-            int legal = Core.Match.FlagRules.LegalFlagCells(map).Length;
-            Console.WriteLine($"合规旗格 {legal}（占可落子格 {(map.PlayableCount == 0 ? 0 : legal * 100 / map.PlayableCount)}%；任意两旗切比雪夫距离 ≥ {Core.Match.FlagRules.FlagGap}，锁定时物化 {Core.Match.FlagRules.BirthPlateSide}×{Core.Match.FlagRules.BirthPlateSide} 出生平台与 {Core.Match.FlagRules.BirthRingSide}×{Core.Match.FlagRules.BirthRingSide} 出生圈，旗心与任一信物遗址相距 ≥ {Core.Match.FlagRules.SiteClearance}）");
-            // relic-sites 裁决 6 / 7：大图的信物遗址清单（稀有 ⌈n/2⌉ + 普通 n+2，两两切比雪夫距离 ≥ 20；大图信物只落在空着的遗址上）。小图没有遗址，不打印这一行。
-            Console.WriteLine(
-                $"信物遗址 {map.RelicSites.Length} 处（稀有 {RelicSites.CountOf(map.RelicSites, Core.PieceRelics.RelicTier.Rare)} / 普通 {RelicSites.CountOf(map.RelicSites, Core.PieceRelics.RelicTier.Common)}，两两切比雪夫距离 ≥ {RelicSites.UncalibratedSiteGap}；大图信物只落在空着的遗址上）："
-                + $"  稀有 {string.Join(" ", map.RelicSites.Where(s => s.Tier == Core.PieceRelics.RelicTier.Rare).Select(s => s.Cell.ToNotation()))}"
-                + $"  普通 {string.Join(" ", map.RelicSites.Where(s => s.Tier == Core.PieceRelics.RelicTier.Common).Select(s => s.Cell.ToNotation()))}");
-        }
+        Console.WriteLine($"地图 {map.Id}  {map.Width}×{map.Height}  外接矩形 {map.Width - inset}×{map.Height - inset}  生成耗时 {generation.ElapsedMilliseconds} ms");
 
         Console.WriteLine(
             $"可落子格 {map.PlayableCount}   虚空 {map.Obstacles.Count}   岩石 {all.Count(c => map.SurfaceAt(c) == Surface.Rock)}   深水 {all.Count(c => map.SurfaceAt(c) == Surface.DeepWater)}（其中桥 {terrain.Bridges.Count}）"
@@ -282,7 +270,7 @@ public static class Program
         // link-map-terrain 5.1：每块棋盘一行——编号 · 主题 · 宽×高、左下角；link-map-surfaces D3：再给该棋盘内的新地表格数（relic-redesign 起地图没有静态信物格，原"公共信物"列删除）。
         // 主题中文名只经 BoardThemeNames.DisplayName；没有主题的棋盘（手写夹具）写"无主题"。
         // seat-gap-25 E6：出生座位（Birth，可插旗）与中立平台（Public，不可出生）分两段列，编号各自从 1 起；中立平台的编号只用于对照，不是出生区号。
-        Console.WriteLine($"出生座位 {map.BirthZones.Length} 个（玩家各占一个，任意两座位之间至少隔 {LinkMapGenerator.SeatGap} 格战场；编号 · 主题 · 宽×高）：");
+        Console.WriteLine($"出生座位 {map.BirthZones.Length} 个（玩家各占一个，任意两座位之间至少隔 {LinkMapGenerator.SeatGapOf(map.MaxPlayers)} 格战场；编号 · 主题 · 宽×高）：");
         int boardIndex = 0;
         foreach (BoardPlate plate in map.BirthBoards())
         {
@@ -376,7 +364,6 @@ public static class Program
         char mark = c == map.CentralEntrance ? '@'
             : map.HasBridge(c) ? '='
             : map.ChokePoints.Contains(c) ? '^'
-            : RelicSiteMark(map, c) is char site ? site
             : SurfaceMark(map.SurfaceAt(c)) is char s ? s
             : map.BirthZoneOf(c) is { } z ? (char)('0' + BirthZoneLabel.Number(z))
             : Siege.Sim.Play.BoardRenderer.IsNeutralPlate(map, c) ? NeutralGlyph
@@ -386,20 +373,6 @@ public static class Program
 
     /// <summary>文本图里中立平台（公共棋盘）格的标记（seat-gap-25 E6）：与出生区编号区分；地表标记优先（同出生区编号）。</summary>
     private const char NeutralGlyph = 'n';
-
-    /// <summary>文本图里信物遗址格的标记（relic-sites 裁决 6）：稀有 <c>*</c>、普通 <c>+</c>；不是遗址为 <c>null</c>。只有大图有遗址，小图的文本图逐字节不变。</summary>
-    private static char? RelicSiteMark(MapData map, Coord c)
-    {
-        foreach (RelicSite site in map.RelicSites)
-        {
-            if (site.Cell == c)
-            {
-                return site.Tier == Core.PieceRelics.RelicTier.Rare ? '*' : '+';
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>棋盘清单一行的公共部分：主题 · 宽×高、左下角与棋盘内的新地表格数（座位与中立平台同一格式）。</summary>
     private static string PlateLine(MapData map, BoardPlate plate)

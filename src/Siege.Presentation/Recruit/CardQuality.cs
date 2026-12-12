@@ -170,6 +170,26 @@ public sealed class CardQualityResolver
         return DefaultFor(type);
     }
 
+    /// <summary>创建新玩法 8 单位品质解析器（映射 <see cref="Core.Simul.SimulUnitCatalog.RarityOf"/> 到卡面品质档位）。</summary>
+    public static CardQualityResolver ForSimul()
+    {
+        var resolver = new CardQualityResolver();
+        foreach (Core.Simul.SimulUnitType unit in Core.Simul.SimulUnitCatalog.Order)
+        {
+            CardQualityTier tier = Core.Simul.SimulUnitCatalog.RarityOf(unit) switch
+            {
+                Core.Simul.SimulUnitRarity.Common => CardQualityTier.Common,
+                Core.Simul.SimulUnitRarity.Uncommon => CardQualityTier.Uncommon,
+                Core.Simul.SimulUnitRarity.Rare => CardQualityTier.Rare,
+                Core.Simul.SimulUnitRarity.Epic => CardQualityTier.Epic,
+                _ => CardQualityTier.Common,
+            };
+            resolver.SetTypeOverride(Core.Simul.SimulUnitCodec.ToCarrier(unit), tier);
+        }
+
+        return resolver;
+    }
+
     /// <summary>第 4 优先级：覆盖全部 10 种单位的默认品质映射。</summary>
     public static CardQualityTier DefaultFor(PieceType type) => type switch
     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Siege.Core.Board;
+using Siege.Core.Simul;
 using Siege.Presentation.Show;
 using Siege.Presentation.Visibility;
 
@@ -95,6 +96,27 @@ public sealed partial class BoardView
             AddConflictDimAndFocus(board, conf);
             AddConflictSupportArcs(conf);
             AddConflictActors(conf, ref shakePermille);
+        }
+
+        // 3.5. Phase 2.5：场域共鸣与永久改地脉冲环
+        if (state.ActiveResonance is { } res)
+        {
+            float p = Math.Clamp(state.ResonancePermille / 1000f, 0f, 1f);
+            float pulseAlpha = MathF.Sin(p * MathF.PI) * 0.88f;
+            foreach (SimulTerraformOutcome tf in res.Terraforms)
+            {
+                Color tint = Visuals.FactionColorOf(tf.Player) with { A = pulseAlpha };
+                AddRingMarker(tf.Op.Cell, 0.36f + (p * 0.24f), tint, yLift: 0.085f);
+                foreach (Coord anchor in tf.Anchors)
+                {
+                    AddRingMarker(anchor, 0.28f + (p * 0.14f), tint with { A = pulseAlpha * 0.65f }, yLift: 0.06f);
+                }
+            }
+
+            if (p >= 0.45f)
+            {
+                shakePermille = Math.Max(shakePermille, (int)((1f - p) * 420f));
+            }
         }
 
         // 4. Phase 3：围杀/自绝脉冲环

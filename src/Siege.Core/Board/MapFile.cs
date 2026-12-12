@@ -92,6 +92,10 @@ public static class MapFile
         Dictionary<string, string> exemptions = Required(dto.PocketExemptions, "PocketExemptions");
         MapProfile profile = ParseProfile(dto.Profile);
         MapTier tier = ParseTier(dto.Tier);
+        if (dto.RelicSites is { Count: > 0 })
+        {
+            throw new FormatException("地图文件含已移除的 RelicSites（信物遗址）：大图档与信物遗址已随紧凑地图重设计移除。");
+        }
 
         return new MapData
         {
@@ -217,7 +221,7 @@ public static class MapFile
     }
 
     /// <summary>
-    /// 档位字段（big-map D1）：缺省（省略）即小图；只接受枚举名 <c>Small</c> / <c>Large</c>，其余响亮失败。
+    /// 档位字段（big-map D1；compact-map-redesign 起移除大图档）：缺省（省略）或 <c>Small</c> 为紧凑浮空岛；<c>Large</c>（含数字 1）直接拒绝加载。
     /// </summary>
     private static MapTier ParseTier(string? raw)
     {
@@ -227,9 +231,14 @@ public static class MapFile
         }
 
         string text = raw.Trim();
-        return Enum.TryParse(text, ignoreCase: true, out MapTier value) && Enum.IsDefined(value)
+        if (string.Equals(text, nameof(MapTier.Large), StringComparison.OrdinalIgnoreCase) || text == "1")
+        {
+            throw new FormatException($"地图文件的档位 Tier 为 \"{raw}\"：大图档已随紧凑地图重设计移除，旧大图地图文件不再能加载。");
+        }
+
+        return Enum.TryParse(text, ignoreCase: true, out MapTier value) && value == MapTier.Small
             ? value
-            : throw new FormatException($"地图文件的档位 Tier 为 \"{raw}\"：只接受 Small（小图，可省略）或 Large（大图）。");
+            : throw new FormatException($"地图文件的档位 Tier 为 \"{raw}\"：大小图两档已取消，旧档位不再受支持。");
     }
 
     /// <summary>棋盘清单第 <paramref name="index"/> 项的主题；<paramref name="birth"/> 是到这一项为止的出生棋盘计数（出生棋盘编号 = 计数 − 1，用于报文）。</summary>

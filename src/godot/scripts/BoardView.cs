@@ -238,7 +238,7 @@ public sealed partial class BoardView : Node3D
         _width = board.Width;
         _height = board.Height;
         // 分块（D9）：区块按 16×16 划分、键 = (x / 16, y / 16)；大图流式（只建注视点 ± 2 圈的区块），小图全部常驻、逐格节点——与引入分块之前逐像素相同。
-        _streaming = board.Tier == MapTier.Large;
+        _streaming = false;
         _chunkColumns = (_width + ChunkSide - 1) / ChunkSide;
         _chunkRows = (_height + ChunkSide - 1) / ChunkSide;
         _viewCells = [.. board.Cells.Select(c => c.Coord)];
@@ -343,8 +343,6 @@ public sealed partial class BoardView : Node3D
             return kind;
         }
 
-        // 信物遗址（relic-sites 裁决 10）：格 → 档位，只读视图模型的清单；小图清单为空。
-        Dictionary<Coord, RelicTier> siteTier = board.RelicSites.IsDefaultOrEmpty ? [] : board.RelicSites.ToDictionary(s => s.Cell, s => s.Tier);
         int variant = 0;
         int boardRocks = 0;
         int[] patchCells = new int[3];
@@ -563,15 +561,6 @@ public sealed partial class BoardView : Node3D
 
                     sink.Parts.Add(Decor(TerrainParts.Flower, cell.Coord), flower, center, sink.Decoration);
                 }
-            }
-
-            if (playable && siteTier.TryGetValue(cell.Coord, out RelicTier tier))
-            {
-                // 信物遗址石碑（relic-sites 裁决 10）：常显、不随信息层压暗——挂在地砖容器（流式下即区块节点，随区块加载 / 卸载）而不是装饰层 / 合批集；稀有档带金顶。
-                // 小图没有遗址，一个节点都不多。
-                Node3D stele = TerrainParts.Create(Decor(TerrainParts.Stele, cell.Coord), tier == RelicTier.Rare ? 1 : 0);
-                stele.Position = center;
-                sink.Tiles.AddChild(stele);
             }
 
             // 场景格只作装饰：铺满整格、不留缝也不垫衬底，相邻场景格连成一片——不出现会被读成"可落子"的格线。
@@ -1243,39 +1232,7 @@ public sealed partial class BoardView : Node3D
         }
 
         Clear(_flagPreview);
-        if (cell is not { } at)
-        {
-            return;
-        }
-
-        Color color = legal ? Visuals.BirthHint : Visuals.Urgent;
-        // chibi-world 段 ③：不透明的 9×9 出生圈框垫墨色衬底；13×13 构筑范围是半透明细框，垫墨会把它整条压暗，不垫。
-        Frame(at, FlagRules.RingReach, 0.08f, 0.05f, Visuals.Flat(color), ink: true);
-        Frame(at, FlagRules.PlateReach, 0.035f, 0.02f, Visuals.Flat(new Color(color, 0.55f)), ink: false);
-
-        void Frame(Coord center, int reach, float width, float height, StandardMaterial3D material, bool ink)
-        {
-            const float half = BoardGeometry.CellSize * 0.5f;
-            Vector3 a = BoardGeometry.Center(BoardGeometry.ClampToBoard(center.X - reach, center.Y - reach, _width, _height), _width, _height);
-            Vector3 b = BoardGeometry.Center(BoardGeometry.ClampToBoard(center.X + reach, center.Y + reach, _width, _height), _width, _height);
-            float minX = Math.Min(a.X, b.X) - half, maxX = Math.Max(a.X, b.X) + half;
-            float minZ = Math.Min(a.Z, b.Z) - half, maxZ = Math.Max(a.Z, b.Z) + half;
-            float midX = (minX + maxX) * 0.5f, midZ = (minZ + maxZ) * 0.5f;
-            float y = a.Y + (height * 0.5f) + 0.01f;
-            float spanX = maxX - minX + width, spanZ = maxZ - minZ + width;
-            if (ink)
-            {
-                _flagPreview!.AddChild(MarkerArt.InkSlab(new Vector3(spanX, height, width), new Vector3(midX, y, minZ)));
-                _flagPreview.AddChild(MarkerArt.InkSlab(new Vector3(spanX, height, width), new Vector3(midX, y, maxZ)));
-                _flagPreview.AddChild(MarkerArt.InkSlab(new Vector3(width, height, spanZ), new Vector3(minX, y, midZ)));
-                _flagPreview.AddChild(MarkerArt.InkSlab(new Vector3(width, height, spanZ), new Vector3(maxX, y, midZ)));
-            }
-
-            _flagPreview!.AddChild(new MeshInstance3D { Mesh = BoxOf(new Vector3(spanX, height, width)), MaterialOverride = material, Position = new Vector3(midX, y, minZ), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            _flagPreview.AddChild(new MeshInstance3D { Mesh = BoxOf(new Vector3(spanX, height, width)), MaterialOverride = material, Position = new Vector3(midX, y, maxZ), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            _flagPreview.AddChild(new MeshInstance3D { Mesh = BoxOf(new Vector3(width, height, spanZ)), MaterialOverride = material, Position = new Vector3(minX, y, midZ), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            _flagPreview.AddChild(new MeshInstance3D { Mesh = BoxOf(new Vector3(width, height, spanZ)), MaterialOverride = material, Position = new Vector3(maxX, y, midZ), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        }
+        _ = (cell, legal);
     }
 
     /// <summary>

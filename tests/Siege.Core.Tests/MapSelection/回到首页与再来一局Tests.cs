@@ -21,47 +21,42 @@ public class 回到首页与再来一局Tests
     [Fact]
     public void 回到首页沿用种子与选择()
     {
-        (NewGameChoice choice, ulong seed) = HomeReturn.FromMatch("link:424242:3:l", GameMode.Classic, AiDifficulty.Hard, classicTier: null);
+        (NewGameChoice choice, ulong seed) = HomeReturn.FromMatch("link:424242:3", GameMode.Simul, AiDifficulty.Hard);
         HomeReturn home = HomeReturn.Home(choice, seed);
 
         Assert.False(home.DirectStart);
         Assert.Equal(424242UL, home.SeedFor(1UL));
         MapSelectModel model = home.Open(1UL);
-        Assert.Equal("link:424242:3:l", model.CurrentId);
-        Assert.Equal(GameMode.Classic, model.Mode);
+        Assert.Equal("link:424242:3", model.CurrentId);
+        Assert.Equal(GameMode.Simul, model.Mode);
         Assert.Equal(AiDifficulty.Hard, model.Difficulty);
         Assert.False(model.IsConfirmed);
-        Assert.Equal("link:424242:3:l", model.Confirm());   // 已接受：可直接再开局
+        Assert.Equal("link:424242:3", model.Confirm());   // 已接受：可直接再开局
     }
 
     [Fact]
-    public void 再来一局小图直接开局_大图回首页()
+    public void 再来一局换新种子并直接开局()
     {
-        HomeReturn small = HomeReturn.Replay(new NewGameChoice(GameMode.Classic, 2, MapTier.Small, AiDifficulty.Easy), previousSeed: 777UL);
-        HomeReturn simul = HomeReturn.Replay(new NewGameChoice(GameMode.Simul, 4, MapTier.Large, AiDifficulty.Expert), previousSeed: 9001UL);
-        HomeReturn large = HomeReturn.Replay(new NewGameChoice(GameMode.Classic, 4, MapTier.Large, AiDifficulty.Standard), previousSeed: 5UL);
+        HomeReturn replay = HomeReturn.Replay(new NewGameChoice(GameMode.Simul, 2, AiDifficulty.Easy), previousSeed: 777UL);
 
-        Assert.True(small.DirectStart);
-        Assert.True(simul.DirectStart);   // 新玩法只开小图：经典侧记的是大，也直接开局
-        Assert.False(large.DirectStart);   // 大图要在缩略上选格
+        Assert.True(replay.DirectStart);
 
         // 新种子由调用方注入；恰与上一局相同则顺延 1。
-        Assert.Equal(123UL, small.SeedFor(123UL));
-        Assert.Equal(778UL, small.SeedFor(777UL));
-        Assert.Equal("link:31:2", small.Open(31UL).CurrentId);
-        Assert.Equal("link:9002:4", simul.Open(9001UL).CurrentId);
-        Assert.Equal("link:6:4:l", large.Open(5UL).CurrentId);
+        Assert.Equal(123UL, replay.SeedFor(123UL));
+        Assert.Equal(778UL, replay.SeedFor(777UL));
+        Assert.Equal("link:31:2", replay.Open(31UL).CurrentId);
     }
 
     [Fact]
     public void 从对局标识还原选择()
     {
-        Assert.Equal((new NewGameChoice(GameMode.Classic, 2, MapTier.Small, AiDifficulty.Easy), 777UL),
-            HomeReturn.FromMatch("link:777:2", GameMode.Classic, AiDifficulty.Easy, classicTier: MapTier.Large));   // 经典：尺寸取标识，不看经典侧参数
-        Assert.Equal((new NewGameChoice(GameMode.Simul, 4, MapTier.Small, AiDifficulty.Expert), 9001UL),
-            HomeReturn.FromMatch("link:9001:4", GameMode.Simul, AiDifficulty.Expert, classicTier: MapTier.Small));
-        Assert.Equal((new NewGameChoice(GameMode.Simul, 3, MapTier.Large, AiDifficulty.Hard), 8UL),
-            HomeReturn.FromMatch("link:8:3", GameMode.Simul, AiDifficulty.Hard, classicTier: null));   // 不是从首页开的局：经典侧取缺省大
-        Assert.Throws<FormatException>(() => HomeReturn.FromMatch("board:12345", GameMode.Classic, AiDifficulty.Standard, null));
+        Assert.Equal((new NewGameChoice(GameMode.Simul, 2, AiDifficulty.Easy), 777UL),
+            HomeReturn.FromMatch("link:777:2", GameMode.Simul, AiDifficulty.Easy));
+        Assert.Equal((new NewGameChoice(GameMode.Simul, 4, AiDifficulty.Expert), 9001UL),
+            HomeReturn.FromMatch("link:9001:4:s", GameMode.Simul, AiDifficulty.Expert));
+        Assert.Equal((new NewGameChoice(GameMode.Simul, 3, AiDifficulty.Hard), 8UL),
+            HomeReturn.FromMatch("link:8:3", GameMode.Classic, AiDifficulty.Hard));
+        Assert.Throws<FormatException>(() => HomeReturn.FromMatch("link:9001:4:l", GameMode.Simul, AiDifficulty.Expert));
+        Assert.Throws<FormatException>(() => HomeReturn.FromMatch("board:12345", GameMode.Simul, AiDifficulty.Standard));
     }
 }

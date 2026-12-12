@@ -16,11 +16,11 @@ public sealed record HomeReturn(NewGameChoice Choice, ulong MapSeed, bool FreshS
     /// <summary>回到首页（对局内菜单 / 结果框）：同一张图、同一选择，停在首页。</summary>
     public static HomeReturn Home(NewGameChoice choice, ulong mapSeed) => new(choice ?? throw new ArgumentNullException(nameof(choice)), mapSeed, FreshSeed: false, DirectStart: false);
 
-    /// <summary>再来一局（结果框）：同一选择、新种子；小图直接开局，大图回首页保留选择（要重新在缩略上选格）。</summary>
+    /// <summary>再来一局（结果框）：同一选择、新种子，直接开局。</summary>
     public static HomeReturn Replay(NewGameChoice choice, ulong previousSeed)
     {
         ArgumentNullException.ThrowIfNull(choice);
-        return new HomeReturn(choice, previousSeed, FreshSeed: true, DirectStart: choice.PlayTier == MapTier.Small);
+        return new HomeReturn(choice, previousSeed, FreshSeed: true, DirectStart: true);
     }
 
     /// <summary>重载后首页用的地图种子：回到首页沿用原种子；再来一局取调用方注入的新种子（恰与上一局相同则顺延 1，保证真的换了；表现层不读时钟）。</summary>
@@ -31,14 +31,11 @@ public sealed record HomeReturn(NewGameChoice Choice, ulong MapSeed, bool FreshS
     public MapSelectModel Open(ulong freshSeed) => new(SeedFor(freshSeed), Choice);
 
     /// <summary>
-    /// 离开的那一局的选择：种子、人数、尺寸从地图标识经链接图标识的唯一实现解析，玩法与难度由调用方给出。
-    /// 新玩法下 <see cref="NewGameChoice.Tier"/> 取 <paramref name="classicTier"/>（从首页开的局即点「开始」时经典那一侧的尺寸），没有就取缺省；经典即标识里的尺寸。
-    /// 不是链接图标识时抛 <see cref="FormatException"/>（图形版只有链接图）。
+    /// 离开的那一局的选择：种子与人数从地图标识经链接图标识的唯一实现解析，玩法与难度由调用方给出。
     /// </summary>
-    public static (NewGameChoice Choice, ulong MapSeed) FromMatch(string mapId, GameMode mode, AiDifficulty difficulty, MapTier? classicTier)
+    public static (NewGameChoice Choice, ulong MapSeed) FromMatch(string mapId, GameMode mode, AiDifficulty difficulty, MapTier? _ = null)
     {
-        (ulong seed, int players, MapTier tier) = LinkMapId.Parse(mapId);
-        MapTier remembered = mode == GameMode.Simul ? classicTier ?? MapSelectModel.DefaultTier : tier;
-        return (new NewGameChoice(mode, players, remembered, difficulty), seed);
+        (ulong seed, int players, _) = LinkMapId.Parse(mapId);
+        return (new NewGameChoice(GameMode.Simul, players, difficulty), seed);
     }
 }

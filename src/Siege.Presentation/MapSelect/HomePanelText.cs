@@ -37,19 +37,19 @@ public static class HomePanelText
     public static string ModeLine(GameMode mode) => mode switch
     {
         GameMode.Classic => "轮流部署，看清对手的每一步再行动",
-        GameMode.Simul => "全员同时部署、同时揭晓；只开小图",
+        GameMode.Simul => "全员同时部署、全部完成后统一结算结束本回合",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "未知玩法。"),
     };
 
-    /// <summary>顶部一行（随玩法变；经典再按尺寸说明怎么开局）。</summary>
-    public static string Intro(GameMode mode, MapTier tier) => mode switch
-    {
-        GameMode.Simul => "新玩法：同一格多人部署时比战力；地图上的信物占住即取得。",
-        _ => tier == MapTier.Large ? "经典 · 大图：先在右侧地图上点一格插旗，再点「插旗并开始」。" : "经典 · 小图：开局后各自盲选一个出生座位。",
-    };
+    /// <summary>顶部一行说明。</summary>
+    public static string Intro(GameMode mode) =>
+        "紧凑浮空岛：开局后各自盲选出生座位；全员同时部署，全部完成后结算本回合。";
 
-    /// <summary>选新玩法时尺寸行下的注明（「大」置灰，K4）。</summary>
-    public static string TierLockNote => Labels.SimulTierLocked;
+    /// <summary>顶部一行兼容重载。</summary>
+    public static string Intro(GameMode mode, MapTier _) => Intro(mode);
+
+    /// <summary>尺寸已全面开放，不再锁定。</summary>
+    public static string TierLockNote => string.Empty;
 
     /// <summary>完整标识一行。</summary>
     public static string IdLine(string id) => $"标识 {id}";
@@ -64,19 +64,14 @@ public static class HomePanelText
             return $"{board.Width}×{board.Height} 浮空岛 · {board.Placeholders.Length} 个出生座位 · {neutral} 块中立平台";
         }
 
-        return $"{board.Width}×{board.Height} 大陆 · 可部署 {Playable(board)} 格 · {neutral} 块中立平台";
+        return $"{board.Width}×{board.Height} 浮空岛 · 可部署 {Playable(board)} 格 · {neutral} 块中立平台";
     }
 
     /// <summary>悬停摘要时显示的全文。</summary>
     public static string MapDetail(DefaultBoardView board)
     {
         ArgumentNullException.ThrowIfNull(board);
-        if (!board.Placeholders.IsDefaultOrEmpty)
-        {
-            return $"{MapLine(board)}。\n{Labels.SeatLayout}（不可出生）。\n各自盲选一个座位（撞座位按插旗先后改派到空座位）；前 3 轮只在自己座位构筑，第 4 轮起全岛开战。\n地图由地图种子与人数决定。";
-        }
-
-        return $"{MapLine(board)}。\n{Labels.FlagLayout}。\n前 3 轮只在旗帜周围构筑，第 4 轮起全图开战。\n地图由地图种子、人数与尺寸决定。";
+        return $"{MapLine(board)}。\n{Labels.SeatLayout}（不可出生）。\n各自盲选一个座位（撞座位按插旗先后改派到空座位）；前 3 轮只在自己座位构筑，第 4 轮起全岛开战。\n地图由地图种子与人数决定。";
     }
 
     /// <summary>

@@ -275,23 +275,6 @@ public sealed partial class MatchFlow
             Require(player).BirthZone = zone;
         }
 
-        // big-map D4：大图在锁定这一刻物化出生区与出生棋盘——基图 + 旗格 → 落座图，原地换进盘面（空盘、无改造，持有盘面引用的各层每次都现读 Map）。
-        // 这是对局里唯一一次地图变化，由 (标识, 旗格) 完全决定；存档 / 回放按同一函数重做。
-        if (Flags.IsLarge && Board.BaseMap.BirthZones.IsDefaultOrEmpty)
-        {
-            MapData seated = FlagRules.Seat(Board.BaseMap, Flags.LockedCells);
-            if (_validated)
-            {
-                MapValidationResult result = MapValidator.Validate(seated);
-                if (!result.IsValid)
-                {
-                    throw new MapValidationException(result);
-                }
-            }
-
-            Board.Reseat(seated);
-        }
-
         RecordLockedFlagCounts(zones);
 
         _order = Shuffle(_players);
@@ -305,9 +288,7 @@ public sealed partial class MatchFlow
         MajorRound = 1;
         Phase = MatchPhase.InProgress;
         RecalculateDerived();
-        string flags = Flags.IsLarge
-            ? string.Join(" ", zones.Select(kv => $"{kv.Key}:{BirthZoneLabel.Number(kv.Value)}@{Flags.FlagCellOf(kv.Key)!.Value.ToNotation()}"))
-            : string.Join(" ", zones.Select(kv => $"{kv.Key}:{BirthZoneLabel.Number(kv.Value)}"));
+        string flags = string.Join(" ", zones.Select(kv => $"{kv.Key}:{BirthZoneLabel.Number(kv.Value)}"));
         Emit(FlowEventKind.FlagsLocked, null, $"出生区 {flags}；首回合顺序 {string.Join(">", _order)}");
     }
 
@@ -323,52 +304,13 @@ public sealed partial class MatchFlow
     /// 原型替代路径的一站式入口（frontier-map D4）：<paramref name="manual"/> 是人工指定的那一名玩家及其区号，其余玩家的区由
     /// <see cref="PrototypeZoneAssignment.AssignBlind"/> 盲选给出（flag-pick 子流，seat-gap-25 E4 起只在空座位里抽），随后依次插旗并锁定。
     /// 批量跑局、终端版与图形版都走这里；返回每名玩家的选择（顺序同 <see cref="Players"/>）。
-    /// retire-legacy-maps 3.1：旧模式的冒险概率 / 顺排 / 种子选区分支删除，原型路径恒走盲选（手写夹具用 <see cref="PlantSequentially"/> 显式插旗）。
     /// </summary>
     public ImmutableArray<(PlayerId Player, int Zone)> PlantPrototype((PlayerId Player, int Zone)? manual = null)
     {
         RequirePhase(MatchPhase.FlagPlanting);
-        if (Flags.IsLarge)
-        {
-            // big-map D3：大图没有座位编号可选——人工选旗格走 PlantPrototypeAt；没有人工选择即全员盲选旗格。
-            if (manual is { } m)
-            {
-                throw new SiegeRuleException($"地图 {Map.Id} 是大图，人工插旗须给旗格（PlantPrototypeAt），不是出生座位编号 {BirthZoneLabel.Of(m.Zone)}。");
-            }
-
-            return PlantPrototypeAt(null);
-        }
-
-        // 实现裁决 B2 / seat-gap-25 E4：flag-pick 子流在空座位里均匀盲选，座位互斥。
         ImmutableArray<(PlayerId Player, int Zone)> choices = PrototypeZoneAssignment.AssignBlind(Board.BaseMap, Seed, _players, manual);
         PlantSequentially(choices);
         return choices;
-    }
-
-    /// <summary>
-    /// 大图的原型插旗路径（big-map D3）：<paramref name="manual"/> 是人工指定的旗格，其余玩家经 <see cref="PrototypeZoneAssignment.AssignBlindCells"/> 用 <c>flag-pick</c> 子流在合规旗格里均匀盲选，
-    /// 依次插旗并锁定（太近的旗按先后改派）。返回锁定后每名玩家的出生区编号（顺序同 <see cref="Players"/>）；旗格见 <see cref="FlagPlanting.FlagCellOf"/>。小图拒绝。
-    /// </summary>
-    public ImmutableArray<(PlayerId Player, int Zone)> PlantPrototypeAt((PlayerId Player, Coord Cell)? manual)
-    {
-        RequirePhase(MatchPhase.FlagPlanting);
-        if (!Flags.IsLarge)
-        {
-            throw new SiegeRuleException($"地图 {Map.Id} 是小图，人工插旗须给出生座位编号（PlantPrototype）。");
-        }
-
-        ImmutableArray<(PlayerId Player, Coord Cell)> choices = PrototypeZoneAssignment.AssignBlindCells(Board.BaseMap, Seed, _players, manual);
-        Flags.PlantSequentiallyAt(choices);
-        LockFlags();
-        return [.. _players.Select(p => (p, Flags.FlagOf(p)!.Value))];
-    }
-
-    /// <summary>原型替代路径（大图）：依次按旗格插旗并锁定（big-map D3）。</summary>
-    public void PlantSequentiallyAt(IEnumerable<(PlayerId Player, Coord Cell)> choices)
-    {
-        RequirePhase(MatchPhase.FlagPlanting);
-        Flags.PlantSequentiallyAt(choices);
-        LockFlags();
     }
 
     // ---------- 小回合阶段机 ----------

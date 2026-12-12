@@ -1,6 +1,12 @@
 using System.Collections.Immutable;
+using System.Text.Json.Nodes;
 using Siege.Core.Board;
 using Siege.Core.Board.Maps;
+using Siege.Core.Determinism;
+using Siege.Core.Match;
+using Siege.Core.Tests.CaptureResolution;
+using Siege.Sim.Logging;
+using Siege.Sim.Running;
 
 namespace Siege.Core.Tests.LinkMapGeneration;
 
@@ -38,11 +44,10 @@ public class 物化状态校验Tests
     }
 
     [Theory]
-    [InlineData("link:1:2", "1060–1280")]
-    [InlineData("link:1:3", "1480–1760")]
-    [InlineData("link:1:4", "1500–1780")]
-    [InlineData("link:1:4:l", "2600–3100")]
-    public void 可落子格区间按档位与人数钉值(string mapId, string range)
+    [InlineData("link:1:2", "230–320")]
+    [InlineData("link:1:3", "370–500")]
+    [InlineData("link:1:4", "470–600")]
+    public void 可落子格区间按人数钉值(string mapId, string range)
     {
         // terrain-bonus 段 B（实现决策 J4）：岩石写成陆地后小样本重钉的四行区间（MapValidator 声明表；种子 1–10 小图 / 1–5 大图实测，见声明表注释）。
         // 期望取自规格 link-map-generation「物化状态校验」的数字，不读校验器：把画布全部开放（陆地远超上界）后报文里的区间文本即声明表的取值。
@@ -103,16 +108,16 @@ public class 物化状态校验Tests
     [Fact]
     public void 平台间隔不足被拒()
     {
-        // ISLAND_PLATE_GAP：两块平台外接矩形在横纵两个方向上的间隔都小于 3（含重叠）即拒。判定式先单测边界（恰 3 通过、2 不通过、重叠不通过）。
+        // ISLAND_PLATE_GAP：两块平台外接矩形在横纵两个方向上的间隔都小于 2（含重叠）即拒。判定式先单测边界（恰 2 通过、1 不通过、重叠不通过）。
         var a = new BoardPlate(new Coord(4, 4), 6, 6, BoardPlateKind.Birth);
-        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(13, 4) }, 3));    // 间隔 3
-        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(12, 4) }, 3));   // 间隔 2
-        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(12, 13) }, 3));   // 纵向间隔 3 即可（斜对角）
-        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(7, 7) }, 3));    // 重叠
+        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(12, 4) }, 2));    // 间隔 2
+        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(11, 4) }, 2));   // 间隔 1
+        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(11, 12) }, 2));   // 纵向间隔 2 即可（斜对角）
+        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(7, 7) }, 2));    // 重叠
 
         MapData map = Base;
         BoardPlate first = map.Boards[0];
-        var near = new BoardPlate(new Coord(first.Origin.X + first.Width + 2, first.Origin.Y), 6, 6, BoardPlateKind.Public);
+        var near = new BoardPlate(new Coord(first.Origin.X + first.Width + 1, first.Origin.Y), 6, 6, BoardPlateKind.Public);
         MapData bad = map with { Boards = map.Boards.Add(near) };
         Assert.Contains(Failures(bad), f => f.Code == "ISLAND_PLATE_GAP" && f.Coords.SequenceEqual([first.Origin, near.Origin]));
         Assert.DoesNotContain(Failures(map), f => f.Code == "ISLAND_PLATE_GAP");
@@ -174,49 +179,45 @@ public class 物化状态校验Tests
     [Fact]
     public void 座位间距不足被拒()
     {
-        // SEAT_GAP（seat-gap-25 裁决 S1 / E5）：任意两出生座位外接矩形相隔的格数（横纵较大者）须 ≥ 25。判定式先单测边界（恰 25 通过、24 不通过、斜对角取较大者）。
-        var a = new BoardPlate(new Coord(4, 4), 8, 8, BoardPlateKind.Birth);
-        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(37, 4) }, 25));    // 横向间隔 25
-        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(36, 4) }, 25));   // 横向间隔 24
-        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(20, 37) }, 25));   // 横向重叠、纵向间隔 25
+        // SEAT_GAP：2 人图两座位间隔须 ≥ 10。
+        var a = new BoardPlate(new Coord(4, 4), 6, 6, BoardPlateKind.Birth);
+        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(20, 4) }, 10));    // 横向间隔 10
+        Assert.False(MapValidator.PlatesApart(a, a with { Origin = new Coord(19, 4) }, 10));   // 横向间隔 9
+        Assert.True(MapValidator.PlatesApart(a, a with { Origin = new Coord(12, 20) }, 10));   // 横向重叠、纵向间隔 10
 
-        // 基图 link:1:2 的东座位西移 1 格 → 两座位间隔 24 → 拒，指出两座位；中立平台与座位间隔不足 25 不报这一条（中立平台可以在战场里）。
         MapData map = Base;
         BoardPlate east = map.Boards[1];
         Assert.Equal(BoardPlateKind.Birth, east.Kind);
         BoardPlate moved = east with { Origin = new Coord(east.Origin.X - 1, east.Origin.Y) };
         MapValidationFailure gap = Assert.Single(Failures(map with { Boards = map.Boards.SetItem(1, moved) }), f => f.Code == "SEAT_GAP");
         Assert.Equal([map.Boards[0].Origin, moved.Origin], gap.Coords);
-        Assert.Contains("不足 25 格", gap.Message, StringComparison.Ordinal);
-        Assert.Contains(map.Boards.Skip(2), p => !MapValidator.PlatesApart(p, map.Boards[0], 25) || !MapValidator.PlatesApart(p, map.Boards[1], 25));   // 前提：确有中立平台离座位不足 25
+        Assert.Contains("不足 10 格", gap.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Failures(map), f => f.Code == "SEAT_GAP");
     }
 
     [Fact]
-    public void 座位不是八乘八被拒()
+    public void 座位不是六乘六被拒()
     {
-        // SEAT_SIZE（seat-gap-25 E1 / E5）：出生座位固定 8×8（座位之间公平）；中立平台 6–8 不受此限。
         MapData map = Base;
         BoardPlate seat = map.Boards[0];
         MapValidationFailure size = Assert.Single(Failures(map with { Boards = map.Boards.SetItem(0, seat with { Width = 7 }) }), f => f.Code == "SEAT_SIZE");
         Assert.Equal([seat.Origin], size.Coords);
-        Assert.Contains(map.Boards, p => p.Kind == BoardPlateKind.Public && (p.Width < 8 || p.Height < 8));   // 前提：基图里有不足 8 的中立平台，它不报
         Assert.DoesNotContain(Failures(map), f => f.Code == "SEAT_SIZE");
     }
 
     [Fact]
     public void 中立平台数越界被拒()
     {
-        // NEUTRAL_PLATE_COUNT（裁决 S4 / E5）：2 人图中立平台 2–3 块。基图 3 块；去掉两块 → 1 块，低于下限；补一块远处的 6×6 → 4 块，高于上限。
+        // NEUTRAL_PLATE_COUNT：2 人图中立平台恰 1 块。
         MapData map = Base;
         BoardPlate[] neutral = [.. map.Boards.Where(p => p.Kind == BoardPlateKind.Public)];
-        Assert.Equal(3, neutral.Length);
-        MapValidationFailure low = Assert.Single(Failures(map with { Boards = map.Boards.RemoveRange(map.Boards.Length - 2, 2) }), f => f.Code == "NEUTRAL_PLATE_COUNT");
-        Assert.Contains("中立平台为 1 块", low.Message, StringComparison.Ordinal);
-        Assert.Contains("2–3", low.Message, StringComparison.Ordinal);
-        MapData four = map with { Boards = map.Boards.Add(neutral[0] with { Origin = new Coord(neutral[0].Origin.X, neutral[0].Origin.Y - 10) }) };
-        MapValidationFailure high = Assert.Single(Failures(four), f => f.Code == "NEUTRAL_PLATE_COUNT");
-        Assert.Contains("中立平台为 4 块", high.Message, StringComparison.Ordinal);
+        Assert.Single(neutral);
+        MapValidationFailure low = Assert.Single(Failures(map with { Boards = map.Boards.RemoveAt(map.Boards.Length - 1) }), f => f.Code == "NEUTRAL_PLATE_COUNT");
+        Assert.Contains("中立平台为 0 块", low.Message, StringComparison.Ordinal);
+        Assert.Contains("1–1", low.Message, StringComparison.Ordinal);
+        MapData two = map with { Boards = map.Boards.Add(neutral[0] with { Origin = new Coord(neutral[0].Origin.X, neutral[0].Origin.Y + 8) }) };
+        MapValidationFailure high = Assert.Single(Failures(two), f => f.Code == "NEUTRAL_PLATE_COUNT");
+        Assert.Contains("中立平台为 2 块", high.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Failures(map), f => f.Code == "NEUTRAL_PLATE_COUNT");
     }
 
@@ -252,64 +253,50 @@ public class 物化状态校验Tests
         Assert.Empty(MapValidator.PlaySplit(map));
     }
 
-    [Theory]
-    [InlineData("link:5:3", "R6 R8 R9 S6 S7 S8")]
-    [InlineData("link:7:4:l", "AJ60 AK60 AL60 AM60")]
-    public void 被深水与崖壁围住的岩区按对局口径连通_校验通过(string mapId, string pocket)
+    [Fact]
+    public void 被深水与崖壁围住的岩区按对局口径连通_校验通过()
     {
-        // terrain-bonus 段 B 追加裁决 P1：岩区四周是未架桥深水与平台崖壁，按陆地口径（深水不通）与主陆地断开；按对局口径（可落子含深水、沿气边）连通，校验通过。
-        // 测试内独立 BFS：只用可落子判定与几何四邻 + 高差 < 2 + 无栅栏，不调校验器的分片函数。
-        // 变异验证 MP1（段 B 阶段 1 实跑，过滤 物化状态校验 / 浮空岛布局 / 岛形，基线 0 红）：ValidateIsland 改回陆地口径（PlaySplit → LibertySplit）→ 红 19
-        // （本条 ×2、全图气边不连通被拒 ×1，其余 16 条是 link:5:3 生成即抛异常）。
-        MapData map = MapCatalog.Resolve(mapId);
-        Coord[] cells = [.. pocket.Split(' ').Select(Coord.Parse)];
-        Assert.All(cells, c => Assert.Equal(Surface.Rock, map.SurfaceAt(c)));
-        Assert.Equal(cells.Order(), MapValidator.LibertySplit(map));   // 陆地口径下恰是这一团断开（样本口径：确有被围住的岩区）
-        Assert.DoesNotContain(Failures(map), f => f.Code == "ISLAND_LIBERTY_SPLIT");
-        Assert.True(MapValidator.Validate(map).IsValid);
-
-        var reached = new HashSet<Coord> { cells[0] };
-        var queue = new Queue<Coord>(reached);
-        while (queue.Count > 0)
+        // 构造一处四邻只剩未架桥深水与崖壁（对主陆地按陆地口径断开、按对局口径经深水连通）的低地岩格，校验器放行。
+        MapData map = Base;
+        Coord cell = map.AllCoords().First(c => !map.Boards.Any(b => b.Contains(c))
+            && map.IsLand(c) && map.HeightAt(c) == 0 && !map.HasBridge(c) && c != map.CentralEntrance
+            && Adjacency.Neighbors(map.Width, map.Height, c).All(n => map.IsLand(n) && map.HeightAt(n) == 0 && !map.HasBridge(n) && !map.Boards.Any(b => b.Contains(n))));
+        Coord[] neighbors = [.. Adjacency.Neighbors(map.Width, map.Height, cell)];
+        TerrainData t = map.TerrainData;
+        var surfaces = t.Surfaces.SetItem(cell, Surface.Rock);
+        foreach (Coord n in neighbors)
         {
-            Coord here = queue.Dequeue();
-            foreach (Coord n in Adjacency.Neighbors(map.Width, map.Height, here))
-            {
-                if (map.IsPlayable(n) && Math.Abs(map.HeightAt(n) - map.HeightAt(here)) < 2 && !map.HasFence(here, n) && reached.Add(n))
-                {
-                    queue.Enqueue(n);
-                }
-            }
+            surfaces = surfaces.SetItem(n, Surface.DeepWater);
         }
 
-        Assert.Equal(map.PlayableCount, reached.Count);
-        Assert.Contains(reached, c => map.TerrainData.IsUnbridgedDeepWater(c) && cells.Any(r => Adjacency.AreAdjacent(r, c)));   // 走出口袋靠的是深水
+        MapData enclosed = map with { TerrainData = new TerrainData(t.Heights, surfaces, t.Bridges, t.Fences) };
+        Assert.Contains(cell, MapValidator.LibertySplit(enclosed));
+        Assert.Empty(MapValidator.PlaySplit(enclosed));
+        Assert.DoesNotContain(Failures(enclosed), f => f.Code == "ISLAND_LIBERTY_SPLIT");
     }
 
     [Fact]
     public void 可落子区外接矩形不足被拒()
     {
-        // ISLAND_EXTENT（验收的核心断言）：把岛最南一行全部改成障碍，可落子区外接矩形变成 W×(H−1) → 拒。
-        // seat-gap-25 E1：2 人岛改为 45×33（原 map-expand-25 的 30×30 → 30×29）。
+        // ISLAND_EXTENT：2 人岛 24×14，最南一行改为障碍后外接矩形变成 24×13 → 拒。
         MapData map = Base;
         int bottom = map.AllCoords().Where(map.IsLand).Min(c => c.Y);
         MapData cut = map with { Obstacles = map.Obstacles.Union(map.AllCoords().Where(c => c.Y == bottom)) };
         MapValidationFailure extent = Assert.Single(Failures(cut), f => f.Code == "ISLAND_EXTENT");
-        Assert.Contains("45×32", extent.Message, StringComparison.Ordinal);
-        Assert.Contains("至少 45×33", extent.Message, StringComparison.Ordinal);
+        Assert.Contains("24×13", extent.Message, StringComparison.Ordinal);
+        Assert.Contains("至少 24×14", extent.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Failures(map), f => f.Code == "ISLAND_EXTENT");
     }
 
     [Fact]
     public void 画布不合人数被拒()
     {
-        // 画布恰等于 (W+2M)×(H+2M)：2 人图（49×37）标成 3 人 → 宽 49 相同、高 37 不足 49 → MAP_TOO_SHORT，到此为止（不再报平台规则）；人数 5 没有预算行 → UNSUPPORTED_PLAYER_COUNT，画布不查。
-        // seat-gap-25 E1：原 map-expand-25 的正方形画布 34 不足 39 → MAP_TOO_NARROW。
+        // 2 人图（28×18）标成 3 人（29×25）→ MAP_TOO_NARROW；人数 5 没有预算行 → UNSUPPORTED_PLAYER_COUNT，画布不查。
         MapData map = Base;
         ImmutableArray<MapValidationFailure> three = Failures(map with { MaxPlayers = 3 });
-        Assert.Equal(["MAP_TOO_SHORT"], three.Select(f => f.Code));
-        Assert.Contains("37", three[0].Message, StringComparison.Ordinal);
-        Assert.Contains("49", three[0].Message, StringComparison.Ordinal);
+        Assert.Equal(["MAP_TOO_NARROW"], three.Select(f => f.Code));
+        Assert.Contains("28", three[0].Message, StringComparison.Ordinal);
+        Assert.Contains("29", three[0].Message, StringComparison.Ordinal);
         ImmutableArray<MapValidationFailure> five = Failures(map with { MaxPlayers = 5 });
         Assert.Contains(five, f => f.Code == "UNSUPPORTED_PLAYER_COUNT");
         Assert.DoesNotContain(five, f => f.Code.StartsWith("MAP_TOO_", StringComparison.Ordinal));
@@ -371,5 +358,60 @@ public class 物化状态校验Tests
         return Ramps(map, p).ToDictionary(
             c => c,
             c => c.X == l ? new Coord(c.X - 1, c.Y) : c.X == r ? new Coord(c.X + 1, c.Y) : c.Y == b ? new Coord(c.X, c.Y - 1) : new Coord(c.X, c.Y + 1));
+    }
+
+    [Fact]
+    public void 旧版大图档_旧大图存档与旧大图回放日志均显式拒绝()
+    {
+        // compact-map-redesign D3：旧大图 JSON（Tier=Large 或含 RelicSites）、旧大图存档（MapTier=Large 或含 FlagCell）与旧大图日志首部均显式抛 FormatException。
+        MapData compact = Base;
+
+        JsonObject largeMapJson = JsonNode.Parse(MapFile.ToJson(compact))!.AsObject();
+        largeMapJson["Tier"] = "Large";
+        Assert.Throws<FormatException>(() => MapFile.FromJson(largeMapJson.ToJsonString()));
+
+        JsonObject relicMapJson = JsonNode.Parse(MapFile.ToJson(compact))!.AsObject();
+        relicMapJson["RelicSites"] = new JsonArray(new JsonObject { ["Cell"] = "E5", ["Tier"] = "Rare" });
+        Assert.Throws<FormatException>(() => MapFile.FromJson(relicMapJson.ToJsonString()));
+
+        MatchFlow match = MatchFlow.Create(compact, new GameSeed(1), [new PlayerId(0), new PlayerId(1)], MatchOptions.Default);
+        JsonObject saveJson = JsonNode.Parse(match.Serialize())!.AsObject();
+        saveJson["MapTier"] = "Large";
+        Assert.Throws<FormatException>(() => MatchFlow.Restore(compact, saveJson.ToJsonString()));
+
+        JsonObject flagSaveJson = JsonNode.Parse(match.Serialize())!.AsObject();
+        flagSaveJson["Players"]![0]!.AsObject()["FlagCell"] = "C4";
+        Assert.Throws<FormatException>(() => MatchFlow.Restore(compact, flagSaveJson.ToJsonString()));
+
+        LogHeader baseHeader = new()
+        {
+            MapId = compact.Id,
+            Seed = new GameSeed(1).ToString(),
+            Config = SimFixtures.Config(players: 2, turnLimit: 1),
+        };
+        Assert.Throws<FormatException>(() => SeatedMap.Of(compact, baseHeader with { MapTier = "Large" }));
+        Assert.Throws<FormatException>(() => SeatedMap.Of(compact, baseHeader with { Flags = ["C4", "U4"] }));
+        Assert.Throws<FormatException>(() => SeatedMap.Of(compact, baseHeader with { RelicSites = ["E5"] }));
+    }
+
+    [SlowFact]
+    [Trait("Category", "Slow")]
+    public void 紧凑浮空岛全量种子0到1000均通过校验()
+    {
+        foreach (int p in new[] { 2, 3, 4 })
+        {
+            for (ulong seed = 0; seed <= 1000; seed++)
+            {
+                MapData map = LinkMapGenerator.Generate(seed, p);
+                MapValidationResult result = MapValidator.Validate(map);
+                Assert.True(result.IsValid, $"link:{seed}:{p} failed: {string.Join("; ", result.Failures.Select(f => f.Code))}");
+                foreach (Coord b in map.AllCoords().Where(c => map.HasBridge(c) && !map.Boards.Any(board => board.Contains(c))))
+                {
+                    Assert.True(
+                        Adjacency.LibertyNeighbors(map, b).Count(n => map.IsLand(n) && !map.HasBridge(n)) >= 2,
+                        $"link:{seed}:{p} bridge {b} has <2 land liberty banks");
+                }
+            }
+        }
     }
 }

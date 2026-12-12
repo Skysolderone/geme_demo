@@ -78,8 +78,8 @@ public static class SettingsPage
         string carryNote = launch.NoCarry ? "命令行 --no-carry：本次运行关闭，设置里的值不变"
             : launch.ProfileGiven ? "命令行 --profile=：本次运行开启，设置里的值不变"
             : "从下一次点「开始」起生效";
-        string lastChoice = settings.LastMode is { } lm && settings.LastPlayers is { } lp && settings.LastTier is { } lt && settings.LastDifficulty is { } ld
-            ? $"{Labels.GameModeName(lm)} · {lp} 人 · {(lt == MapTier.Large ? "大图" : "小图")} · 难度 {Labels.Difficulty(ld)}"
+        string lastChoice = settings.LastPlayers is { } lp && settings.LastDifficulty is { } ld
+            ? $"{lp} 人 · 难度 {Labels.Difficulty(ld)}"
             : "尚未记录（首次开局将沿用默认配置）";
         string? profileDir = string.IsNullOrEmpty(profilePath) ? null : Path.GetDirectoryName(profilePath);
         return new SettingsView(
@@ -109,7 +109,7 @@ public static class SettingsPage
     /// <summary>命令行用法（原首页的两条提示移到这里，home-settings 裁决 4）。</summary>
     public static ImmutableArray<string> CommandLines(string difficultyUsage) =>
     [
-        "--map=link:<种子>:<人数>[:l]　跳过首页，直接用这张图开局（标识含人数，:l 为大图）",
+        "--map=link:<种子>:<人数>　跳过首页，直接用这张图开局（标识含人数）",
         $"--difficulty=<{difficultyUsage}>　预选 AI 难度",
         "--mute　本次运行不发声（优先于设置）",
         "--no-carry　本次运行关闭带入带出（优先于设置）",

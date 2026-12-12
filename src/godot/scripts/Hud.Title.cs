@@ -162,7 +162,7 @@ public sealed partial class Hud
         Button startBtn = TitleEntry(
             menuBody,
             "开始新局",
-            "自由选图插旗 · 经典轮流 / 同时决策",
+            "自由选图插旗 · 全员同时部署",
             primary: true,
             heightPx: 64f);
         startBtn.Pressed += () => TitleNewGamePressed?.Invoke();

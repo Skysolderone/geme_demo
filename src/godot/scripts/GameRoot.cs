@@ -8,6 +8,7 @@ using Siege.Core.Board;
 using Siege.Core.Board.Maps;
 using Siege.Core.Match;
 using Siege.Core.Recruit;
+using Siege.Core.Simul;
 using Siege.Presentation.Camera;
 using Siege.Presentation.Diagnostics;
 using Siege.Presentation.Hand;
@@ -162,7 +163,7 @@ public sealed partial class GameRoot : Node3D
             // 须与 --screenshot= 同用；下标越界报错退出。棋盘的外接矩形取自视图模型的棋盘清单。
             _shotBoard = args.Value<int>("shot-board", "棋盘清单下标（非负整数，截图时对准该棋盘）", t => int.TryParse(t, out int v) && v >= 0 ? v : null);
             // 上界随地图（seat-gap-25：出生座位数 = 人数），这里只拦非正整数；建局之后按本图的出生座位数再查（见下方 --zone 越界检查）。
-            _autoZoneArg = args.Value<int>("zone", "无人值守演示里本机锁定的出生座位编号（正整数，1–本图出生座位数 = 人数；中立平台不可选；大图没有座位）", t => int.TryParse(t, out int v) && v >= 1 ? v : null);
+            _autoZoneArg = args.Value<int>("zone", "无人值守演示里本机锁定的出生座位编号（正整数，1–本图出生座位数 = 人数；中立平台不可选）", t => int.TryParse(t, out int v) && v >= 1 ? v : null);
 
             // --shot-groups：截图时打开盘面层的棋串读法（life-shape 3.4：给负责人看"已活"标记——实线环 + 悬浮眼徽记）。
             _shotGroups = args.Flag("shot-groups");
@@ -451,29 +452,20 @@ public sealed partial class GameRoot : Node3D
             {
                 MapData map = MapCatalog.Resolve(mapId);
                 _session = MatchSession.Create(map, seed, map.MaxPlayers, 1, _difficulty, cellLimit);
+                if (!Unattended && !RevealPreviewing)
+                {
+                    _simulMode = true;
+                }
+
                 BeginSupply(map, _simulMode);   // 带入带出开启时先进补给阶段（本会话留作未插旗的预览）；新玩法同一面板（simul-c C3 / N1）
             }
 
             // --zone= 越界：按本图出生座位数校验，与其他选项的错值同样在开局之前报错、退出码 1（原写死的上限 5 / 12 不随地图变，越界要到锁定时才抛）。
             // 选图界面路径上 _session 是进入时那张图的预览；自检（SelfCheckMapSelect）开始之前换回进入时的标识，锁定时用的正是这张图。
             int seats = _session.Match.Map.BirthZones.Length;   // seat-gap-25：只数出生座位（中立平台不可出生）
-            if (_session.IsLargeMap)
-            {
-                // big-map：大图基图没有出生座位（锁定时才物化），自由插旗没有座位编号可选——显式给了 --zone= 即报错，不静默忽略（段 B 追加裁决 31）。
-                if (_autoZoneArg is { } given)
-                {
-                    throw new System.FormatException($"--zone={given} 只对小图的出生座位有意义：地图 {_session.Match.Map.Id} 是大图（全图自由插旗，无人值守演示取合规旗格集合的正中一格）。");
-                }
-            }
-            else if (AutoZone > seats)
+            if (AutoZone > seats)
             {
                 throw new System.FormatException($"--zone={AutoZone} 越界：地图 {_session.Match.Map.Id} 的出生座位共 {seats} 个（中立平台不可出生），应为 1–{seats}。");
-            }
-
-            // 新玩法只开小图（K4）：大图在开局之前报错退出。
-            if (_simulMode && _session.IsLargeMap)
-            {
-                throw new System.FormatException($"--simul 只开小图：地图 {CurrentMap.Id} 是大图。");
             }
         }
         catch (System.Exception ex) when (ex is System.IO.FileNotFoundException or System.FormatException or System.Text.Json.JsonException or MapValidationException or MapGenerationException)
@@ -1147,10 +1139,8 @@ public sealed partial class GameRoot : Node3D
             }
 
             _hud.HideTitle();
-            // PreviewThumbnail 先于 _previewBoard 求值（参数自左向右）：两者按标识一起缓存。
-            // 首页的地图摘要与全文、档案条都经 HomePanelText（home-settings 裁决 4 / 5）；档案条只在进入首页 / 返回 / 切开关时重算，这里不读文件。
             DefaultBoardView home = _session.World.Board();
-            _hud.ShowMapSelect(_select!, HomePanelText.MapLine(home), HomePanelText.MapDetail(home), _homeProfileLine, PreviewThumbnail(), _previewBoard, _pick);
+            _hud.ShowMapSelect(_select!, HomePanelText.MapLine(home), HomePanelText.MapDetail(home), _homeProfileLine);
             return;
         }
 
@@ -1173,7 +1163,7 @@ public sealed partial class GameRoot : Node3D
         _hud.Refresh(_session, _layers, _handPanel, _recruitCollapse, mask, deferResult: ShowPlaying);
         if (_simulMode)
         {
-            _hud.RefreshSimulPickSeat();   // 新玩法选座阶段（simul-a A3 S3）：中央说明换成新玩法版
+            _hud.RefreshSimulPickSeat();   // 新玩法选座阶段：中央说明换成同时部署版
         }
         RefreshCarry();
     }
@@ -1518,16 +1508,8 @@ public sealed partial class GameRoot : Node3D
         {
             if (_autoDemo)
             {
-                if (_session.IsLargeMap)
-                {
-                    // big-map D9：大图没有座位，本机取合规旗格集合的正中一格（确定性次序），其余 AI 走既有盲选；经真实点击路径（OnBoardClicked → AfterFlagsLocked）并自检。
-                    DemoPlantFlag();
-                }
-                else
-                {
-                    _session.ChooseZone(AutoZone - 1);
-                    AfterFlagsLocked();
-                }
+                _session.ChooseZone(AutoZone - 1);
+                AfterFlagsLocked();
 
                 DefaultBoardView locked = _session.World.Board();
                 Flow(_audit.FlagsLocked(locked, _session.World.OwnZone ?? -1, _session.MyBattlefieldCells));
@@ -2066,43 +2048,24 @@ public sealed partial class GameRoot : Node3D
         {
             _hover = hover;
             _board.SetCursor(hover);
-            _hud.SetHoverReadout(HoverReadout.Of(hover, CurrentWorld.Board()));
-            // 大图插旗阶段（big-map D9）：光标处画 9×9 出生圈 / 13×13 构筑范围的预览，合规与否只问 Core 的唯一实现。
-            _board.SetFlagPreview(_session.AwaitingZone && _session.IsLargeMap ? hover : null, hover is { } at && _session.IsLegalFlagCell(at));
-        }
-    }
-    /// <summary>
-    /// 无人值守的大图插旗（big-map D9；段 B check 补的点击路径自检）：走与鼠标相同的 <see cref="OnBoardClicked"/>——先点一格不合规格（A1：旗心 13×13 出不了图，<c>FlagRules</c> 必拒）
-    /// 验证"只提示、状态不变"，再直接经 <see cref="MatchSession.ChooseCell"/> 送同一格验证 Core 也拒绝，最后点合规旗格集合的正中一格验证"已插且锁定、旗在所点格"。任一不符打错误并计入退出码。
-    /// </summary>
-    private void DemoPlantFlag()
-    {
-        var illegal = new Coord(0, 0);
-        OnBoardClicked(illegal);
-        bool unchanged = _session.AwaitingZone && _session.Match.Flags.FlagCellOf(_session.Me) is null;
-        bool noticed = _session.Notice.Contains("不是合规旗格", System.StringComparison.Ordinal);
-        Check(unchanged && noticed, $"点不合规格 {illegal.ToNotation()}：状态{(unchanged ? "不变" : "变了")}、提示{(noticed ? "已给" : "缺失")}（{_session.Notice}）");
-
-        _session.ChooseCell(illegal);
-        Check(_session.AwaitingZone && _session.Match.Flags.FlagCellOf(_session.Me) is null, $"Core 拒绝不合规格 {illegal.ToNotation()}：{(_session.AwaitingZone ? "仍在插旗阶段" : "竟然锁定了")}（{_session.Notice}）");
-
-        Coord flag = _session.DemoFlagCell();
-        OnBoardClicked(flag);
-        Coord? mine = _session.Match.Flags.FlagCellOf(_session.Me);
-        Check(!_session.AwaitingZone && mine == flag, $"点合规格 {flag.ToNotation()}：{(_session.AwaitingZone ? "未锁定" : $"已锁定，本机旗 {mine?.ToNotation()}")}；{_session.Notice}");
-
-        void Check(bool ok, string detail)
-        {
-            GD.Print($"[flag] {detail}；{(ok ? "通过" : "失败")}");
-            if (!ok)
+            string readout = HoverReadout.Of(hover, CurrentWorld.Board());
+            if (_simul is { } simul)
             {
-                GD.PrintErr($"[flag] 自检失败：{detail}");
-                _flagCheckFailed = true;
+                SimulBlueprintDiff diff = simul.CanEdit && !ShowPlaying ? simul.BlueprintForHover(hover) : SimulBlueprintDiff.Empty;
+                _board.SetSimulBlueprint(diff);
+                string bp = SimulTexts.BlueprintSummary(diff);
+                if (bp.Length > 0)
+                {
+                    readout = readout.Length > 0 ? $"{readout} · {bp}" : bp;
+                }
             }
+
+            _hud.SetHoverReadout(readout);
+            _board.SetFlagPreview(null, false);
         }
     }
 
-    /// <summary>插旗锁定之后（两档、有人 / 无人值守共用）：按锁定后的归属重搭场景、开局对准自己的出生平台（大图：旗心 9×9 出生圈，近景）。</summary>
+    /// <summary>插旗锁定之后（有人 / 无人值守共用）：按锁定后的归属重搭场景、开局对准自己的出生平台。</summary>
     private void AfterFlagsLocked()
     {
         _board.SetFlagPreview(null, false);
@@ -2539,26 +2502,6 @@ public sealed partial class GameRoot : Node3D
 
         if (_session.AwaitingZone)
         {
-            if (_session.IsLargeMap)
-            {
-                // big-map 裁决 4：点任一合规格即旗（合规判定 Core 唯一实现）；不合规只提示、不插。
-                if (!_session.IsLegalFlagCell(coord))
-                {
-                    _session.Notice = $"{coord.ToNotation()} 不是合规旗格：旗须插在高度 0、非桥、不在平台内的可落子格上，旗心 {FlagRules.BirthPlateSide}×{FlagRules.BirthPlateSide} 在图内且不压中立平台，{FlagRules.BirthRingSide}×{FlagRules.BirthRingSide} 出生圈内可落子格 ≥ {FlagRules.MinRingPlayable}。";
-                    _dirty = true;
-                    return;
-                }
-
-                _session.ChooseCell(coord);
-                if (_session.AwaitingZone)
-                {
-                    _dirty = true;   // Core 拒绝了（提示已在 Notice）
-                    return;
-                }
-
-                AfterFlagsLocked();
-                return;
-            }
 
             if (_session.BirthZoneAt(coord) is not int zone)
             {

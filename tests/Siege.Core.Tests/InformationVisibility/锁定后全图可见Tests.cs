@@ -49,7 +49,7 @@ public class 锁定后全图可见Tests
         // 全部占位展开（seat-gap-25：占位 = link:1:4 的 4 个出生座位，棋盘清单另含 4 块中立平台共 8 块；map-expand-25 时均为 10 块平台）；插旗阶段仍只有占位（D5）。
         DefaultBoardView board = match.World(P0).Board();
         Assert.Equal(4, board.Placeholders.Count(p => p.Expanded));
-        Assert.Equal(8, board.Boards.Length);
+        Assert.Equal(6, board.Boards.Length);
         Assert.Equal([P1, P2, P3], match.World(P0).SameBattlefieldPlayers);
         DefaultBoardView planting = Create().World(P0).Board();
         Assert.Empty(planting.Cells);

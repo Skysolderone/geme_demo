@@ -8,7 +8,7 @@ namespace Siege.Core.Board.Maps;
 /// 「自然阶梯高地（h=0→1→2 坡麓与脊顶） + 古土路动脉 + 河湾浅滩 + 成片生态群落（林地 / 沼泽 / 荒漠 / 岩台）」。
 /// <para>
 /// 硬边界：零浮点、零时钟、零外部 RNG；绝不直接调用 <see cref="Adjacency.Neighbors"/>（邻格算术只用坐标偏移，满足 <c>四邻接Tests</c>），
-/// 不新增障碍或岩石，不修改平台顶与崖下保护圈（h=0），不改动既有布局 / 岸线 / 叠加 / 遗址四条流的随机消费。
+/// 不新增障碍或岩石，不修改平台顶与崖下保护圈（h=0），不改动既有布局 / 岸线 / 叠加三条流的随机消费。
 /// </para>
 /// </summary>
 public static partial class LinkMapGenerator
@@ -19,10 +19,10 @@ public static partial class LinkMapGenerator
 
     private static LandscapeOverlay SculptLandscape(
         Island island,
+        int players,
         PlateLayout layout,
         Lowland lowland,
-        RandomStream rng,
-        MapTier tier)
+        RandomStream rng)
     {
         ulong elevSeed = NextSeed64(rng);
         ulong bioSeed = NextSeed64(rng);
@@ -77,7 +77,6 @@ public static partial class LinkMapGenerator
         foreach (Coord c in island.Cells())
         {
             if (layout.InPlate(c)
-                || layout.InReserved(c)
                 || waterAll.Contains(c)
                 || lowland.Bridges.Contains(c)
                 || lowland.Forest.Contains(c)
@@ -93,8 +92,8 @@ public static partial class LinkMapGenerator
 
         // ---------- A. 自然阶梯高地（h=0 → h=1 山麓 → h=2 山脊顶）----------
         var foothill = new HashSet<Coord>();
-        int elevScale = tier == MapTier.Large ? 8 : 7;
-        int elevThreshold = tier == MapTier.Large ? 635 : 595;
+        const int elevScale = 5;
+        const int elevThreshold = 605;
         foreach (Coord c in openGrass)
         {
             if (plateCollar.Contains(c) || island.OnEdge(c) || nearWater1.Contains(c))
@@ -124,7 +123,7 @@ public static partial class LinkMapGenerator
             heights[c] = interior ? 2 : 1;
         }
 
-        // ---------- B. 古土路动脉（出生出口 / 预留旗心 → 最近桥渡口 → 岛中心）----------
+        // ---------- B. 古土路动脉（出生出口 → 最近桥渡口 → 岛中心）----------
         var surfaces = new Dictionary<Coord, Surface>();
         var roadCandidates = new List<Coord>();
         ImmutableArray<Coord> sortedOutlets = [.. layout.RampOutlets.Order()];
@@ -140,11 +139,6 @@ public static partial class LinkMapGenerator
             }
         }
 
-        if (tier == MapTier.Large)
-        {
-            roadCandidates.AddRange(LargeReservedFlags);
-        }
-
         var islandCenter = new Coord(Margin + (island.Width / 2), Margin + (island.Height / 2));
         Coord hub = openGrass
             .OrderBy(c => Math.Abs(c.X - islandCenter.X) + Math.Abs(c.Y - islandCenter.Y))
@@ -153,7 +147,12 @@ public static partial class LinkMapGenerator
             .FirstOrDefault(islandCenter);
 
         List<Coord> anchors = [.. lowland.Bridges.Order(), hub];
-        const int maxRoadCells = 140;
+        int maxRoadCells = players switch
+        {
+            2 => 48,
+            3 => 64,
+            _ => 80,
+        };
         var seenPairs = new HashSet<(Coord A, Coord B)>();
         for (int i = 0; i < roadCandidates.Count && surfaces.Count < maxRoadCells; i++)
         {
@@ -171,7 +170,6 @@ public static partial class LinkMapGenerator
             TraceRoad(src, dst, roadSeed + (ulong)i * 31UL, openGrass, surfaces, maxRoadCells);
         }
 
-        // 连接各桥到中心枢纽，形成完整路网
         foreach (Coord b in lowland.Bridges.Order())
         {
             if (surfaces.Count >= maxRoadCells)
@@ -198,7 +196,7 @@ public static partial class LinkMapGenerator
 
         // ---------- D. 成片生态群落（林地 / 沼泽 / 荒漠 / 岩台）----------
         int dryQuadrant = Hash1024(gradSeed, 3, 7) & 3;
-        int bioScale = tier == MapTier.Large ? 11 : 9;
+        const int bioScale = 6;
         int midX = Margin + (island.Width / 2);
         int midY = Margin + (island.Height / 2);
 
@@ -215,10 +213,10 @@ public static partial class LinkMapGenerator
 
             bool drySide = dryQuadrant switch
             {
-                0 => (c.X - midX) + (midY - c.Y) > 4,
-                1 => (midX - c.X) + (midY - c.Y) > 4,
-                2 => (c.X - midX) + (c.Y - midY) > 4,
-                _ => (midX - c.X) + (c.Y - midY) > 4,
+                0 => (c.X - midX) + (midY - c.Y) > 2,
+                1 => (midX - c.X) + (midY - c.Y) > 2,
+                2 => (c.X - midX) + (c.Y - midY) > 2,
+                _ => (midX - c.X) + (c.Y - midY) > 2,
             };
 
             if (h == 2)
@@ -288,7 +286,6 @@ public static partial class LinkMapGenerator
             }
             else
             {
-                // 绕行避让水体与平台时仍保持纯 4 邻前进
                 cur = primary;
             }
         }

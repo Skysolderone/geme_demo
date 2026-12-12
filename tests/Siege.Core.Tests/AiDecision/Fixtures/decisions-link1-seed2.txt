@@ -1,30 +1,30 @@
 # AI 决策序列基线（board-link-mode 3.4，裁决 C5）
-# map=link:1:4 digest=BF54303440970A75D87DD02E9B3ABA3BB6EEB6998638D3A36A5C276ECF1FF9B5 seed=2 players=4 difficulty=Standard zones=3,1,2,0
+# map=link:1:4 digest=544AB42C14ED07BB792C5E0D7769DD55D377632C933AE0969E8EBA8B3E3A29DA seed=2 players=4 difficulty=Standard zones=3,1,2,0
 # cellLimit=24 passThreshold=20 contentSet=V2 artisanWeight=10
 # maxMajorRounds=6
 # 每行：大回合<TAB>玩家<TAB>本小回合的决策条目（O: 弃牌 R: 征募 D: 部署 X: 被拒）；S 战场结算
-1	P3	R:0:Fortress,3:Fortress,1:Multiplier D:H6:Fortress,L7:Multiplier,L9:Fortress
-1	P2	R:0:Fortress,3:Fortress,1:Basic D:G39:Fortress,J39:Fortress
-1	P0	R:2:Fortress,3:Fortress,0:Artisan D:AO39:Fortress,AP39:Fortress,AT42:Artisan+B:AT43
-1	P1	R:0:Basic,1:Line,2:Chain D:AQ6:Line
-2	P3	R:1:Fortress,2:Fortress,3:Fortress D:G8:Fortress,J8:Fortress,J11:Fortress
-2	P0	R:3:Fortress,4:Fortress,0:Multiplier D:AR40:Fortress,AO42:Fortress,AR44:Multiplier
-2	P2	R:4:Synergy,0:Boundary,1:Bannerman D:H41:Boundary
-2	P1	R:2:Multiplier,0:Chain,1:Artisan D:AT6:Multiplier,AP11:Artisan+B:AQ11
-3	P3	R:1:Fortress,0:Basic,2:Basic D:H10:Basic,K10:Basic,L11:Fortress
-3	P0	R:1:Fortress,4:Fortress,3:Multiplier D:AQ41:Multiplier,AN43:Fortress,AT44:Fortress
-3	P2	R:2:Multiplier,0:Line,3:Line D:F40:Multiplier,L41:Line
-3	P1	R:2:Line,0:Bannerman,1:Basic D:AR8:Bannerman,AS8:Chain,AT9:Line
-4	P3	R:2:Multiplier,0:Basic,1:Sentry D:X20:Multiplier
-4	P0	R:1:Fortress,3:Fortress,0:Basic D:AQ17:Fortress,G42:Fortress
-4	P2	R:1:Synergy,0:Chain,3:Chain D:U19:Line
-4	P1	R:0:Line,1:Fortress,2:Basic D:AQ20:Fortress
-5	P0	R:4:Synergy,0:Bannerman,1:Line D:V21:Line
-5	P3	R:2:Fortress,0:Basic,1:Basic D:W29:Fortress
-5	P1	R:0:Synergy,2:Fortress D:V31:Fortress
-5	P2	R:3:Synergy,0:Fortress,1:Basic D:T34:Fortress
-6	P0	R:1:Line,3:Line,4:Line D:AF40:Line,AG41:Line,AF42:Line
-6	P3	R:0:Chain,1:Bannerman,2:Basic D:AH42:Basic,AG44:Chain,AH44:Basic
-6	P1	R:3:Fortress,4:Fortress,1:Basic D:K6:Fortress,X30:Fortress
-6	P2	R:0:Basic,2:Bannerman,3:Basic D:P6:Basic,O7:Basic
+1	P3	R:0:Fortress,3:Fortress,1:Multiplier D:E5:Multiplier,F6:Fortress,E7:Fortress
+1	P2	R:0:Fortress,3:Fortress,1:Basic D:E22:Fortress,H22:Fortress
+1	P0	R:2:Fortress,3:Fortress,0:Artisan D:W22:Basic,Y22:Fortress,W23:Fortress
+1	P1	R:0:Basic,1:Line,2:Chain D:W5:Line,X5:Chain,Y8:Basic
+2	P3	R:1:Fortress,2:Fortress,3:Fortress D:H4:Fortress,J5:Fortress,D6:Fortress
+2	P0	R:3:Fortress,4:Fortress,0:Multiplier D:Z23:Multiplier,AA23:Fortress,V25:Fortress
+2	P1	R:4:Synergy,0:Boundary,1:Bannerman D:AA5:Boundary,Z7:Basic
+2	P2	R:2:Multiplier,0:Chain,1:Artisan D:F24:Basic,E25:Multiplier,G25:Artisan+X:G26
+3	P0	R:1:Fortress,0:Basic,2:Basic D:X21:Basic,Z21:Fortress
+3	P3	R:1:Fortress,4:Fortress,3:Multiplier D:F4:Fortress,G5:Multiplier,D8:Fortress
+3	P2	R:2:Multiplier,0:Line,3:Line D:G21:Line,H24:Line,F26:Multiplier
+3	P1	R:2:Line,0:Bannerman,1:Basic D:Z4:Line,AA6:Synergy
+4	P3	R:2:Multiplier,0:Basic,1:Sentry D:V14:Multiplier,W20:Basic
+4	P0	R:1:Fortress,3:Fortress,0:Basic D:Q9:Artisan+B:Q8,X13:Fortress,Y13:Fortress
+4	P2	R:1:Synergy,0:Chain,2:Sentry D:Z15:Basic,W16:Basic,Y16:Basic
+4	P1	R:0:Line,1:Fortress,2:Basic D:P22:Fortress
+5	P0	R:4:Synergy,0:Bannerman,1:Line D:O24:Basic,Q24:Line
+5	P3	R:2:Fortress,0:Basic,1:Basic D:N25:Fortress
+5	P2	R:0:Synergy,2:Fortress D:F8:Fortress
+5	P1	R:3:Synergy,0:Fortress,1:Basic D:R25:Fortress
+6	P0	R:1:Line,3:Line,4:Line D:L6:Line,N14:Bannerman,N21:Line,G23:Line
+6	P3	R:0:Chain,1:Bannerman,2:Basic D:K15:Basic,P15:Basic,X15:Basic
+6	P2	R:3:Fortress,4:Fortress,1:Basic D:E16:Fortress,S16:Fortress
+6	P1	R:0:Basic,2:Bannerman,3:Basic D:K18:Basic,Q18:Line,X19:Bannerman
 # end phase=InProgress majorRound=7 reason=- turns=24

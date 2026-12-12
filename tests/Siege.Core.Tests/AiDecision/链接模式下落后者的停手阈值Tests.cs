@@ -29,15 +29,13 @@ public class 链接模式下落后者的停手阈值Tests
     /// 局面所在的出生棋盘（内部编号）。map-expand-25 段 A2：link:1:4 换成浮空岛后棋盘 0 是 E5 起 7×8 的河流平台（F 列河道），
     /// 改用棋盘 1 = Q5–V10（林地主题 6×6，四周是崖壁、东南角旁 U5 是坡道）；P0、P1 同锁它，P2、P3 各锁棋盘 3、4。
     /// </summary>
-    private const int Zone = 1;
+    private const int Zone = 2;
 
-    /// <summary>出生棋盘 <see cref="Zone"/> 的宽（读棋盘清单；link-map-terrain 起出生区是 3×3 核心区，不能再拿它量边长）。</summary>
+    /// <summary>出生棋盘 <see cref="Zone"/> 的宽。</summary>
     private static int Side => Map.BirthBoard(Zone).Width;
 
-    /// <summary>孤子点：棋盘 0 左下起 (3, 2)，离各角上的棋子都 ≥ 2 格。
-    /// terrain-density（地图变了，边长 6–7）：原 (2, 3)；link:1 棋盘 0 改为 R3 起 6×6 高台（第 7 行是山脊），(2, 3) = T6 贴着山脊、收益 5 → 4，改取收益恰为 5 的核心区格 U5。
-    /// map-expand-25 段 A2：改取棋盘 1 的 (3, 3) = T8（核心区格，四邻 S8 / U8 / T7 / T9 皆空，收益恰为 5）；(3, 2) = T7 东邻 U7 是林地，收益 4。</summary>
-    private static Coord Candidate => BirthCell(Map, Zone, 3, 3);
+    /// <summary>孤子点：2 号座位（林地主题 D21–J26，无栅栏）核心区中心 F23，四邻皆草地、高度 2，单子增量恰为 7。</summary>
+    private static Coord Candidate => BirthCell(Map, Zone, 2, 2);
 
     private static Coord Corner(int dx, int dy) => BirthCell(Map, Zone, dx, dy);
 
@@ -75,9 +73,9 @@ public class 链接模式下落后者的停手阈值Tests
         Assert.Equal("D:pass", ai.Decisions[^1]);
     }
 
-    /// <summary>P0、P1 同在棋盘 1（双人战场），P2、P3 各占一块。P0 一枚右下角孤子；P1 左下角三子成串，势力高于 P0。</summary>
+    /// <summary>P0、P1 同在棋盘 2（双人战场），P2、P3 各占棋盘 1、0。P0 一枚右下角孤子；P1 左下角三子成串，势力高于 P0。</summary>
     private static MatchFlow Trailing() =>
-        Started([Zone, Zone, 3, 2]).Place(P0, FarCorner).Place(P1, Corner(0, 0), Corner(1, 0), Corner(0, 1));
+        Started([Zone, Zone, 1, 0]).Place(P0, FarCorner).Place(P1, Corner(0, 0), Corner(1, 0), Corner(0, 1));
 
     [Theory]
     [InlineData(false)]
@@ -119,7 +117,7 @@ public class 链接模式下落后者的停手阈值Tests
         // map-coastline（同标识出新图，裁决 5）：座位 1（AN5–AU12）东南角外的 AV5 / AU4 被切角 4 切成虚空，东南角 AU5 只剩 2 格领地（势力 3）、东北角 AU12 有 3 格（势力 4），
         // 不再相等；改用西侧两角——西南 AN5 与西北 AN12 各覆盖 4 格空地（崖下低地与坡道），势力都是 5。规则不变，只换了恰好势力相等的两格。
         // 判别力：比较由严格大于改为大于等于即红。
-        MatchFlow match = Started([Zone, Zone, 3, 2]).Place(P0, Corner(0, Map.BirthBoard(Zone).Height - 1)).Place(P1, Corner(0, 0));
+        MatchFlow match = Started([Zone, Zone, 1, 0]).Place(P0, Corner(Side - 1, Side - 1)).Place(P1, Corner(0, 0));
         MatchPublicView view = match.Publish();
         Assert.Equal(view.Power!.Of(P1).Total, view.Power.Of(P0).Total);   // 样本口径
 

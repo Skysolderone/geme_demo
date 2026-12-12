@@ -65,12 +65,13 @@ public class 扩展设置与图鉴Tests
     [Fact]
     public void 玩法图鉴目录完整覆盖单位信物与地表()
     {
-        Assert.Equal(4, CodexCatalog.CoreRules.Length);
+        Assert.Equal(3, CodexCatalog.CoreRules.Length);
         Assert.All(CodexCatalog.CoreRules, s =>
         {
             Assert.False(string.IsNullOrWhiteSpace(s.Title));
             Assert.False(string.IsNullOrWhiteSpace(s.Summary));
             Assert.NotEmpty(s.Bullets);
+            Assert.DoesNotContain("经典", s.Title, StringComparison.Ordinal);
         });
 
         Assert.Equal(Enum.GetValues<PieceType>().Length, CodexCatalog.Units.Length);
