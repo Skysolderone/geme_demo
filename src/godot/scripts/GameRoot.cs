@@ -715,6 +715,10 @@ public sealed partial class GameRoot : Node3D
         {
             if (enabled)
             {
+                // 演出中手动动过镜头会让跟随进入"本回合不再跟随"（Suppressed）；重开跟随要连它一起解除，否则自动跟随要等演出结束才回来。
+                // 先丢掉返回位姿再解除：OwnTurnStarted 此时没有位姿可回，只清 Suppressed，不会把镜头拉走。
+                _follow.ManualInput(opponentActing: false);
+                _follow.OwnTurnStarted(_board.Rig.Pose);
                 _simulCameraManual = false;
                 _simulLastAutoFocusKey = null;
             }

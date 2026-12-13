@@ -201,11 +201,12 @@ public sealed partial class Hud
             _simulShowDetailLabel.AddThemeColorOverride("font_color", detailColor);
         }
 
-        UpdateProjectedShowBox(state, projectCell);
+        // 浮动标注（名牌、冲突战力、信物标签）不在这里建：GameRoot._Process 在相机更新之后每帧调一次 RefreshSimulShowProjected，
+        // 这里再建一次就成了每帧整套重建两遍（每次都 new 面板与样式），且这一遍用的还是相机移动前的投影。
         UpdateSimulSummaryPanel(state, round);
     }
 
-    /// <summary>相机移动后在同一帧重投演出浮动标注，避免拖动/推屏时滞后一帧。</summary>
+    /// <summary>演出浮动标注的唯一建造入口：GameRoot 每帧在相机更新之后调用，标注按相机移动后的投影落位，拖动/推屏时不滞后一帧。</summary>
     public void RefreshSimulShowProjected(SimulPresentationState state, Func<Coord, Vector2?> projectCell)
     {
         ArgumentNullException.ThrowIfNull(state);
