@@ -51,6 +51,9 @@ public sealed record CarryBarData(string Text, ImmutableArray<CarryAttachRow> Ro
 /// </remarks>
 public sealed partial class Hud
 {
+    private const float SupplyMaxWidthPx = 1000f;
+    private const float SupplyHorizontalMarginPx = 24f;
+
     private Control? _carryRoot;
     private Control? _supplyOverlay;
     private PanelContainer? _supplyPanel;
@@ -128,6 +131,7 @@ public sealed partial class Hud
             Visible = false,
         };
         _supplyOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _supplyOverlay.Resized += LayoutSupplyPanel;
         _carryRoot.AddChild(_supplyOverlay);
         var supplyDim = new ColorRect { Color = new Color(0.10f, 0.08f, 0.07f, 0.58f), MouseFilter = Control.MouseFilterEnum.Ignore };
         supplyDim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -138,14 +142,13 @@ public sealed partial class Hud
         supply.AnchorRight = 0.5f;
         supply.AnchorTop = 0f;
         supply.AnchorBottom = 1f;
-        supply.OffsetLeft = -500f;
-        supply.OffsetRight = 500f;
         supply.OffsetTop = 26f;
         supply.OffsetBottom = -26f;
         supply.Visible = false;
         _supplyOverlay.AddChild(supply);
         _supplyPanel = supply;
         _supplyBody = supplyBody;
+        LayoutSupplyPanel();
 
         // 对局中的带入栏 + 弃赛按钮：左下、横排手牌卡片之上，向上生长。
         (PanelContainer bar, VBoxContainer barBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space3, UiTheme.Space1);
@@ -184,6 +187,7 @@ public sealed partial class Hud
         _carryBar!.Visible = false;
         _supplyOverlay!.Visible = true;
         _supplyPanel!.Visible = true;
+        LayoutSupplyPanel();
         VBoxContainer outer = _supplyBody!;
         Ui.Clear(outer);
 
@@ -593,6 +597,21 @@ public sealed partial class Hud
 
         _selectedSupplySlot = null;
         _root.Visible = true;
+    }
+
+    private void LayoutSupplyPanel()
+    {
+        if (_supplyPanel is null)
+        {
+            return;
+        }
+
+        float available = _supplyOverlay?.Size.X > 0f
+            ? _supplyOverlay.Size.X
+            : GetViewport()?.GetVisibleRect().Size.X ?? SupplyMaxWidthPx + (SupplyHorizontalMarginPx * 2f);
+        float width = MathF.Min(SupplyMaxWidthPx, MathF.Max(320f, available - (SupplyHorizontalMarginPx * 2f)));
+        _supplyPanel.OffsetLeft = -width * 0.5f;
+        _supplyPanel.OffsetRight = width * 0.5f;
     }
 
     /// <summary>

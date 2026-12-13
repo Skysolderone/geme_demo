@@ -68,9 +68,8 @@ public sealed class SimulSession
             ImmutableSortedDictionary<PlayerId, RelicLoadout> carryIn = carry is not null
                 ? RelicCarryAi.ForHumanMatch(gameSeed, players, me, carry)
                 : RelicCarryAi.Draw(gameSeed, players, drawAll);
-            ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>> explicitSlots = carry is { Count: > 0 } && carrySlots is { IsDefault: false } slots
-                ? ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty.Add(me, slots)
-                : ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty;
+            ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>> explicitSlots =
+                SimulCarrySlotPicker.BuildExplicitSlots(me, carry, carrySlots);
             options = new SimulOptions
             {
                 CarryIn = carryIn,

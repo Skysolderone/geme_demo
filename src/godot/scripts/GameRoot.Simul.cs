@@ -330,6 +330,11 @@ public sealed partial class GameRoot
             return;
         }
 
+        if (_homeCheck && _autoDemo && StepHomeCheckLeave())
+        {
+            return;
+        }
+
         if (_simul is null)
         {
             if (_autoDemo)

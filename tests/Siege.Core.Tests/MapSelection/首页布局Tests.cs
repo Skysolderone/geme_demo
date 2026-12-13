@@ -24,7 +24,7 @@ namespace Siege.Core.Tests.MapSelection;
 /// </remarks>
 public class 首页布局Tests
 {
-    private static readonly Regex Banned = new("棋盘|棋子|大回合", RegexOptions.CultureInvariant);
+    private static readonly Regex Banned = new("棋盘|棋子|大回合|看盘", RegexOptions.CultureInvariant);
 
     private static readonly string Src = Path.Combine(TestPaths.RepoRoot(), "src");
 

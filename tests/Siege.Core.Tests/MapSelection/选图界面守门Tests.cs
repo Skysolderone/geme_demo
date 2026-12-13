@@ -114,9 +114,13 @@ public class 选图界面守门Tests
         // 变异 MLT-G6（GameRoot.MapSelect 切换候选图重搭改回直接传 World.Board()，实跑）→ 本测试红 1。
         string stage = File.ReadAllText(Path.Combine(Src, "godot", "scripts", "GameRoot.MapSelect.cs"));
         string root = File.ReadAllText(Path.Combine(Src, "godot", "scripts", "GameRoot.cs"));
+        Assert.Equal(3, Regex.Matches(stage, @"_board\.Build\(").Count);
         Assert.Equal(2, Regex.Matches(stage, @"_board\.Build\(MapPreviewInfo\.Backdrop\(_session\.World\.Board\(\)\), _session\.ZoneOwners\);").Count);
-        Assert.Single(Regex.Matches(stage, @"_board\.Build\((?:Supplying \? DefaultBoardView\.From\(_session\.World\.Public\) : )?_session\.World\.Board\(\), _session\.ZoneOwners\);"));   // 只剩"开始"后那一处
-        Assert.Contains("Selecting ? MapPreviewInfo.Backdrop(_session.World.Board())", root, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(stage, @"_board\.Build\(Supplying \? DefaultBoardView\.From\(_session\.World\.Public\) : _session\.World\.Board\(\), _session\.ZoneOwners\);"));   // 只剩"开始"后那一处
+        Assert.Empty(Regex.Matches(stage, @"_board\.Build\(_session\.World\.Board\(\),"));
+        Assert.Single(Regex.Matches(
+            root,
+            @"_board\.Build\(\s*Selecting \? MapPreviewInfo\.Backdrop\(_session\.World\.Board\(\)\)\s*:\s*Supplying \? DefaultBoardView\.From\(_session\.World\.Public\)\s*:\s*_session\.World\.Board\(\),\s*_session\.ZoneOwners\);"));
     }
 
     [Fact]

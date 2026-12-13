@@ -57,14 +57,23 @@ public static class SimulTexts
     /// <summary>居中极简结算面板标题。</summary>
     public static string RoundSummaryTitle(int round) => $"第 {round:00} 回合 · 结算";
 
+    /// <summary>结算演出期间顶部回合横幅标题。</summary>
+    public static string ShowTurnTitle(int round) => $"{Labels.SimulRoundTitle(round)} · 结算演出";
+
+    /// <summary>结算演出期间获得信物地图飘字。</summary>
+    public static string ShowRelicGained(PlayerId player) => $"{Labels.Player(player)} 获得信物";
+
+    /// <summary>结算演出期间失去信物地图飘字。</summary>
+    public static string ShowRelicLost(PlayerId player) => $"{Labels.Player(player)} 失去信物";
+
     /// <summary>结算演出一键跳过按钮。</summary>
     public const string ShowSkip = "跳过";
 
     /// <summary>结算演出期间顶部操作提示。</summary>
-    public const string ShowControlsHint = "左键拖动 / WASD / 滚轮 / [M] 全局自由看盘 · [F] 镜头跟随 · 按住空格 4 倍速";
+    public const string ShowControlsHint = "左键拖动 / WASD / 滚轮 / [M] 全局预览 · [F] 镜头跟随 · 按住空格 4 倍速";
 
     /// <summary>结算演出期间左上角回合横幅副标题。</summary>
-    public const string ShowTurnSubtitle = "正在播放回合结算演出 · 左键拖动 / WASD / 滚轮 / [M] 全局自由看盘 · 按住空格 4 倍速 · 右下角可跳过";
+    public const string ShowTurnSubtitle = "正在播放回合结算演出 · 左键拖动 / WASD / 滚轮 / [M] 全局预览 · 按住空格 4 倍速 · 右下角可跳过";
 
     /// <summary>极简结算面板底部操作提示。</summary>
     public const string ShowSummaryHint = "点击面板或按空格继续";

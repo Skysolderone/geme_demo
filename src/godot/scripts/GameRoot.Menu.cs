@@ -58,7 +58,8 @@ public sealed partial class GameRoot
         HomeCheckLeft = false;
         if (_homeArrived is { } home)
         {
-            GD.Print($"[home] 场景重载：进首页，预选 {home.Choice.Mode} · {home.Choice.Players} 人 · {home.Choice.Difficulty}，"
+            string seatText = home.SeatZone is { } seat ? $" · {BirthZoneLabel.Number(seat)} 号出生点" : string.Empty;
+            GD.Print($"[home] 场景重载：进首页，预选 {home.Choice.Mode} · {home.Choice.Players} 人 · {home.Choice.Difficulty}{seatText}，"
                 + $"{(home.FreshSeed ? "换新种子" : $"沿用种子 {home.MapSeed}")}{(home.DirectStart ? "，直接开局" : string.Empty)}（命令行 --map= 不生效）");
         }
     }
@@ -144,6 +145,22 @@ public sealed partial class GameRoot
         }
     }
 
+    /// <summary>离开那一局本机所在的出生座位编号（0 起）；未锁定时为 <c>null</c>。</summary>
+    private int? CurrentSeatZone()
+    {
+        System.Collections.Generic.IReadOnlyDictionary<int, PlayerId> owners = _simul is not null ? _simul.ZoneOwners : _session.ZoneOwners;
+        PlayerId me = _simul is not null ? _simul.Me : _session.Me;
+        foreach ((int zone, PlayerId owner) in owners)
+        {
+            if (owner == me)
+            {
+                return zone;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// 回到首页（<paramref name="replay"/> 为假）/ 再来一局：记下去处、关窗不再提示（离开即中途退出，在途记录留给下次结算），停掉本场景的推进与输入，重载场景。
     /// 重载推迟到本帧末尾（<c>ReloadCurrentScene</c> 会立即把本场景摘出场景树，本帧余下的处理再取场景树就是空的）；重载失败（不应发生）时清掉去处、恢复推进，留在对局里。
@@ -151,7 +168,8 @@ public sealed partial class GameRoot
     private void GoHome(bool replay)
     {
         (NewGameChoice choice, ulong seed) = CurrentChoice();
-        HomeReturn target = replay ? HomeReturn.Replay(choice, seed) : HomeReturn.Home(choice, seed);
+        int? seatZone = CurrentSeatZone();
+        HomeReturn target = replay ? HomeReturn.Replay(choice, seed, seatZone) : HomeReturn.Home(choice, seed, seatZone);
         PendingHome = target;
         GetTree().AutoAcceptQuit = true;
         SetProcess(false);
@@ -238,23 +256,26 @@ public sealed partial class GameRoot
                 break;
             case 4 when _homeReplay:
                 (NewGameChoice again, ulong previous) = CurrentChoice();
+                int? replaySeat = CurrentSeatZone();
                 bool calm = LeaveWarning() is null && _audit.AllOk && !_flagCheckFailed && (_engineErrors?.Count ?? 0) == 0;
                 OnResultReplay();   // 与结果框「再来一局」同一入口（对局未终局也可走：守卫只看带入）
                 HomeReturn? replay = PendingHome;
                 HomeCheckLeft = replay is not null;
-                what = $"点「再来一局」（没有带入、不弹确认）：去处 {replay?.Choice.Mode} · {replay?.Choice.Players} 人，{(replay?.DirectStart == true ? "直接开局" : "回首页")}";
-                ok = calm && !_hud.ConfirmOpen && replay is not null && replay == HomeReturn.Replay(again, previous)
-                    && replay.DirectStart;
+                what = $"点「再来一局」（没有带入、不弹确认）：去处 {replay?.Choice.Mode} · {replay?.Choice.Players} 人"
+                    + $"{(replay?.SeatZone is { } rs ? $" · {BirthZoneLabel.Number(rs)} 号出生点" : string.Empty)}，{(replay?.DirectStart == true ? "直接开局" : "回首页")}";
+                ok = calm && !_hud.ConfirmOpen && replay is not null && replay == HomeReturn.Replay(again, previous, replaySeat)
+                    && replay.DirectStart && replay.SeatZone == replaySeat;
                 break;
             default:
                 OpenMenu();
                 (NewGameChoice choice, ulong seed) = CurrentChoice();
+                int? homeSeat = CurrentSeatZone();
                 bool quiet = LeaveWarning() is null && _audit.AllOk && !_flagCheckFailed && (_engineErrors?.Count ?? 0) == 0;   // 重载后计数器重建：重载前的引擎错误在这里算进去
                 OnMenuHome();   // 与「回到首页」同一入口
                 HomeReturn? pending = PendingHome;
                 HomeCheckLeft = pending is not null;
                 what = $"点「回到首页」（第 {_session.Match.MajorRound} 回合，没有带入、不弹确认）：去处 {pending?.Choice.Mode} · {pending?.Choice.Players} 人 · 种子 {pending?.MapSeed}";
-                ok = quiet && !_hud.MenuOpen && !_hud.ConfirmOpen && pending == HomeReturn.Home(choice, seed) && GetTree().AutoAcceptQuit;
+                ok = quiet && !_hud.MenuOpen && !_hud.ConfirmOpen && pending == HomeReturn.Home(choice, seed, homeSeat) && GetTree().AutoAcceptQuit;
                 break;
         }
 
@@ -281,18 +302,20 @@ public sealed partial class GameRoot
         RefreshViews();
         MapSelectModel model = _select!;
         int confirmEvents = InputMap.ActionGetEvents(InputBindings.ConfirmAction).Count;
+        int? expectedSeat = home.SeatZone is { } s && _seatPick.HasSeat(s) ? s : _seatPick.DefaultZone;
         bool ok = _homeCheckLeft && !home.DirectStart && Selecting && _hud.MapSelectOpen && !_hud.MenuOpen && !_hud.MenuButtonVisible
             && model.Mode == home.Choice.Mode && model.Players == home.Choice.Players
             && model.Difficulty == home.Choice.Difficulty && (home.FreshSeed ? model.MapSeed != home.MapSeed : model.MapSeed == home.MapSeed) && _session.Match.Map.Id == model.CurrentId
+            && _seatPick.PickedZone == expectedSeat
             && _settingsStore is null && GetTree().AutoAcceptQuit && confirmEvents == 2;
-        GD.Print($"[home-check] 重载后：首页{(_hud.MapSelectOpen ? "已打开" : "没打开")}，{model.CurrentId}（{model.Mode}，{model.Difficulty}，{(home.FreshSeed ? $"上一局种子 {home.MapSeed}，已换新" : "种子沿用")}），"
+        GD.Print($"[home-check] 重载后：首页{(_hud.MapSelectOpen ? "已打开" : "没打开")}，{model.CurrentId}（{model.Mode}，{model.Difficulty}，{(home.FreshSeed ? $"上一局种子 {home.MapSeed}，已换新" : "种子沿用")}，预选 {(_seatPick.PickedZone is { } pz ? BirthZoneLabel.Number(pz).ToString() : "无")} 号位），"
             + $"菜单按钮{(_hud.MenuButtonVisible ? "残留" : "已随对局面板隐藏")}，确认键事件 {confirmEvents} 个：{(ok ? "通过" : "失败")}");
         SetProcess(false);
         QuitChecked(ok ? 0 : 1);
     }
 
     /// <summary>
-    /// <c>--home-check --home-replay</c> 重载之后（小图再来一局已在 <c>_Ready</c> 里直接开局，这是对局的第一帧）：核对没有停在首页、玩法 / 人数 / 尺寸 / 难度与离开时相同、
+    /// <c>--home-check --home-replay</c> 重载之后（小图再来一局已在 <c>_Ready</c> 里直接开局，这是对局的第一帧）：核对没有停在首页、玩法 / 人数 / 尺寸 / 难度 / 出生座位与离开时相同、
     /// 地图种子换了新的、对局面板与「菜单」按钮在，然后退出（0 = 通过）。大图的再来一局停在首页，由 <see cref="StepHomeCheckArrived"/> 核对（种子换新）。
     /// </summary>
     private void StepHomeCheckReplayed()
@@ -300,10 +323,15 @@ public sealed partial class GameRoot
         HomeReturn home = _homeArrived!;
         RefreshViews();
         (ulong seed, int players, _) = Siege.Core.Board.Maps.LinkMapId.Parse(CurrentMap.Id);
+        int expectedSeat = home.SeatZone is { } s && s >= 0 && s < CurrentMap.BirthZones.Length ? s : 0;
+        bool seatOk = _simul is not null
+            && _simul.ZoneOwners.TryGetValue(expectedSeat, out PlayerId owner)
+            && owner == _simul.Me;
         bool ok = _homeCheckLeft && home.DirectStart && !Selecting && _hud.MenuButtonVisible && !_hud.MapSelectOpen
             && (_simulMode ? GameMode.Simul : GameMode.Classic) == home.Choice.Mode && players == home.Choice.Players
-            && _difficulty == home.Choice.Difficulty && seed != home.MapSeed && _homeChoice is { IsConfirmed: true } && GetTree().AutoAcceptQuit;
-        GD.Print($"[home-check] 再来一局重载后：直接开局 {CurrentMap.Id}（上一局种子 {home.MapSeed}），{(Selecting ? "停在首页" : "未停在首页")}，"
+            && _difficulty == home.Choice.Difficulty && seed != home.MapSeed && _homeChoice is { IsConfirmed: true }
+            && seatOk && GetTree().AutoAcceptQuit;
+        GD.Print($"[home-check] 再来一局重载后：直接开局 {CurrentMap.Id}（上一局种子 {home.MapSeed}，预期 {BirthZoneLabel.Number(expectedSeat)} 号位，{(seatOk ? "本机在位" : "座位不符")}），{(Selecting ? "停在首页" : "未停在首页")}，"
             + $"菜单按钮{(_hud.MenuButtonVisible ? "在" : "不在")}：{(ok ? "通过" : "失败")}");
         SetProcess(false);
         QuitChecked(ok ? 0 : 1);

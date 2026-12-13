@@ -149,30 +149,7 @@ public sealed partial class Hud
             _mapPreviewFrame.Ratio = (float)previewTex.GetWidth() / previewTex.GetHeight();
         }
 
-        _seatOverlay!.Refresh(hasPreview ? seatPick : null);
-        for (int i = 0; i < _seatQuickButtons.Count; i++)
-        {
-            Button button = _seatQuickButtons[i];
-            if (i < seatPick.Seats.Length)
-            {
-                SeatOption seat = seatPick.Seats[i];
-                bool active = seat.Zone == seatPick.PickedZone;
-                button.Visible = true;
-                button.Text = (active ? "● " : "○ ") + $"{BirthZoneLabel.Number(seat.Zone)} 号";
-                Ui.Selected(button, active);
-            }
-            else
-            {
-                button.Visible = false;
-            }
-        }
-
-        _mapHoverText!.Text = seatPick.HoverReadout;
-        _mapHoverText.Visible = hasPreview;
-        _mapStart.Disabled = false;
-        _mapStart.Text = seatPick.StartText;
-        _mapStartHint.Text = seatPick.Notice;
-        _mapStartHint.Visible = seatPick.Notice.Length > 0;
+        RefreshSeatControls(seatPick, hasPreview);
 
         if (_mapSeedInput.Text != model.SeedText)
         {
@@ -205,6 +182,62 @@ public sealed partial class Hud
             button.Text = (active ? "● " : "○ ") + Labels.Difficulty(MapSelectModel.DifficultyOptions[i]);
             Ui.Selected(button, active);
         }
+    }
+
+    /// <summary>悬停海图换格时仅刷新海图叠层与底部读数条，不重建 3D 场景。</summary>
+    public void RefreshSeatHover(SeatPickModel seatPick)
+    {
+        ArgumentNullException.ThrowIfNull(seatPick);
+        if (_selectRoot is not { Visible: true } || _seatOverlay is null || _mapHoverText is null)
+        {
+            return;
+        }
+
+        bool hasPreview = _mapPreviewTexture?.Texture is not null && seatPick.Enabled;
+        _seatOverlay.Refresh(hasPreview ? seatPick : null);
+        _mapHoverText.Text = seatPick.HoverReadout;
+        _mapHoverText.Visible = hasPreview;
+    }
+
+    /// <summary>点选海图出生座位或快捷按钮时仅刷新座位相关控件，不重建 3D 场景。</summary>
+    public void RefreshSeatSelection(SeatPickModel seatPick)
+    {
+        ArgumentNullException.ThrowIfNull(seatPick);
+        if (_selectRoot is not { Visible: true })
+        {
+            return;
+        }
+
+        bool hasPreview = _mapPreviewTexture?.Texture is not null && seatPick.Enabled;
+        RefreshSeatControls(seatPick, hasPreview);
+    }
+
+    private void RefreshSeatControls(SeatPickModel seatPick, bool hasPreview)
+    {
+        _seatOverlay!.Refresh(hasPreview ? seatPick : null);
+        for (int i = 0; i < _seatQuickButtons.Count; i++)
+        {
+            Button button = _seatQuickButtons[i];
+            if (i < seatPick.Seats.Length)
+            {
+                SeatOption seat = seatPick.Seats[i];
+                bool active = seat.Zone == seatPick.PickedZone;
+                button.Visible = true;
+                button.Text = (active ? "● " : "○ ") + $"{BirthZoneLabel.Number(seat.Zone)} 号";
+                Ui.Selected(button, active);
+            }
+            else
+            {
+                button.Visible = false;
+            }
+        }
+
+        _mapHoverText!.Text = seatPick.HoverReadout;
+        _mapHoverText.Visible = hasPreview;
+        _mapStart.Disabled = false;
+        _mapStart.Text = seatPick.StartText;
+        _mapStartHint.Text = seatPick.Notice;
+        _mapStartHint.Visible = seatPick.Notice.Length > 0;
     }
 
     /// <summary>确认开局之后：撤掉新局面板，恢复对局面板。</summary>

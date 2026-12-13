@@ -51,6 +51,48 @@ public sealed class SeatPickModel
     /// <summary>是否已绑定有效座位清单。</summary>
     public bool Enabled => !Seats.IsEmpty;
 
+    /// <summary>缺省出生座位编号（按编号升序的第一席，即 1 号位）；无座位时为 <c>null</c>。</summary>
+    public int? DefaultZone => Seats.IsEmpty ? null : Seats[0].Zone;
+
+    /// <summary>当前座位清单中是否存在指定编号的出生座位。</summary>
+    public bool HasSeat(int zone) => Seats.Any(s => s.Zone == zone);
+
+    /// <summary>
+    /// 解析预选出生座位：命令行指定有效时优先；否则沿用上一局有效座位；再否则回到缺省 1 号位。
+    /// </summary>
+    public int? ResolvePreferredZone(int? commandLineZone, int? previousZone)
+    {
+        if (commandLineZone is { } cli && HasSeat(cli))
+        {
+            return cli;
+        }
+
+        if (previousZone is { } prev && HasSeat(prev))
+        {
+            return prev;
+        }
+
+        return DefaultZone;
+    }
+
+    /// <summary>
+    /// 解析点「开始」后实际开局使用的出生座位：命令行显式指定且有效时优先；否则用界面当前选中的有效座位；再否则回到缺省 1 号位。
+    /// </summary>
+    public int? ResolveStartZone(int? commandLineZone = null)
+    {
+        if (commandLineZone is { } cli && HasSeat(cli))
+        {
+            return cli;
+        }
+
+        if (PickedZone is { } picked && HasSeat(picked))
+        {
+            return picked;
+        }
+
+        return DefaultZone;
+    }
+
     /// <summary>选图面板底部「开始」按钮文案。</summary>
     public string StartText => PickedZone is { } z ? $"从 {BirthZoneLabel.Number(z)} 号出生点开始" : "开始";
 
@@ -91,8 +133,8 @@ public sealed class SeatPickModel
         }
     }
 
-    /// <summary>绑定预览视图模型：按座位号升序收集可选出生座位，并默认预选 1 号位。</summary>
-    public void Bind(DefaultBoardView? seatBoard)
+    /// <summary>绑定预览视图模型：按座位号升序收集可选出生座位，并按命令行 / 上一局 / 缺省 1 号位的优先级预选。</summary>
+    public void Bind(DefaultBoardView? seatBoard, int? commandLineZone = null, int? previousZone = null)
     {
         if (seatBoard is null || seatBoard.Placeholders.IsDefaultOrEmpty)
         {
@@ -116,7 +158,7 @@ public sealed class SeatPickModel
                 .Select(p => new SeatOption(p.Zone, p.Origin, p.Width, p.Height, p.ThemeName)),
         ];
         NeutralPlates = seatBoard.NeutralPlates.IsDefault ? [] : seatBoard.NeutralPlates;
-        PickedZone = Seats.IsEmpty ? null : Seats[0].Zone;
+        PickedZone = ResolvePreferredZone(commandLineZone, previousZone);
         HoverCell = null;
         HoverZone = null;
         Notice = string.Empty;

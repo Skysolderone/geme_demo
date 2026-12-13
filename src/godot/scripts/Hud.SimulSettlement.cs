@@ -424,7 +424,7 @@ public sealed partial class Hud
                 if (trShown >= 6) break;
                 if (gain.Cell is { } cell && projectCell(cell) is { } pos)
                 {
-                    Label gLabel = Ui.HintBanner($"{Labels.Player(gain.Player)} 获得信物", new Color(0.98f, 0.84f, 0.34f, 1f));
+                    Label gLabel = Ui.HintBanner(SimulTexts.ShowRelicGained(gain.Player), new Color(0.98f, 0.84f, 0.34f, 1f));
                     gLabel.Position = pos + new Vector2(-56f, -58f);
                     _simulProjectedBox.AddChild(gLabel);
                     trShown++;
@@ -436,7 +436,7 @@ public sealed partial class Hud
                 if (trShown >= 6) break;
                 if (lost.Cell is { } cell && projectCell(cell) is { } pos)
                 {
-                    Label dLabel = Ui.HintBanner($"{Labels.Player(lost.Player)} 失去信物", new Color(0.92f, 0.34f, 0.30f, 1f));
+                    Label dLabel = Ui.HintBanner(SimulTexts.ShowRelicLost(lost.Player), new Color(0.92f, 0.34f, 0.30f, 1f));
                     dLabel.Position = pos + new Vector2(-56f, -58f);
                     _simulProjectedBox.AddChild(dLabel);
                     trShown++;

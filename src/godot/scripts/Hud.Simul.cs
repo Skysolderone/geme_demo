@@ -74,7 +74,7 @@ public sealed partial class Hud
         _turnEmblem.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
         if (deferResult)
         {
-            _turnTitle.Text = $"{Labels.SimulRoundTitle(showRound ?? session.Round)} · 结算演出";
+            _turnTitle.Text = SimulTexts.ShowTurnTitle(showRound ?? session.Round);
             _turnSubtitle.Text = SimulTexts.ShowTurnSubtitle;
         }
         else

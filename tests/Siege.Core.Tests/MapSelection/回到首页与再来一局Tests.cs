@@ -45,6 +45,12 @@ public class 回到首页与再来一局Tests
         Assert.Equal(123UL, replay.SeedFor(123UL));
         Assert.Equal(778UL, replay.SeedFor(777UL));
         Assert.Equal("link:31:2", replay.Open(31UL).CurrentId);
+        Assert.Null(replay.SeatZone);
+
+        HomeReturn seatedHome = HomeReturn.Home(new NewGameChoice(GameMode.Simul, 4, AiDifficulty.Standard), 555UL, seatZone: 2);
+        HomeReturn seatedReplay = HomeReturn.Replay(new NewGameChoice(GameMode.Simul, 4, AiDifficulty.Standard), 555UL, seatZone: 2);
+        Assert.Equal(2, seatedHome.SeatZone);
+        Assert.Equal(2, seatedReplay.SeatZone);
     }
 
     [Fact]

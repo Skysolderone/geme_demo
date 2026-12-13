@@ -103,7 +103,7 @@ public sealed class SimulPresentationRedesignTests
             texts.Add(SimulTexts.UnitEffect(carrier));
         }
 
-        foreach (string bad in new[] { "棋盘", "棋子", "大回合" })
+        foreach (string bad in new[] { "棋盘", "棋子", "大回合", "看盘" })
         {
             Assert.All(texts, t => Assert.DoesNotContain(bad, t, StringComparison.Ordinal));
         }
@@ -238,12 +238,17 @@ public sealed class SimulPresentationRedesignTests
         [
             SimulTexts.ShowControlsHint,
             SimulTexts.ShowTurnSubtitle,
+            SimulTexts.ShowTurnTitle(3),
+            SimulTexts.ShowRelicGained(P0),
+            SimulTexts.ShowRelicLost(P1),
             SimulTexts.ShowRoundHeader(3, SimulPhaseKind.Placement),
             SimulTexts.ShowRoundHeader(3, SimulPhaseKind.Conflict),
         ];
 
         Assert.All(texts, t => Assert.False(string.IsNullOrWhiteSpace(t)));
-        foreach (string bad in new[] { "棋盘", "棋子", "大回合" })
+        Assert.Contains("全局预览", SimulTexts.ShowControlsHint, StringComparison.Ordinal);
+        Assert.Contains("全局预览", SimulTexts.ShowTurnSubtitle, StringComparison.Ordinal);
+        foreach (string bad in new[] { "棋盘", "棋子", "大回合", "看盘" })
         {
             Assert.All(texts, t => Assert.DoesNotContain(bad, t, StringComparison.Ordinal));
         }

@@ -95,9 +95,13 @@ public sealed partial class GameRoot
         MapData map = MapCatalog.Resolve(_select!.CurrentId);
         MatchSession preview = MatchSession.Create(map, _matchSeed, map.MaxPlayers, 1, AiDifficulty.Standard, _cellLimit);
         _previewMap = map;
-        _seatPick.Bind(preview.World.Board());
+        _seatPick.Bind(preview.World.Board(), CommandLineSeatZone(), PreviousSeatZone());
         return preview;
     }
+
+    private int? CommandLineSeatZone() => _homeArrived is null && _autoZoneArg is { } z ? z - 1 : null;
+
+    private int? PreviousSeatZone() => _homeArrived?.SeatZone;
 
     private void ConnectMapSelect()
     {
@@ -108,17 +112,17 @@ public sealed partial class GameRoot
         _hud.MapPreviewHovered += cell =>
         {
             _seatPick.SetHover(cell);
-            _dirty = true;
+            _hud.RefreshSeatHover(_seatPick);
         };
         _hud.MapPreviewClicked += cell =>
         {
             _seatPick.PickCell(cell);
-            _dirty = true;
+            _hud.RefreshSeatSelection(_seatPick);
         };
         _hud.MapSeatPicked += zone =>
         {
             _seatPick.PickZone(zone);
-            _dirty = true;
+            _hud.RefreshSeatSelection(_seatPick);
         };
         _hud.MapDifficultyPicked += difficulty =>
         {
@@ -268,13 +272,22 @@ public sealed partial class GameRoot
         }
         else if (step == 6)
         {
-            SeatOption second = _seatPick.Seats[1];
-            what = $"在右侧海图点选 2 号出生点（{second.Center.ToNotation()}）";
-            _hud.ClickSeatPreview(_hud.SeatPreviewPixelOf(second.Center));
-            RefreshViews();
-            SimulSession emptyCarryProbe = SimulSession.Start(_previewMap!, _matchSeed, second.Zone, carry: RelicLoadout.Empty, drawAll: 0, roundCap: null, carrySlots: ImmutableArray<int?>.Empty);
-            bool emptyCarryOk = emptyCarryProbe.Round == 1 && emptyCarryProbe.MyCarry.Count == 0 && emptyCarryProbe.ZoneOwners.TryGetValue(second.Zone, out PlayerId owner) && owner == emptyCarryProbe.Me;
-            ok = _hud.MapPreviewVisible && _seatPick.PickedZone == second.Zone && _hud.MapStartText == _seatPick.StartText && emptyCarryOk;
+            SeatOption? probeSeat = _seatPick.Seats.FirstOrDefault(s => s.Zone != _seatPick.PickedZone)
+                ?? _seatPick.Seats.FirstOrDefault(s => s.Zone != 0);
+            if (probeSeat is null)
+            {
+                what = "在右侧海图点选非当前出生点（当前地图没有可用候选座位）";
+                ok = false;
+            }
+            else
+            {
+                what = $"在右侧海图点选 {BirthZoneLabel.Number(probeSeat.Zone)} 号出生点（{probeSeat.Center.ToNotation()}）";
+                _hud.ClickSeatPreview(_hud.SeatPreviewPixelOf(probeSeat.Center));
+                RefreshViews();
+                SimulSession emptyCarryProbe = SimulSession.Start(_previewMap!, _matchSeed, probeSeat.Zone, carry: RelicLoadout.Empty, drawAll: 0, roundCap: null, carrySlots: ImmutableArray<int?>.Empty);
+                bool emptyCarryOk = emptyCarryProbe.Round == 1 && emptyCarryProbe.MyCarry.Count == 0 && emptyCarryProbe.ZoneOwners.TryGetValue(probeSeat.Zone, out PlayerId owner) && owner == emptyCarryProbe.Me;
+                ok = _hud.MapPreviewVisible && _seatPick.PickedZone == probeSeat.Zone && _hud.MapStartText == _seatPick.StartText && emptyCarryOk;
+            }
         }
         else if (step >= HomeCheckBase && step < HomeCheckBase + HomeCheckSteps)
         {
@@ -282,13 +295,50 @@ public sealed partial class GameRoot
         }
         else
         {
-            what = $"开始（棋盘节点 {boardNodes} / 进入时 {_selectEntryBoardNodes}，游离节点 {orphans} / 进入时 {_selectEntryOrphans}）";
+            int? expectedZone = null;
+            bool preStartOk = true;
+            string seatCheckNote;
+            if (_autoZoneArg is { } cliZone)
+            {
+                expectedZone = cliZone - 1;
+                preStartOk = _seatPick.HasSeat(expectedZone.Value)
+                    && _seatPick.PickedZone == expectedZone.Value
+                    && _hud.MapStartText == _seatPick.StartText;
+                seatCheckNote = $"命令行 --zone={cliZone} 预选 {BirthZoneLabel.Number(expectedZone.Value)} 号位";
+            }
+            else
+            {
+                SeatOption? pickedBefore = _seatPick.Seats.FirstOrDefault(s => s.Zone != 0);
+                if (pickedBefore is null)
+                {
+                    preStartOk = false;
+                    seatCheckNote = "没有可用的非 1 号出生座位";
+                }
+                else
+                {
+                    _hud.ClickSeatPreview(_hud.SeatPreviewPixelOf(pickedBefore.Center));
+                    expectedZone = pickedBefore.Zone;
+                    preStartOk = _seatPick.PickedZone == pickedBefore.Zone && _hud.MapStartText == _seatPick.StartText;
+                    seatCheckNote = $"重选 {BirthZoneLabel.Number(pickedBefore.Zone)} 号出生点";
+                }
+            }
+
+            what = $"开始（{seatCheckNote}，场景节点 {boardNodes} / 进入时 {_selectEntryBoardNodes}，游离节点 {orphans} / 进入时 {_selectEntryOrphans}）";
             StartMatch();
             RefreshViews();
-            what += $"，直入同时部署第 {_simul?.Round ?? 0} 回合，海图预览 {(_hud.MapPreviewVisible ? "残留" : "已撤")}";
-            ok = !Selecting && _simul is not null && _simul.Round == 1 && _simul.Map.Id == _selectEntryId && !_hud.MapSelectOpen && !_hud.MapPreviewVisible
+            int afterStart = CountNodes(_board);
+            RefreshViews();
+            int afterSecondRefresh = CountNodes(_board);
+            bool seatOk = _simul is not null
+                && expectedZone is { } ez
+                && _simul.ZoneOwners.TryGetValue(ez, out PlayerId owner)
+                && owner == _simul.Me;
+            what += $"，直入同时部署第 {_simul?.Round ?? 0} 回合（本机 {(expectedZone is { } z ? BirthZoneLabel.Of(z) : "无")}），建局后场景节点 {afterStart}（二次刷新 {afterSecondRefresh}），海图预览 {(_hud.MapPreviewVisible ? "残留" : "已撤")}";
+            ok = preStartOk && seatOk
+                && !Selecting && _simul is not null && _simul.Round == 1 && _simul.Map.Id == _selectEntryId && !_hud.MapSelectOpen && !_hud.MapPreviewVisible
                 && _simul.Seats.Length == _simul.Map.MaxPlayers
-                && boardNodes == _selectEntryBoardNodes && orphans == _selectEntryOrphans;
+                && boardNodes == _selectEntryBoardNodes && orphans == _selectEntryOrphans
+                && afterStart > _selectEntryBoardNodes && afterSecondRefresh == afterStart;
         }
 
         string shown = Selecting ? $"{_select!.CurrentId}（{PreviewInfo()}；全局预览 {(_board.Rig.IsOverview ? "开" : "关")}）"
@@ -390,7 +440,7 @@ public sealed partial class GameRoot
 
         _difficulty = _select.Difficulty;
         _simulMode = true;   // 唯一玩法同时部署
-        _pendingSeat = _seatPick.PickedZone;
+        _pendingSeat = _seatPick.ResolveStartZone(CommandLineSeatZone());
         _seatPick.Bind(null);
         _previewTexture = null;
         _previewTextureId = string.Empty;

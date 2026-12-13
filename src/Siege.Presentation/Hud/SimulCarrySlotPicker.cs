@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Siege.Core.Board;
 using Siege.Core.PieceRelics;
 using Siege.Core.Simul;
 
@@ -205,6 +206,19 @@ public sealed class SimulCarrySlotPicker
         copy._slots[empty] = kind;
         return copy.Refusal(profile) is null;
     }
+
+    /// <summary>
+    /// 为新玩法开局构造 <see cref="SimulOptions.CarrySlots"/>：
+    /// 只有带入清单非空且提供了非默认槽位映射时才登记本机显式槽位；
+    /// 空带入清单必须返回空字典，否则会因 <see cref="SimulOptions.CarryIn"/> 不含本机键而被规则层拒收。
+    /// </summary>
+    public static ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>> BuildExplicitSlots(
+        PlayerId me,
+        RelicLoadout? carry,
+        ImmutableArray<int?>? carrySlots) =>
+        carry is { Count: > 0 } && carrySlots is { IsDefault: false } slots
+            ? ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty.Add(me, slots)
+            : ImmutableSortedDictionary<PlayerId, ImmutableArray<int?>>.Empty;
 
     private static void RequireSlot(int slot)
     {
