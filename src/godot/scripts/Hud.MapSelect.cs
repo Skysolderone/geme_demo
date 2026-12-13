@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Siege.Core.Ai;
+using Siege.Core.Board;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
@@ -21,9 +22,15 @@ public sealed partial class Hud
 {
     private readonly List<Button> _difficultyButtons = [];
     private readonly List<Button> _playerButtons = [];
+    private readonly List<Button> _seatQuickButtons = [];
     private Label _mapIntroText = null!;
     private Control? _selectRoot;
     private PanelContainer? _selectPanel;
+    private PanelContainer? _mapPreviewCard;
+    private AspectRatioContainer? _mapPreviewFrame;
+    private TextureRect? _mapPreviewTexture;
+    private SeatMapOverlay? _seatOverlay;
+    private Label? _mapHoverText;
     private Label _mapStartHint = null!;
     private Button _mapStart = null!;
     private LineEdit _mapSeedInput = null!;
@@ -45,6 +52,15 @@ public sealed partial class Hud
 
     /// <summary>点选 AI 难度（四档之一）。</summary>
     public event Action<AiDifficulty>? MapDifficultyPicked;
+
+    /// <summary>指针悬停到右侧海图的某格；离开海图为 <c>null</c>。</summary>
+    public event Action<Coord?>? MapPreviewHovered;
+
+    /// <summary>在右侧海图上点了某格。</summary>
+    public event Action<Coord>? MapPreviewClicked;
+
+    /// <summary>点选海图顶栏快捷出生座位按钮（0 起）。</summary>
+    public event Action<int>? MapSeatPicked;
 
     /// <summary>点"开始"。</summary>
     public event Action? MapStartPressed;
@@ -82,16 +98,33 @@ public sealed partial class Hud
     /// <summary>新局面板此刻是否显示。</summary>
     public bool MapSelectOpen => _selectRoot is { Visible: true };
 
+    /// <summary>新局面板右侧海图预览此刻是否显示。</summary>
+    public bool MapPreviewVisible => _mapPreviewFrame is { Visible: true };
+
+    /// <summary>某格格心在右侧海图叠层上的像素（自检探针用）。</summary>
+    public Vector2 SeatPreviewPixelOf(Coord cell) => _seatOverlay?.PixelOfCell(cell) ?? default;
+
+    /// <summary>按像素点击一下右侧海图叠层（与鼠标左键同一条路径）。</summary>
+    public void ClickSeatPreview(Vector2 pixel) => _seatOverlay?.Click(pixel);
+
     /// <summary>新局面板在屏幕上的矩形（截图自检打印用：核对面板靠左、没有盖到地图主体、底边不出视口）。</summary>
     public Rect2 MapSelectRect => _selectPanel?.GetGlobalRect() ?? default;
 
     /// <summary>
     /// 显示 / 刷新新局面板，并隐藏对局面板。<paramref name="mapLine"/> / <paramref name="mapDetail"/> 是当前预览地图的一行摘要与悬停全文，
-    /// <paramref name="profileStrip"/> 是档案条（都由主场景经 <see cref="HomePanelText"/> 给出）。
+    /// <paramref name="profileStrip"/> 是档案条（都由主场景经 <see cref="HomePanelText"/> 给出）；
+    /// <paramref name="previewTex"/> 与 <paramref name="seatPick"/> 驱动右侧手绘浮空岛海图与出生座位点选。
     /// </summary>
-    public void ShowMapSelect(MapSelectModel model, string mapLine, string mapDetail, string profileStrip)
+    public void ShowMapSelect(
+        MapSelectModel model,
+        string mapLine,
+        string mapDetail,
+        string profileStrip,
+        Texture2D? previewTex,
+        SeatPickModel seatPick)
     {
         ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(seatPick);
         if (_selectRoot is null)
         {
             BuildMapSelect();
@@ -99,10 +132,47 @@ public sealed partial class Hud
 
         _root.Visible = false;
         _selectRoot!.Visible = true;
+        if (_mapPreviewTexture!.Texture != previewTex)
+        {
+            _mapPreviewTexture.Texture = previewTex;
+        }
+
+        bool hasPreview = previewTex is not null && seatPick.Enabled;
+        _mapPreviewFrame!.Visible = hasPreview;
+        if (_mapPreviewCard is not null)
+        {
+            _mapPreviewCard.Visible = hasPreview;
+        }
+
+        if (hasPreview && previewTex!.GetHeight() > 0)
+        {
+            _mapPreviewFrame.Ratio = (float)previewTex.GetWidth() / previewTex.GetHeight();
+        }
+
+        _seatOverlay!.Refresh(hasPreview ? seatPick : null);
+        for (int i = 0; i < _seatQuickButtons.Count; i++)
+        {
+            Button button = _seatQuickButtons[i];
+            if (i < seatPick.Seats.Length)
+            {
+                SeatOption seat = seatPick.Seats[i];
+                bool active = seat.Zone == seatPick.PickedZone;
+                button.Visible = true;
+                button.Text = (active ? "● " : "○ ") + $"{BirthZoneLabel.Number(seat.Zone)} 号";
+                Ui.Selected(button, active);
+            }
+            else
+            {
+                button.Visible = false;
+            }
+        }
+
+        _mapHoverText!.Text = seatPick.HoverReadout;
+        _mapHoverText.Visible = hasPreview;
         _mapStart.Disabled = false;
-        _mapStart.Text = "开始";
-        _mapStartHint.Text = string.Empty;
-        _mapStartHint.Visible = false;
+        _mapStart.Text = seatPick.StartText;
+        _mapStartHint.Text = seatPick.Notice;
+        _mapStartHint.Visible = seatPick.Notice.Length > 0;
 
         if (_mapSeedInput.Text != model.SeedText)
         {
@@ -147,8 +217,14 @@ public sealed partial class Hud
             _selectRoot.QueueFree();
             _selectRoot = null;
             _selectPanel = null;
+            _mapPreviewCard = null;
+            _mapPreviewFrame = null;
+            _mapPreviewTexture = null;
+            _seatOverlay = null;
+            _mapHoverText = null;
             _difficultyButtons.Clear();
             _playerButtons.Clear();
+            _seatQuickButtons.Clear();
         }
 
         _root.Visible = true;
@@ -168,6 +244,92 @@ public sealed partial class Hud
         {
             MoveChild(_settingsRoot, GetChildCount() - 1);   // 设置页先于首页搭好时（--settings、从带入面板返回）仍盖在首页之上
         }
+
+        // 右侧手绘浮空岛海图预览卡：与左侧同套羊皮纸 × 深板岩木 9-slice 边框（内含深木顶栏+快捷选座+图例、高清手绘海图框、深木底部读数条）。
+        (PanelContainer mapCard, VBoxContainer mapCardBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space4, UiTheme.Space2);
+        mapCard.AnchorLeft = 0f;
+        mapCard.AnchorTop = 0f;
+        mapCard.AnchorRight = 1f;
+        mapCard.AnchorBottom = 1f;
+        mapCard.OffsetLeft = 388f;
+        mapCard.OffsetTop = 14f;
+        mapCard.OffsetRight = -14f;
+        mapCard.OffsetBottom = -14f;
+        mapCard.MouseFilter = Control.MouseFilterEnum.Ignore;
+        mapCard.Visible = false;
+        _selectRoot.AddChild(mapCard);
+        _mapPreviewCard = mapCard;
+        mapCardBody.AddThemeConstantOverride("separation", UiTheme.Space2);
+
+        (PanelContainer mapHeader, VBoxContainer mapHeaderBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        mapHeader.MouseFilter = Control.MouseFilterEnum.Ignore;
+        var headerRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        headerRow.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Label chartTitle = Ui.Text("浮空岛海图 · 点击选择出生点", Ui.PanelTop, UiTheme.BodyFontPx + 2);
+        chartTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        chartTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        chartTitle.VerticalAlignment = VerticalAlignment.Center;
+        headerRow.AddChild(chartTitle);
+
+        var quickRow = new HBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        quickRow.AddThemeConstantOverride("separation", 4);
+        for (int i = 0; i < 4; i++)
+        {
+            int zone = i;
+            Button seatBtn = Ui.Action($"{zone + 1} 号", 58);
+            seatBtn.Pressed += () => MapSeatPicked?.Invoke(zone);
+            _seatQuickButtons.Add(seatBtn);
+            quickRow.AddChild(seatBtn);
+        }
+
+        headerRow.AddChild(quickRow);
+
+        var legend = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        legend.AddThemeConstantOverride("separation", 10);
+        AddLegendItem(legend, "已选出生点", Ui.PanelTop, hollow: false);
+        AddLegendItem(legend, "可选出生点", Visuals.BirthHint, hollow: true);
+        AddLegendItem(legend, "中立平台", Visuals.PublicBoardFrame, hollow: true);
+        headerRow.AddChild(legend);
+        mapHeaderBody.AddChild(headerRow);
+        mapCardBody.AddChild(mapHeader);
+
+        // 中央高清手绘浮空岛海图框：按位图宽高比自适应居中。
+        _mapPreviewFrame = new AspectRatioContainer
+        {
+            Name = "SeatMapPreview",
+            Ratio = 1f,
+            StretchMode = AspectRatioContainer.StretchModeEnum.Fit,
+            AlignmentHorizontal = AspectRatioContainer.AlignmentMode.Center,
+            AlignmentVertical = AspectRatioContainer.AlignmentMode.Center,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _mapPreviewFrame.AddChild(new ColorRect { Color = Minimap.Backdrop, MouseFilter = Control.MouseFilterEnum.Ignore });
+        _mapPreviewTexture = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _mapPreviewFrame.AddChild(_mapPreviewTexture);
+        _seatOverlay = new SeatMapOverlay { Name = "SeatMapOverlay" };
+        _seatOverlay.CellHovered += cell => MapPreviewHovered?.Invoke(cell);
+        _seatOverlay.CellClicked += cell => MapPreviewClicked?.Invoke(cell);
+        _mapPreviewFrame.AddChild(_seatOverlay);
+        mapCardBody.AddChild(_mapPreviewFrame);
+
+        // 海图底部读数条：悬停出生座位 / 已选出生点说明。
+        (PanelContainer hoverBar, VBoxContainer hoverBarBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space2, UiTheme.Space1);
+        hoverBar.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _mapHoverText = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.BodyFontPx, wrap: true);
+        _mapHoverText.HorizontalAlignment = HorizontalAlignment.Center;
+        _mapHoverText.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _mapHoverText.Visible = false;
+        hoverBarBody.AddChild(_mapHoverText);
+        mapCardBody.AddChild(hoverBar);
 
         // 面板靠左、上下锚定（home-settings R1：1600×900 下底边 = 886，「开始」不出视口）：羊皮纸主面板配深板岩木顶栏。
         (PanelContainer panel, VBoxContainer body) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space2);

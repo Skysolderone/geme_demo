@@ -52,6 +52,7 @@ public sealed record CarryBarData(string Text, ImmutableArray<CarryAttachRow> Ro
 public sealed partial class Hud
 {
     private Control? _carryRoot;
+    private Control? _supplyOverlay;
     private PanelContainer? _supplyPanel;
     private VBoxContainer? _supplyBody;
     private PanelContainer? _carryBar;
@@ -119,18 +120,30 @@ public sealed partial class Hud
         _carryRoot.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_carryRoot);
 
-        // 带入面板：靠左上下锚定，确保 1600×900 下不溢出视口。
+        // 带入面板：居中双栏模态框（与设置 / 图鉴同套暖暗褐压暗衬底，背景留给完整 3D 岛屿地形）。
+        _supplyOverlay = new Control
+        {
+            Name = "SupplyOverlay",
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            Visible = false,
+        };
+        _supplyOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _carryRoot.AddChild(_supplyOverlay);
+        var supplyDim = new ColorRect { Color = new Color(0.10f, 0.08f, 0.07f, 0.58f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        supplyDim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _supplyOverlay.AddChild(supplyDim);
+
         (PanelContainer supply, VBoxContainer supplyBody) = Ui.Panel(PanelTier.Primary, UiTheme.Space5, UiTheme.Space2);
-        supply.AnchorLeft = 0f;
-        supply.AnchorRight = 0f;
+        supply.AnchorLeft = 0.5f;
+        supply.AnchorRight = 0.5f;
         supply.AnchorTop = 0f;
         supply.AnchorBottom = 1f;
-        supply.OffsetLeft = 14f;
+        supply.OffsetLeft = -500f;
         supply.OffsetRight = 500f;
-        supply.OffsetTop = 14f;
-        supply.OffsetBottom = -14f;
+        supply.OffsetTop = 26f;
+        supply.OffsetBottom = -26f;
         supply.Visible = false;
-        _carryRoot.AddChild(supply);
+        _supplyOverlay.AddChild(supply);
         _supplyPanel = supply;
         _supplyBody = supplyBody;
 
@@ -162,90 +175,236 @@ public sealed partial class Hud
         _confirmBody = confirmBody;
     }
 
-    /// <summary>显示 / 刷新带入面板，并隐藏对局面板（与选图阶段同样的做法）。</summary>
+    /// <summary>显示 / 刷新带入面板，并隐藏对局面板（居中双栏模态框，衬托完整 3D 岛屿背景）。</summary>
     public void ShowSupply(SupplyPanelData data)
     {
         ArgumentNullException.ThrowIfNull(data);
         EnsureCarryRoot();
         _root.Visible = false;
         _carryBar!.Visible = false;
+        _supplyOverlay!.Visible = true;
         _supplyPanel!.Visible = true;
         VBoxContainer outer = _supplyBody!;
         Ui.Clear(outer);
 
-        (PanelContainer headBar, VBoxContainer headBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space0);
+        ImmutableArray<CarriedRelic> items = data.Picker.Items;
+        int totalStock = RelicKinds.Order.Sum(data.Current.StockOf);
+        bool interactive = data.CarryAllowed && !data.Preview;
+
+        // 1. 顶栏（深板岩木）：标题 + 模式副标题 + 右侧三枚状态徽章（补给点 / 库存 / 已选）。
+        (PanelContainer headBar, VBoxContainer headBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        var headRow = new HBoxContainer();
+        headRow.AddThemeConstantOverride("separation", UiTheme.Space2);
+        var headLeft = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+        };
+        headLeft.AddThemeConstantOverride("separation", 2);
         Label supTitle = Ui.Text("信物带入（开局前）" + (data.Preview ? "　· 预览" : string.Empty), Ui.PanelTop, UiTheme.Title);
         supTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
-        headBody.AddChild(supTitle);
+        headLeft.AddChild(supTitle);
+        string subtitleText = data.SimulSlots is not null
+            ? "同时决策 · 开局按 5 槽位顺序生效，槽 1–2 为保险安全槽"
+            : "经典模式 · 部署时挂到新落单位生效，至多 2 件可勾保险";
+        headLeft.AddChild(Ui.Text(subtitleText, Ui.SecondaryMutedText, UiTheme.Caption, wrap: true));
+        headRow.AddChild(headLeft);
+
+        var statsRow = new HBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        statsRow.AddThemeConstantOverride("separation", 8);
+        statsRow.AddChild(SupplyStatPill(
+            "补给点",
+            $"{data.Current.Points}",
+            tooltip: $"普通信物每件 {RelicKinds.UncalibratedExchangePrice} 点兑换"));
+        statsRow.AddChild(SupplyStatPill("库存", $"{totalStock} 件"));
+        statsRow.AddChild(SupplyStatPill("已选", $"{items.Length}/{RelicKinds.MaxCarried}", accent: items.Length > 0));
+        headRow.AddChild(statsRow);
+        headBody.AddChild(headRow);
         outer.AddChild(headBar);
 
-        var scroll = new ScrollContainer
+        // 2. 拆出正常档案路径（放到底栏弱化显示），仅把告警 / 提示 / 操作反馈留在顶部提示条。
+        string? archiveNote = null;
+        List<string> alerts = [];
+        foreach (string notice in data.Notices)
+        {
+            if (archiveNote is null && notice.StartsWith("档案：", StringComparison.Ordinal))
+            {
+                archiveNote = notice;
+            }
+            else
+            {
+                alerts.Add(notice);
+            }
+        }
+
+        if (alerts.Count > 0 || data.Feedback.Length > 0)
+        {
+            if (alerts.Count > 0)
+            {
+                bool isWarning = !data.CarryAllowed || alerts.Any(n =>
+                    n.Contains("中途退出", StringComparison.Ordinal)
+                    || n.Contains("损坏", StringComparison.Ordinal)
+                    || n.Contains("更新的版本", StringComparison.Ordinal));
+                (PanelContainer alertCard, VBoxContainer alertBody) = Ui.Panel(
+                    isWarning ? PanelTier.Card : PanelTier.Secondary,
+                    UiTheme.Space3,
+                    UiTheme.Space0);
+                Color alertColor = isWarning ? Ui.DangerText : Ui.SecondaryText;
+                foreach (string alert in alerts)
+                {
+                    alertBody.AddChild(Ui.Text(alert, alertColor, UiTheme.BodyFontPx - 2, wrap: true));
+                }
+
+                outer.AddChild(alertCard);
+            }
+
+            if (data.Feedback.Length > 0)
+            {
+                bool isErrorFeedback = data.Feedback.StartsWith("不能", StringComparison.Ordinal)
+                    || data.Feedback.StartsWith("兑换失败", StringComparison.Ordinal);
+                outer.AddChild(Ui.Text(data.Feedback, isErrorFeedback ? Ui.DangerText : Ui.Accent, UiTheme.BodyFontPx - 1, wrap: true));
+            }
+        }
+
+        // 3. 双栏主体：左栏「信物仓库与兑换」（5 张卡片），右栏「开局配置 + 规则说明」。
+        var workspace = new HBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        workspace.AddThemeConstantOverride("separation", UiTheme.Space3);
+        outer.AddChild(workspace);
+
+        // 左栏
+        var leftCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.15f,
+        };
+        leftCol.AddThemeConstantOverride("separation", UiTheme.Space1);
+        var leftHead = new HBoxContainer();
+        leftHead.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Label stockHeading = Ui.Heading("信物仓库与兑换");
+        stockHeading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        leftHead.AddChild(stockHeading);
+        leftHead.AddChild(Ui.Text($"普通 {RelicKinds.UncalibratedExchangePrice} 点兑换 · 军旗仅局内带出", Ui.MutedText, UiTheme.Caption));
+        leftCol.AddChild(leftHead);
+
+        var leftScroll = new ScrollContainer
         {
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        outer.AddChild(scroll);
-        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", UiTheme.Space2);
-        scroll.AddChild(body);
+        leftCol.AddChild(leftScroll);
+        var stockList = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        stockList.AddThemeConstantOverride("separation", UiTheme.Space1);
+        leftScroll.AddChild(stockList);
 
-        foreach (string notice in data.Notices)
-        {
-            body.AddChild(Ui.Text(notice, Ui.DangerText, UiTheme.BodyFontPx - 2, wrap: true));
-        }
-
-        body.AddChild(Ui.Text(
-            data.Rules ?? $"每局至多带入 {RelicKinds.MaxCarried} 件，其中至多 {RelicKinds.MaxInsured} 件勾为保险；部署时挂到新落的单位上才生效，挂上即公开。"
-            + "完赛（任何名次）带出带入的与终局挂在你单位上的信物；出局 / 弃赛 / 中途退出只带回保险件。"
-            + $"局终按名次带出补给点，普通信物 {RelicKinds.UncalibratedExchangePrice} 点兑换 1 件，军旗只能局内带出。",
-            Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-        body.AddChild(Ui.OrnateDivider(8f));
-        body.AddChild(Ui.Text(CarryTexts.Stock(data.Current), Ui.InfoText, UiTheme.BodyFontPx + 1));
-
-        // 库存：每种一行"名称 库存 n 已选 k　效果"，下面"带入 1 件"与普通件的"兑换"。按钮可点与否只问 Core（经 CarryPicker 的试加）。
-        bool interactive = data.CarryAllowed && !data.Preview;
         foreach (RelicKind kind in RelicKinds.Order)
         {
-            body.AddChild(Ui.OrnateDivider(6f));
-            body.AddChild(Ui.Text($"{CarryTexts.Relic(kind)}　库存 {data.Current.StockOf(kind)}　已选 {data.Picker.CountOf(kind)}", Ui.PanelBorder));
-            body.AddChild(Ui.Text((data.Effect ?? CarryTexts.Effect)(kind), Ui.MutedText, UiTheme.BodyFontPx - 2, wrap: true));
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 6);
-            Button add = Ui.Action("带入 1 件", 110);
+            int stock = data.Current.StockOf(kind);
+            int picked = data.Picker.CountOf(kind);
+            bool isRare = RelicKinds.TierOf(kind) != RelicTier.Common;
+            (PanelContainer card, VBoxContainer cardBody) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space1);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+
+            var topRow = new HBoxContainer();
+            topRow.AddThemeConstantOverride("separation", 6);
+            Label relicName = Ui.Text(CarryTexts.Relic(kind), Ui.InfoText, UiTheme.BodyFontPx + 1);
+            relicName.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            relicName.VerticalAlignment = VerticalAlignment.Center;
+            topRow.AddChild(relicName);
+
+            (PanelContainer tierPill, VBoxContainer tierBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space1, UiTheme.Space0);
+            tierPill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            tierBody.AddChild(Ui.Text(isRare ? "稀有" : "普通", isRare ? Ui.PanelTop : Ui.SecondaryText, UiTheme.Caption));
+            topRow.AddChild(tierPill);
+
+            topRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
+            Label stockLbl = Ui.Text($"库存 {stock}", stock > 0 ? Ui.InfoText : Ui.MutedText, UiTheme.Small);
+            stockLbl.VerticalAlignment = VerticalAlignment.Center;
+            topRow.AddChild(stockLbl);
+            Label pickedLbl = Ui.Text($"已选 {picked}", picked > 0 ? Ui.Accent : Ui.MutedText, UiTheme.Small);
+            pickedLbl.VerticalAlignment = VerticalAlignment.Center;
+            topRow.AddChild(pickedLbl);
+            cardBody.AddChild(topRow);
+
+            cardBody.AddChild(Ui.Text((data.Effect ?? CarryTexts.Effect)(kind), Ui.MutedText, UiTheme.Caption, wrap: true));
+
+            var btnRow = new HBoxContainer();
+            btnRow.AddThemeConstantOverride("separation", 6);
+            Button add = Ui.Action("带入 1 件", 104);
             add.Disabled = !interactive || !data.Picker.CanAdd(kind, data.Current);
             RelicKind captured = kind;
             add.Pressed += () => SupplyAddPressed?.Invoke(captured);
-            row.AddChild(add);
-            if (RelicKinds.TierOf(kind) == RelicTier.Common)
+            btnRow.AddChild(add);
+
+            if (!isRare)
             {
                 int price = RelicKinds.UncalibratedExchangePrice;
-                Button exchange = Ui.Action($"兑换（{price} 点）", 110);
+                Button exchange = Ui.Action($"兑换（{price} 点）", 112);
                 exchange.Disabled = !interactive || data.Current.Points < price;
                 exchange.Pressed += () => SupplyExchangePressed?.Invoke(captured);
-                row.AddChild(exchange);
+                btnRow.AddChild(exchange);
+            }
+            else
+            {
+                Label rareHint = Ui.Text("稀有信物 · 局内获取", Ui.MutedText, UiTheme.Caption);
+                rareHint.VerticalAlignment = VerticalAlignment.Center;
+                btnRow.AddChild(rareHint);
             }
 
-            body.AddChild(row);
+            cardBody.AddChild(btnRow);
+            stockList.AddChild(card);
         }
 
-        // 已选清单：新玩法显示 5 个槽位（前 2 安全槽=保险，后 3 风险槽，可交换调序）；经典模式保持原有逐件列表不变。
-        body.AddChild(Ui.OrnateDivider(8f));
-        ImmutableArray<CarriedRelic> items = data.Picker.Items;
+        workspace.AddChild(leftCol);
+
+        // 右栏
+        var rightScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.95f,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        workspace.AddChild(rightScroll);
+        var rightCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        rightCol.AddThemeConstantOverride("separation", UiTheme.Space2);
+        rightScroll.AddChild(rightCol);
+
+        // 右栏上部：开局配置卡片（新玩法 5 槽位 / 经典已选清单）。
+        (PanelContainer loadoutCard, VBoxContainer loadoutBody) = Ui.Panel(PanelTier.Card, UiTheme.Space3, UiTheme.Space2);
+        loadoutCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         if (data.SimulSlots is { } simulSlots)
         {
             ImmutableArray<RelicKind?> slots = simulSlots.Slots;
-            body.AddChild(Ui.Text($"开局 5 槽配置（安全槽=保险，槽位顺序决定冲突触发先后 · {simulSlots.Count} / {SimulRelicRules.FixedSlots} 件，保险 {simulSlots.InsuredCount} / {RelicKinds.MaxInsured}）", Ui.InfoText, wrap: true));
+            var loadoutHead = new HBoxContainer();
+            loadoutHead.AddThemeConstantOverride("separation", 6);
+            Label loadoutTitle = Ui.Heading("开局 5 槽配置");
+            loadoutTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            loadoutHead.AddChild(loadoutTitle);
+            loadoutHead.AddChild(Ui.Text(
+                $"{simulSlots.Count} / {SimulRelicRules.FixedSlots} 件 · 保险 {simulSlots.InsuredCount} / {RelicKinds.MaxInsured}",
+                Ui.InfoText,
+                UiTheme.Caption));
+            loadoutBody.AddChild(loadoutHead);
+            loadoutBody.AddChild(Ui.Text(
+                "槽 1–2 为安全槽（保险），点击两槽可互换顺位；槽位顺序决定冲突触发先后。",
+                Ui.MutedText,
+                UiTheme.Caption,
+                wrap: true));
+
             for (int i = 0; i < slots.Length; i++)
             {
                 bool isSafe = SimulRelicRules.IsSafeSlot(i);
-                string slotLabel = isSafe ? $"安全槽 {i + 1} [保]" : $"槽 {i + 1}";
-                string itemLabel = slots[i] is { } k ? CarryTexts.Relic(k) : "（空）";
                 var row = new HBoxContainer();
                 row.AddThemeConstantOverride("separation", 6);
-                Label label = Ui.Text(slotLabel, isSafe ? Ui.Accent : Ui.MutedText, UiTheme.Small);
-                label.CustomMinimumSize = new Vector2(88f, 0f);
-                row.AddChild(label);
+                (PanelContainer badge, VBoxContainer badgeBody) = Ui.WoodSlotPanel(safe: isSafe, temporary: false, separation: UiTheme.Space0);
+                badge.CustomMinimumSize = new Vector2(84f, UiTheme.ButtonHeightPx);
+                badgeBody.Alignment = BoxContainer.AlignmentMode.Center;
+                Label slotLabel = Ui.Text(isSafe ? $"安全槽 {i + 1}" : $"槽 {i + 1}", isSafe ? Ui.PanelTop : Ui.SecondaryText, UiTheme.Caption);
+                slotLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                badgeBody.AddChild(slotLabel);
+                row.AddChild(badge);
 
+                string itemLabel = slots[i] is { } k ? CarryTexts.Relic(k) + (isSafe ? " · 保" : string.Empty) : "（空槽）";
                 bool selected = _selectedSupplySlot == i;
                 Button slotBtn = Ui.Toggle(itemLabel, selected);
                 slotBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -271,7 +430,7 @@ public sealed partial class Hud
                 };
                 row.AddChild(slotBtn);
 
-                Button up = Ui.Action("↑", 32);
+                Button up = Ui.Action("↑", 30);
                 up.Disabled = !interactive || i == 0 || (slots[i] is null && slots[i - 1] is null);
                 up.Pressed += () =>
                 {
@@ -280,7 +439,7 @@ public sealed partial class Hud
                 };
                 row.AddChild(up);
 
-                Button down = Ui.Action("↓", 32);
+                Button down = Ui.Action("↓", 30);
                 down.Disabled = !interactive || i == slots.Length - 1 || (slots[i] is null && slots[i + 1] is null);
                 down.Pressed += () =>
                 {
@@ -289,7 +448,7 @@ public sealed partial class Hud
                 };
                 row.AddChild(down);
 
-                Button remove = Ui.Action("移除", 56);
+                Button remove = Ui.Action("移除", 52);
                 remove.Disabled = !interactive || slots[i] is null;
                 remove.Pressed += () =>
                 {
@@ -297,75 +456,142 @@ public sealed partial class Hud
                     SupplySlotRemovePressed?.Invoke(slotIndex);
                 };
                 row.AddChild(remove);
-                body.AddChild(row);
+                loadoutBody.AddChild(row);
             }
         }
         else
         {
-            body.AddChild(Ui.Text(CarryTexts.Loadout(data.Picker.Loadout) + $"　（{items.Length} / {RelicKinds.MaxCarried} 件，保险 {data.Picker.InsuredCount} / {RelicKinds.MaxInsured}）", Ui.InfoText, wrap: true));
-            for (int i = 0; i < items.Length; i++)
+            var loadoutHead = new HBoxContainer();
+            loadoutHead.AddThemeConstantOverride("separation", 6);
+            Label loadoutTitle = Ui.Heading("已选带入清单");
+            loadoutTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            loadoutHead.AddChild(loadoutTitle);
+            loadoutHead.AddChild(Ui.Text(
+                $"{items.Length} / {RelicKinds.MaxCarried} 件 · 保险 {data.Picker.InsuredCount} / {RelicKinds.MaxInsured}",
+                Ui.InfoText,
+                UiTheme.Caption));
+            loadoutBody.AddChild(loadoutHead);
+
+            if (items.Length == 0)
             {
-                var row = new HBoxContainer();
-                row.AddThemeConstantOverride("separation", 6);
-                Label name = Ui.Text($"[{i + 1}] {CarryTexts.Carried(items[i])}", Ui.InfoText);
-                name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-                row.AddChild(name);
-                Button insure = Ui.Toggle("保险", items[i].Insured, 72);
-                insure.Disabled = !interactive || !data.Picker.CanToggleInsured(i);
-                int index = i;
-                insure.Pressed += () => SupplyInsurePressed?.Invoke(index);
-                row.AddChild(insure);
-                Button remove = Ui.Action("移除", 64);
-                remove.Disabled = !interactive;
-                remove.Pressed += () => SupplyRemovePressed?.Invoke(index);
-                row.AddChild(remove);
-                body.AddChild(row);
+                loadoutBody.AddChild(Ui.Text(
+                    "尚未选择信物，可从左侧点击「带入 1 件」，或直接不带入开局。",
+                    Ui.MutedText,
+                    UiTheme.Caption,
+                    wrap: true));
+            }
+            else
+            {
+                for (int i = 0; i < items.Length; i++)
+                {
+                    var row = new HBoxContainer();
+                    row.AddThemeConstantOverride("separation", 6);
+                    Label name = Ui.Text($"[{i + 1}] {CarryTexts.Carried(items[i])}", Ui.InfoText);
+                    name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                    name.VerticalAlignment = VerticalAlignment.Center;
+                    row.AddChild(name);
+                    Button insure = Ui.Toggle("保险", items[i].Insured, 72);
+                    insure.Disabled = !interactive || !data.Picker.CanToggleInsured(i);
+                    int index = i;
+                    insure.Pressed += () => SupplyInsurePressed?.Invoke(index);
+                    row.AddChild(insure);
+                    Button remove = Ui.Action("移除", 64);
+                    remove.Disabled = !interactive;
+                    remove.Pressed += () => SupplyRemovePressed?.Invoke(index);
+                    row.AddChild(remove);
+                    loadoutBody.AddChild(row);
+                }
             }
         }
 
-        // 即时提示（AC4）：超限或库存不足的原因直接来自 Core；有原因时"开始"不可点。
+        // 即时校验拒绝原因（AC4）：超限或库存不足直接来自 Core，有原因时禁用「开始」。
         string? refusal = data.CarryAllowed ? data.Picker.Refusal(data.Current) : null;
         if (refusal is not null)
         {
-            body.AddChild(Ui.Text($"不能这样带入：{refusal}。", Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true));
+            loadoutBody.AddChild(Ui.Text($"不能这样带入：{refusal}。", Ui.DangerText, UiTheme.BodyFontPx - 1, wrap: true));
         }
 
-        if (data.Feedback.Length > 0)
+        rightCol.AddChild(loadoutCard);
+
+        // 右栏下部：规则摘要卡（按句号拆成条列，方便扫读）。
+        (PanelContainer rulesCard, VBoxContainer rulesBody) = Ui.Panel(PanelTier.Secondary, UiTheme.Space3, UiTheme.Space1);
+        rulesCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        rulesBody.AddChild(Ui.HeadingOnDark("带入与清算规则"));
+        string classicRules = $"每局至多带入 {RelicKinds.MaxCarried} 件，其中至多 {RelicKinds.MaxInsured} 件勾为保险；部署时挂到新落的单位上才生效，挂上即公开。"
+            + "完赛（任何名次）带出带入的与终局挂在你单位上的信物；出局 / 弃赛 / 中途退出只带回保险件。"
+            + $"局终按名次带出补给点，普通信物 {RelicKinds.UncalibratedExchangePrice} 点兑换 1 件，军旗只能局内带出。";
+        string rulesText = data.Rules ?? classicRules;
+        foreach (string sentence in rulesText.Split('。', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            body.AddChild(Ui.Text(data.Feedback, Ui.InfoText, UiTheme.BodyFontPx - 1, wrap: true));
+            rulesBody.AddChild(Ui.Text($"• {sentence}。", Ui.SecondaryMutedText, UiTheme.Caption, wrap: true));
         }
 
-        outer.AddChild(Ui.OrnateDivider(8f));
-        Button start = Ui.Action(!data.CarryAllowed || items.Length == 0 ? "开始（不带入）" : $"开始（带入 {items.Length} 件）");
+        rightCol.AddChild(rulesCard);
+
+        // 4. 底栏：弱化档案路径 + 返回首页 + 主开始按钮。
+        outer.AddChild(Ui.OrnateDivider(6f));
+        var footer = new HBoxContainer();
+        footer.AddThemeConstantOverride("separation", UiTheme.Space2);
+        Label archiveLabel = Ui.Text(archiveNote ?? string.Empty, Ui.MutedText, UiTheme.Caption);
+        archiveLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        archiveLabel.VerticalAlignment = VerticalAlignment.Center;
+        archiveLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        archiveLabel.TooltipText = archiveNote ?? string.Empty;
+        archiveLabel.MouseFilter = Control.MouseFilterEnum.Pass;
+        footer.AddChild(archiveLabel);
+
+        if (data.CanReturn)
+        {
+            Button back = Ui.Action("返回首页", 118);
+            back.Pressed += () => SupplyBackPressed?.Invoke();
+            footer.AddChild(back);
+        }
+
+        Button start = Ui.Action(!data.CarryAllowed || items.Length == 0 ? "开始（不带入）" : $"开始（带入 {items.Length} 件）", 196);
         Ui.Primary(start);
         start.Disabled = refusal is not null || data.Preview;
         start.Pressed += () => SupplyStartPressed?.Invoke();
-        if (data.CanReturn)
+        footer.AddChild(start);
+        outer.AddChild(footer);
+    }
+
+    private static PanelContainer SupplyStatPill(string label, string value, bool accent = false, string? tooltip = null)
+    {
+        (PanelContainer pill, VBoxContainer body) = Ui.Panel(PanelTier.Card, UiTheme.Space2, UiTheme.Space0);
+        pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        if (tooltip is not null)
         {
-            // 返回首页（home-settings 裁决 6）：与「开始」并排，回到新局面板、选择不变；不开局，档案不扣库存、不写在途记录。
-            var actions = new HBoxContainer();
-            actions.AddThemeConstantOverride("separation", 8);
-            Button back = Ui.Action("返回首页", 110);
-            back.Pressed += () => SupplyBackPressed?.Invoke();
-            actions.AddChild(back);
-            start.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            actions.AddChild(start);
-            outer.AddChild(actions);
+            pill.TooltipText = tooltip;
+            pill.MouseFilter = Control.MouseFilterEnum.Pass;
         }
-        else
-        {
-            outer.AddChild(start);
-        }
+
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 5);
+        Label k = Ui.Text(label, Ui.MutedText, UiTheme.Caption);
+        k.VerticalAlignment = VerticalAlignment.Center;
+        Label v = Ui.Text(value, accent ? Ui.Accent : Ui.InfoText, UiTheme.BodyFontPx);
+        v.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+        v.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(k);
+        row.AddChild(v);
+        body.AddChild(row);
+        return pill;
     }
 
     /// <summary>确认带入之后：撤掉带入面板，恢复对局面板。</summary>
     public void HideSupply()
     {
+        if (_supplyOverlay is not null)
+        {
+            _supplyOverlay.Visible = false;
+        }
+
         if (_supplyPanel is not null)
         {
             _supplyPanel.Visible = false;
         }
 
+        _selectedSupplySlot = null;
         _root.Visible = true;
     }
 

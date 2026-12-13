@@ -348,7 +348,7 @@ public sealed partial class GameRoot
         OnSupplyBack();
         RefreshViews();
         bool back = Selecting && !Supplying && _hud.MapSelectOpen && !_hud.SupplyOpen && _select!.CurrentId == id && _select.Mode == mode && _select.Difficulty == difficulty
-            && _carryStore is null && _session.Match.Map.Id == id;
+            && _pendingSeat is null && _seatPick.Enabled && _carryStore is null && _session.Match.Map.Id == id;
         return ($"开始进带入面板（内存示例档案）{(supplied ? "已显示" : "没显示")}，点「返回首页」→ 回到 {_select!.CurrentId}", supplied && back);
     }
 }

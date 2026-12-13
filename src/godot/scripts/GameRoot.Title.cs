@@ -1,4 +1,7 @@
 using Godot;
+using Siege.Presentation.Camera;
+using Siege.Presentation.MapSelect;
+using Siege.Presentation.Visibility;
 
 namespace Siege.Godot;
 
@@ -47,10 +50,22 @@ public sealed partial class GameRoot
         _hud.TitleQuitPressed += () => GetTree().Quit();
     }
 
+    /// <summary>主标题页专用：以完整浮空岛地形（无棋子、无占位、无出生区高亮）搭建风景背景并切到近景构图。</summary>
+    private void BuildTitleBackdrop()
+    {
+        _board.Build(MapPreviewInfo.TitleBackdrop(DefaultBoardView.From(_session.World.Public)), _session.ZoneOwners);
+        _titleOrbitAngle = 0f;
+        SyncAspect();
+        float titleDistance = Mathf.Clamp(20f, _board.Rig.Nearest, _board.Rig.Farthest);
+        _board.Rig.Set(new CameraPose(_board.Rig.Bounds.CenterX - 2.0f, _board.Rig.Bounds.CenterZ, titleDistance));
+        ApplyCamera("主标题巡航");
+    }
+
     private void OnTitleNewGame()
     {
         _titleOpen = false;
         _hud.HideTitle();
+        _board.Build(MapPreviewInfo.Backdrop(_session.World.Board()), _session.ZoneOwners);
         _board.Rig.Home(_board.Rig.Bounds.CenterX, _board.Rig.Bounds.CenterZ);
         ApplyCamera("进入选图");
         _dirty = true;
@@ -65,6 +80,7 @@ public sealed partial class GameRoot
 
         _titleOpen = true;
         _hud.SetMapSelectVisible(false);
+        BuildTitleBackdrop();
         _dirty = true;
     }
 
@@ -92,30 +108,18 @@ public sealed partial class GameRoot
     private void StepTitleBackdrop(double delta)
     {
         SyncAspect();
-        if (_board.Streaming)
+        if (!_shotTitle && delta > 0d)
         {
-            if (!_shotTitle && delta > 0d)
-            {
-                _titleOrbitAngle += (float)delta * 0.14f;
-                float panX = Mathf.Cos(_titleOrbitAngle) * 0.14f;
-                float panZ = Mathf.Sin(_titleOrbitAngle * 0.65f) * 0.09f;
-                _board.Rig.Pan(panX, panZ, (float)delta);
-            }
-
-            ApplyCamera("主标题巡航");
-            if (_board.UpdateStreaming())
-            {
-                _dirty = true;
-            }
+            _titleOrbitAngle += (float)delta * 0.14f;
+            float panX = Mathf.Cos(_titleOrbitAngle) * 0.10f;
+            float panZ = Mathf.Sin(_titleOrbitAngle * 0.65f) * 0.08f;
+            _board.Rig.Pan(panX, panZ, (float)delta);
         }
-        else
-        {
-            if (!_board.Rig.FitsOneScreen && !_board.Rig.IsOverview)
-            {
-                _board.Rig.ToggleOverview();
-            }
 
-            ApplyCamera("主标题预览");
+        ApplyCamera("主标题巡航");
+        if (_board.Streaming && _board.UpdateStreaming())
+        {
+            _dirty = true;
         }
 
         if (_dirty)

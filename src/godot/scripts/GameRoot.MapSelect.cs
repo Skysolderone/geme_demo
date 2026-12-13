@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
 using Siege.Core.Ai;
 using Siege.Core.Board;
 using Siege.Core.Board.Maps;
+using Siege.Core.PieceRelics;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Text;
 using Siege.Presentation.Visibility;
@@ -21,6 +23,10 @@ public sealed partial class GameRoot
     /// <summary>最近一次点「开始」时确认的选择（home-settings 裁决 6：带入面板「返回首页」按它重开新局面板）；从未经首页开局时为 <c>null</c>。</summary>
     private MapSelectModel? _homeChoice;
     private MapData? _previewMap;
+    private ImageTexture? _previewTexture;
+    private string _previewTextureId = string.Empty;
+    private readonly SeatPickModel _seatPick = new();
+    private int? _pendingSeat;
     private ulong _matchSeed;
     private int _rounds;
     private int? _cellLimit;
@@ -75,6 +81,7 @@ public sealed partial class GameRoot
     private void ReenterMapSelect()
     {
         _select = MapSelectModel.Reopen(_homeChoice!);
+        _pendingSeat = null;
         _session = PreviewSession();
         _select.Accept();
         _board.Build(MapPreviewInfo.Backdrop(_session.World.Board()), _session.ZoneOwners);
@@ -88,6 +95,7 @@ public sealed partial class GameRoot
         MapData map = MapCatalog.Resolve(_select!.CurrentId);
         MatchSession preview = MatchSession.Create(map, _matchSeed, map.MaxPlayers, 1, AiDifficulty.Standard, _cellLimit);
         _previewMap = map;
+        _seatPick.Bind(preview.World.Board());
         return preview;
     }
 
@@ -97,6 +105,21 @@ public sealed partial class GameRoot
         _hud.MapRerollPressed += () => OnSelectionChanged(_select?.Reroll(NewMapSeed()));
         _hud.MapStartPressed += StartMatch;
         _hud.MapPlayersPicked += players => OnSelectionChanged(_select?.SelectPlayers(players));   // 人数是标识的一部分：变了即重解析、重搭预览
+        _hud.MapPreviewHovered += cell =>
+        {
+            _seatPick.SetHover(cell);
+            _dirty = true;
+        };
+        _hud.MapPreviewClicked += cell =>
+        {
+            _seatPick.PickCell(cell);
+            _dirty = true;
+        };
+        _hud.MapSeatPicked += zone =>
+        {
+            _seatPick.PickZone(zone);
+            _dirty = true;
+        };
         _hud.MapDifficultyPicked += difficulty =>
         {
             _select?.SelectDifficulty(difficulty);
@@ -243,6 +266,16 @@ public sealed partial class GameRoot
             OnSelectionChanged(model.CurrentId != before);
             ok &= model.CurrentId == _selectEntryId && _session.Match.Map.Id == _selectEntryId;
         }
+        else if (step == 6)
+        {
+            SeatOption second = _seatPick.Seats[1];
+            what = $"在右侧海图点选 2 号出生点（{second.Center.ToNotation()}）";
+            _hud.ClickSeatPreview(_hud.SeatPreviewPixelOf(second.Center));
+            RefreshViews();
+            SimulSession emptyCarryProbe = SimulSession.Start(_previewMap!, _matchSeed, second.Zone, carry: RelicLoadout.Empty, drawAll: 0, roundCap: null, carrySlots: ImmutableArray<int?>.Empty);
+            bool emptyCarryOk = emptyCarryProbe.Round == 1 && emptyCarryProbe.MyCarry.Count == 0 && emptyCarryProbe.ZoneOwners.TryGetValue(second.Zone, out PlayerId owner) && owner == emptyCarryProbe.Me;
+            ok = _hud.MapPreviewVisible && _seatPick.PickedZone == second.Zone && _hud.MapStartText == _seatPick.StartText && emptyCarryOk;
+        }
         else if (step >= HomeCheckBase && step < HomeCheckBase + HomeCheckSteps)
         {
             (what, ok) = SelfCheckHome(step - HomeCheckBase);
@@ -252,12 +285,10 @@ public sealed partial class GameRoot
             what = $"开始（棋盘节点 {boardNodes} / 进入时 {_selectEntryBoardNodes}，游离节点 {orphans} / 进入时 {_selectEntryOrphans}）";
             StartMatch();
             RefreshViews();
-            int themeLabels = _session.World.Board().Placeholders.Count(p => !p.Expanded && p.ThemeName is not null);
-            int afterStart = CountNodes(_board);
-            what += $"，建局后棋盘节点 {afterStart} = 进入时 + 主题名 {themeLabels}，全局预览 {(_board.Rig.IsOverview ? "开" : "关")}";
-            ok = !Selecting && _session.AwaitingZone && _session.Match.Map.Id == _selectEntryId && _board.Rig.IsOverview == _board.Rig.OverviewAvailable && !_hud.MapSelectOpen
-                && _session.Match.Players.Length == _session.Match.Map.MaxPlayers
-                && boardNodes == _selectEntryBoardNodes && orphans == _selectEntryOrphans && afterStart == _selectEntryBoardNodes + themeLabels;
+            what += $"，直入同时部署第 {_simul?.Round ?? 0} 回合，海图预览 {(_hud.MapPreviewVisible ? "残留" : "已撤")}";
+            ok = !Selecting && _simul is not null && _simul.Round == 1 && _simul.Map.Id == _selectEntryId && !_hud.MapSelectOpen && !_hud.MapPreviewVisible
+                && _simul.Seats.Length == _simul.Map.MaxPlayers
+                && boardNodes == _selectEntryBoardNodes && orphans == _selectEntryOrphans;
         }
 
         string shown = Selecting ? $"{_select!.CurrentId}（{PreviewInfo()}；全局预览 {(_board.Rig.IsOverview ? "开" : "关")}）"
@@ -272,7 +303,7 @@ public sealed partial class GameRoot
         }
     }
 
-    private const int HomeCheckBase = 6;
+    private const int HomeCheckBase = 7;
     private const int HomeCheckSteps = 4;
 
     /// <summary>
@@ -308,7 +339,41 @@ public sealed partial class GameRoot
     private string PreviewInfo() => MapPreviewInfo.Of(_session.World.Board());
 
     /// <summary>
-    /// 点"开始"：按视图模型确认的标识建真正的对局（人数 = 地图人数），进入插旗；相机保持全局预览（map-expand-25 D9：整座岛一屏看全，锁定后开局对准自己的平台时退出预览）。
+    /// 选图面板右侧的高清手绘浮空岛海图：按当前预览地图标识缓存，标识变了才重绘（避免逐帧重绘）。
+    /// </summary>
+    private Texture2D? PreviewTexture()
+    {
+        if (!_seatPick.Enabled)
+        {
+            return null;
+        }
+
+        string id = _session.Match.Map.Id;
+        if (_previewTexture is null || _previewTextureId != id)
+        {
+            DefaultBoardView full = DefaultBoardView.From(_session.World.Public);
+            _previewTexture = Minimap.BuildTerrain(full, cellPx: 20);
+            _previewTextureId = id;
+        }
+
+        return _previewTexture;
+    }
+
+    /// <summary>若在选图海图上已选好出生座位且不再处于带入阶段，直接锁定座位并开局进入第 1 回合（跳过 3D 空线框选座）。</summary>
+    private bool ApplyPendingSeat()
+    {
+        if (_pendingSeat is not { } zone || Supplying || !_simulMode)
+        {
+            return false;
+        }
+
+        _pendingSeat = null;
+        StartSimul(zone);
+        return true;
+    }
+
+    /// <summary>
+    /// 点"开始"：按视图模型确认的标识与海图选好的出生座位建局；无带入界面时直接进第 1 回合。
     /// </summary>
     private void StartMatch()
     {
@@ -324,18 +389,29 @@ public sealed partial class GameRoot
         }
 
         _difficulty = _select.Difficulty;
-        _simulMode = true;   // 唯一玩法同时部署：显示座位点选后由 GameRoot.Simul 开局
+        _simulMode = true;   // 唯一玩法同时部署
+        _pendingSeat = _seatPick.PickedZone;
+        _seatPick.Bind(null);
+        _previewTexture = null;
+        _previewTextureId = string.Empty;
         _session = MatchSession.Create(_previewMap, _matchSeed, _previewMap.MaxPlayers, 1, _difficulty, _cellLimit);
         _homeChoice = _select;
         RememberChoice(_homeChoice);   // home-settings 裁决 10：有设置文件时（有人值守）记住这次选择，下次进首页作初值
         _select = null;
         ResolveCarryStore();   // home-settings 裁决 9：带入带出开关从这一次点「开始」起生效（命令行优先）
-        BeginSupply(_previewMap, _simulMode);   // 带入带出开启时：新局之后、插旗之前进补给阶段（本会话留作未插旗的预览，确认后按所选带入重建）；新玩法在选座之前（simul-c C3 / N1）
-        _board.Build(_session.World.Board(), _session.ZoneOwners);
-        EnterOverviewForPlanting();
+        BeginSupply(_previewMap, _simulMode);   // 带入带出开启时：新局之后、进第 1 回合之前进补给阶段（确认后按所选出生座位直接开局）
+        if (!ApplyPendingSeat())
+        {
+            _board.Build(Supplying ? DefaultBoardView.From(_session.World.Public) : _session.World.Board(), _session.ZoneOwners);
+            EnterOverviewForPlanting();
+        }
 
         ApplyCamera("新局确认");
         _hud.HideMapSelect();
+        if (Supplying)
+        {
+            RefreshSupply();
+        }
         _hud.CameraHintVisible = !_board.Rig.FitsOneScreen;
         _dirty = true;
         GD.Print($"[siege] 地图 {id}，对局种子 {_matchSeed}，你是 {Labels.Player(_session.Me)}，{DifficultyText()}{(_autoDemo ? $"，自动演示模式（{(_rounds == 0 ? "跑到终局" : $"跑满 {_rounds} 个大回合停止")}）" : string.Empty)}");

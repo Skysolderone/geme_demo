@@ -43,7 +43,7 @@ public static class HomePanelText
 
     /// <summary>顶部一行说明。</summary>
     public static string Intro(GameMode mode) =>
-        "紧凑浮空岛：开局后各自盲选出生座位；全员同时部署，全部完成后结算本回合。";
+        "紧凑浮空岛：在右侧海图点选出生座位后即可开始；全员同时部署，全部完成后结算本回合。";
 
     /// <summary>顶部一行兼容重载。</summary>
     public static string Intro(GameMode mode, MapTier _) => Intro(mode);

@@ -101,4 +101,12 @@ public sealed class CarryPicker
         };
         return new RelicLoadout([.. toggled]).ShapeRefusal() is null;
     }
+
+    /// <summary>库存全为 0 且补给点不足兑换任一普通信物：带入面板无任何可执行操作，可直接跳过并以空清单开局。</summary>
+    public static bool CanSkipSupply(RelicProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.Points < RelicKinds.UncalibratedExchangePrice
+            && RelicKinds.Order.All(k => profile.StockOf(k) == 0);
+    }
 }

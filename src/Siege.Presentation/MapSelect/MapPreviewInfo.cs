@@ -23,6 +23,34 @@ public static class MapPreviewInfo
         return board.Placeholders.IsDefaultOrEmpty ? board : board with { Placeholders = [.. board.Placeholders.Select(p => p with { Theme = null })] };
     }
 
+    /// <summary>
+    /// 独立主标题页背景用的完整浮空岛视图：保留全部地形、水系、高台、桥梁、林地与装饰，去掉未插旗占位、出生区高亮、棋子与信物标记，
+    /// 台面边框统一改为中性公共风格，只作明快的手绘 3D 浮空岛风光漫游背景。
+    /// </summary>
+    public static DefaultBoardView TitleBackdrop(DefaultBoardView full)
+    {
+        ArgumentNullException.ThrowIfNull(full);
+        return full with
+        {
+            Cells =
+            [
+                .. full.Cells.Select(c => c with
+                {
+                    BirthZone = null,
+                    Occupant = null,
+                    Relic = RelicMarker.None,
+                    RelicKind = null,
+                    RelicInsured = false,
+                    LifeForbiddenBy = null,
+                    Forbidden = null,
+                }),
+            ],
+            Boards = full.Boards.IsDefault ? [] : [.. full.Boards.Select(b => b with { Kind = BoardPlateKind.Public })],
+            Placeholders = [],
+            NeutralPlates = [],
+        };
+    }
+
     /// <summary>一行说明。</summary>
     public static string Of(DefaultBoardView board)
     {

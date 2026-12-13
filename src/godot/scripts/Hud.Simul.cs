@@ -143,7 +143,7 @@ public sealed partial class Hud
     }
 
     /// <summary>
-    /// 选座阶段（新玩法开局之前，D6）：现有刷新照常画盘面与座位，这里把中央说明与副标题换成新玩法版——不出现经典规则的终局说明。
+    /// 选座阶段（仅命令行跳过选图页进入时显示）：用滚动容器包裹说明，避免文本溢出边框。
     /// 在现有 <see cref="Refresh"/> 之后调用。
     /// </summary>
     public void RefreshSimulPickSeat()
@@ -152,16 +152,26 @@ public sealed partial class Hud
         _turnSubtitle.Text = SimulTexts.PickSeat;
         Ui.Clear(_centerBody);
         _recruitBar.Visible = false;
-        Ui.Anchor(_centerPanel, 0f, 0f, 14f, 160f, 392f, CameraHintVisible ? 520f : 470f);
+        Ui.Anchor(_centerPanel, 0f, 0f, 14f, 160f, 412f, 540f);
         _centerBody.AddChild(Ui.Heading(SimulTexts.PickSeatTitle));
-        _centerBody.AddChild(Ui.Text(SimulTexts.PickSeat, Ui.InfoText, wrap: true));
-        _centerBody.AddChild(Ui.Text(SimulTexts.PickSeatDetail, Ui.InfoText, wrap: true));
-        _centerBody.AddChild(Ui.Text(Labels.SimulIntro, Ui.MutedText, wrap: true));
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        var textCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        textCol.AddThemeConstantOverride("separation", UiTheme.Space2);
+        textCol.AddChild(Ui.Text(SimulTexts.PickSeat, Ui.InfoText, wrap: true));
+        textCol.AddChild(Ui.Text(SimulTexts.PickSeatDetail, Ui.InfoText, wrap: true));
+        textCol.AddChild(Ui.Text(Labels.SimulIntro, Ui.MutedText, wrap: true));
         if (CameraHintVisible)
         {
-            _centerBody.AddChild(Ui.Text(SimulTexts.CameraHint, Ui.MutedText, wrap: true));
+            textCol.AddChild(Ui.Text(SimulTexts.CameraHint, Ui.MutedText, wrap: true));
         }
 
+        scroll.AddChild(textCol);
+        _centerBody.AddChild(scroll);
         _centerPanel.Visible = true;
     }
 

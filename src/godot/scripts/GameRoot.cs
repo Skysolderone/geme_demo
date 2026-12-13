@@ -479,8 +479,20 @@ public sealed partial class GameRoot : Node3D
 
         _board = new BoardView { Name = "Board" };
         AddChild(_board);
-        // 停在新局界面时背景占位不带主题名（link-map-terrain Q5），插旗阶段才显示。
-        _board.Build(Selecting ? MapPreviewInfo.Backdrop(_session.World.Board()) : _session.World.Board(), _session.ZoneOwners);
+        _titleOpen = _shotTitle || (Selecting && _attended && !mapSelect && mapId is null && _homeArrived is null);
+        if (_titleOpen)
+        {
+            BuildTitleBackdrop();
+        }
+        else
+        {
+            // 停在新局界面时背景占位不带主题名（link-map-terrain Q5），插旗阶段才显示；带入阶段直接铺完整 3D 岛屿地形作背景。
+            _board.Build(
+                Selecting ? MapPreviewInfo.Backdrop(_session.World.Board())
+                : Supplying ? DefaultBoardView.From(_session.World.Public)
+                : _session.World.Board(),
+                _session.ZoneOwners);
+        }
         if (!Selecting && !Unattended && !RevealPreviewing)
         {
             EnterOverviewForPlanting();   // --map= 直接开局（有人值守）：插旗阶段同样以整岛取景（D9）；无人值守的自检 / 截图与揭示预览的取景不变
@@ -505,7 +517,6 @@ public sealed partial class GameRoot : Node3D
         ConnectSettings();
         ConnectMenu();
         ConnectTitleAndCodex();
-        _titleOpen = _shotTitle || (Selecting && _attended && !mapSelect && mapId is null && _homeArrived is null);
         ShowCarryPreview();
         if (_settingsShot)
         {
@@ -1120,6 +1131,20 @@ public sealed partial class GameRoot : Node3D
             return;
         }
 
+        if (Selecting && _titleOpen)
+        {
+            _minimap.Visible = false;
+            _hud.ShowTitle(VersionText(), _homeProfileLine, SettingsViewNow().LastChoiceSummary);
+            return;
+        }
+
+        if (Supplying)
+        {
+            _minimap.Visible = false;
+            RefreshSupply();
+            return;
+        }
+
         ShowMask mask = ShownMask();
         _board.Refresh(_session.World, _layers.Active, _layers.Reading, _layers.Treatment, LibertyThresholds.Default, _flash, _hover, mask, GridRange());
         _hud.SetHoverReadout(HoverReadout.Of(_hover, _session.World.Board())); // life-shape 3.4：盘面变了（如新成活形），悬停格的禁入读数随之刷新
@@ -1131,21 +1156,9 @@ public sealed partial class GameRoot : Node3D
 
         if (Selecting)
         {
-            if (_titleOpen)
-            {
-                _hud.ShowTitle(VersionText(), _homeProfileLine, SettingsViewNow().LastChoiceSummary);
-                return;
-            }
-
             _hud.HideTitle();
             DefaultBoardView home = _session.World.Board();
-            _hud.ShowMapSelect(_select!, HomePanelText.MapLine(home), HomePanelText.MapDetail(home), _homeProfileLine);
-            return;
-        }
-
-        if (Supplying)
-        {
-            RefreshSupply();
+            _hud.ShowMapSelect(_select!, HomePanelText.MapLine(home), HomePanelText.MapDetail(home), _homeProfileLine, PreviewTexture(), _seatPick);
             return;
         }
 

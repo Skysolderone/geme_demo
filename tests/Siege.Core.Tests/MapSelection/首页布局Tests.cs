@@ -122,4 +122,35 @@ public class 首页布局Tests
         Assert.StartsWith(HomePanelText.MapLine(compact) + "。", HomePanelText.MapDetail(compact), StringComparison.Ordinal);
         Assert.Contains(Labels.SeatLayout, HomePanelText.MapDetail(compact), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void 主标题背景展示完整浮空岛地形且不含线框占位()
+    {
+        MapData map = MapCatalog.Resolve("link:1:4");
+        MatchFlow match = MatchFlow.CreateUnvalidated(
+            map, TestMaps.Seed, [.. Enumerable.Range(0, map.MaxPlayers).Select(i => new PlayerId(i))],
+            MatchOptions.Immediate with { ContentSet = ContentSet.V1 });
+
+        DefaultBoardView full = DefaultBoardView.From(match.PublicWorldOf());
+        DefaultBoardView backdrop = MapPreviewInfo.TitleBackdrop(full);
+
+        Assert.NotEmpty(backdrop.Cells);
+        Assert.Equal(full.Cells.Length, backdrop.Cells.Length);
+        Assert.Empty(backdrop.Placeholders);
+        Assert.Empty(backdrop.NeutralPlates);
+        Assert.All(backdrop.Cells, cell =>
+        {
+            Assert.Null(cell.BirthZone);
+            Assert.Null(cell.Occupant);
+            Assert.Equal(RelicMarker.None, cell.Relic);
+            Assert.Null(cell.RelicKind);
+            Assert.False(cell.RelicInsured);
+            Assert.Null(cell.LifeForbiddenBy);
+        });
+        Assert.NotEmpty(backdrop.Boards);
+        Assert.All(backdrop.Boards, plate => Assert.Equal(BoardPlateKind.Public, plate.Kind));
+
+        DefaultBoardView selectBackdrop = Preview("link:1:4");
+        Assert.NotEmpty(selectBackdrop.Placeholders);
+    }
 }

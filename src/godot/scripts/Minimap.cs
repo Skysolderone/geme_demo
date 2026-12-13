@@ -108,16 +108,17 @@ public sealed partial class Minimap : Control
     private const int CartographyCellPx = 8;
 
     /// <summary>
-    /// 连续双线性水彩手绘海图底图（每格 <see cref="CartographyCellPx"/>×<see cref="CartographyCellPx"/> 像素，含圆润海湾墨线、浅水外晕、自然流动的河道与生态区以及阶梯等高线）：
-    /// 小地图与新局面板大图共用同一张位图（行朝向由 <see cref="BoardGeometry.MinimapImageRow"/> 唯一决定）。
+    /// 连续双线性水彩手绘海图底图（每格 <paramref name="cellPx"/>×<paramref name="cellPx"/> 像素，含圆润海湾墨线、浅水外晕、自然流动的河道与生态区以及阶梯等高线）：
+    /// 小地图与选图海图共用同一份水彩绘制（行朝向由 <see cref="BoardGeometry.MinimapImageRow"/> 唯一决定）。
     /// </summary>
-    public static ImageTexture BuildTerrain(DefaultBoardView board)
+    public static ImageTexture BuildTerrain(DefaultBoardView board, int cellPx = CartographyCellPx)
     {
         ArgumentNullException.ThrowIfNull(board);
+        int step = Math.Max(4, cellPx);
         int cols = board.Width;
         int rows = board.Height;
-        int imgW = cols * CartographyCellPx;
-        int imgH = rows * CartographyCellPx;
+        int imgW = cols * step;
+        int imgH = rows * step;
         var image = Image.CreateEmpty(imgW, imgH, false, Image.Format.Rgba8);
 
         var inIsland = new bool[cols, rows];
@@ -205,27 +206,29 @@ public sealed partial class Minimap : Control
         for (int cy = 0; cy < rows; cy++)
         {
             int imgRow = BoardGeometry.MinimapImageRow(cy, rows);
-            int y0 = imgRow * CartographyCellPx;
+            int y0 = imgRow * step;
             for (int cx = 0; cx < cols; cx++)
             {
-                int x0 = cx * CartographyCellPx;
+                int x0 = cx * step;
                 bool hasBridge = bridged[cx, cy];
                 bool isForest = inIsland[cx, cy] && playable[cx, cy] && surfaceAt[cx, cy] == Surface.Forest;
                 float edgeBorderX = Math.Min(cx, cols - 1 - cx);
                 float edgeBorderY = Math.Min(cy, rows - 1 - cy);
                 float edgeBorder = Math.Min(edgeBorderX, edgeBorderY);
 
-                for (int py = 0; py < CartographyCellPx; py++)
+                for (int py = 0; py < step; py++)
                 {
                     int gy = y0 + py;
-                    float fy = 0.5f - ((py + 0.5f) / CartographyCellPx);
+                    int bpy = (py * CartographyCellPx) / step;
+                    float fy = 0.5f - ((py + 0.5f) / step);
                     int sy = fy >= 0f ? 1 : -1;
                     float ty = Math.Abs(fy);
 
-                    for (int px = 0; px < CartographyCellPx; px++)
+                    for (int px = 0; px < step; px++)
                     {
                         int gx = x0 + px;
-                        float fx = ((px + 0.5f) / CartographyCellPx) - 0.5f;
+                        int bpx = (px * CartographyCellPx) / step;
+                        float fx = ((px + 0.5f) / step) - 0.5f;
                         int sx = fx >= 0f ? 1 : -1;
                         float tx = Math.Abs(fx);
 
@@ -266,7 +269,7 @@ public sealed partial class Minimap : Control
                                 : !inIsland[cx, cy] && coastDist[cx, cy] == 2 ? 0.14f
                                 : 0f;
                             outColor = seaParchment.Lerp(seaHalo, Math.Clamp(Math.Max(halo * 0.72f, distBoost), 0f, 1f));
-                            if (py == 3 && px is >= 2 and <= 5 && ((cx * 3 + cy * 5) & 7) == 0 && coastDist[cx, cy] >= 2)
+                            if (bpy == 3 && bpx is >= 2 and <= 5 && ((cx * 3 + cy * 5) & 7) == 0 && coastDist[cx, cy] >= 2)
                             {
                                 outColor = outColor.Lightened(0.03f);
                             }
@@ -301,12 +304,12 @@ public sealed partial class Minimap : Control
                                 landColor = landColor.Lerp(beachSand, beachT * 0.48f);
                             }
 
-                            if (isForest && !hasBridge && px is >= 2 and <= 5 && py is >= 2 and <= 5)
+                            if (isForest && !hasBridge && bpx is >= 2 and <= 5 && bpy is >= 2 and <= 5)
                             {
-                                int d2 = ((px - 3) * (px - 3)) + ((py - 3) * (py - 3));
+                                int d2 = ((bpx - 3) * (bpx - 3)) + ((bpy - 3) * (bpy - 3));
                                 if (d2 <= 3)
                                 {
-                                    landColor = px <= 3 && py <= 3 ? landColor.Lightened(0.08f) : landColor.Darkened(0.16f);
+                                    landColor = bpx <= 3 && bpy <= 3 ? landColor.Lightened(0.08f) : landColor.Darkened(0.16f);
                                 }
                             }
 
@@ -330,12 +333,12 @@ public sealed partial class Minimap : Control
                             // 河流与木桥：平滑曲线河道，桥梁带暖木板纹理。
                             if (hasBridge)
                             {
-                                outColor = (py is 2 or 5 || px == 0 || px == CartographyCellPx - 1) ? bridgeSeam : bridgeColor;
+                                outColor = (bpy is 2 or 5 || bpx == 0 || bpx == CartographyCellPx - 1) ? bridgeSeam : bridgeColor;
                             }
                             else if (riverField >= 0.48f)
                             {
                                 outColor = riverWater;
-                                if (py == 3 && px is >= 2 and <= 5)
+                                if (bpy == 3 && bpx is >= 2 and <= 5)
                                 {
                                     outColor = outColor.Lerp(riverRipple, 0.35f);
                                 }

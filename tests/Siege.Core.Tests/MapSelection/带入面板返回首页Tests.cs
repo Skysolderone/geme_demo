@@ -1,5 +1,7 @@
 using Siege.Core.Ai;
 using Siege.Core.Board;
+using Siege.Core.PieceRelics;
+using Siege.Presentation.Hud;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Text;
 
@@ -55,5 +57,15 @@ public class 带入面板返回首页Tests
     {
         var open = new MapSelectModel(5UL);
         Assert.Throws<InvalidOperationException>(() => MapSelectModel.Reopen(open));
+    }
+
+    [Fact]
+    public void 无库存且不足兑换时可跳过带入面板()
+    {
+        Assert.True(CarryPicker.CanSkipSupply(RelicProfile.Empty));
+        Assert.True(CarryPicker.CanSkipSupply(RelicProfile.Empty with { Points = RelicKinds.UncalibratedExchangePrice - 1 }));
+        Assert.False(CarryPicker.CanSkipSupply(RelicProfile.Empty with { Points = RelicKinds.UncalibratedExchangePrice }));
+        Assert.False(CarryPicker.CanSkipSupply(RelicProfile.New));
+        Assert.False(CarryPicker.CanSkipSupply(RelicProfile.Empty.WithStock(RelicKind.Banner, 1)));
     }
 }

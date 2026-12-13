@@ -173,13 +173,16 @@ public sealed partial class GameRoot
             }
 
             _simulCarry = mine;
-            _simulCarrySlots = _supplySimul && _simulSlots.Count == mine.Count ? _simulSlots.ExplicitSlots : null;
+            _simulCarrySlots = _supplySimul && mine.Count > 0 && _simulSlots.Count == mine.Count ? _simulSlots.ExplicitSlots : null;
         }
 
         _supplyMap = null;
         _supplyData = null;
         _hud.HideSupply();
-        _board.Build(_session.World.Board(), _session.ZoneOwners);
+        if (!ApplyPendingSeat())
+        {
+            _board.Build(_session.World.Board(), _session.ZoneOwners);
+        }
 
         _dirty = true;
         GD.Print(_simulCarry is null

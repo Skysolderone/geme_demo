@@ -159,11 +159,38 @@ public sealed partial class GameRoot
             return false;
         }
 
-        if (_carryStore.SettleAbandoned() is { } abandoned)
+        RelicInFlight? abandoned = _carryStore.SettleAbandoned();
+        if (abandoned is { } settled)
         {
-            CarriedRelic[] returned = [.. abandoned.Carried.Where(c => c.Insured)];
-            string back = returned.Length == 0 ? "没有保险件" : $"保险件 {string.Join("、", returned.Select(c => CarryTexts.Relic(c.Kind)))} 已归还";
-            _supplyNotices.Add($"上一局中途退出：{back}，其余带入件丢失，补给点不变。");
+            if (settled.Carried.IsEmpty)
+            {
+                _supplyNotices.Add("上一局中途退出：未带入信物，库存与补给点不变。");
+            }
+            else
+            {
+                CarriedRelic[] returned = [.. settled.Carried.Where(c => c.Insured)];
+                string back = returned.Length == 0 ? "没有保险件" : $"保险件 {string.Join("、", returned.Select(c => CarryTexts.Relic(c.Kind)))} 已归还";
+                _supplyNotices.Add($"上一局中途退出：{back}，其余带入件丢失，补给点不变。");
+            }
+        }
+
+        if ((abandoned is null || abandoned.Carried.IsEmpty) && !_simulCheck && load.Status == RelicProfileLoadStatus.Loaded && CarryPicker.CanSkipSupply(_carryStore.Current))
+        {
+            if (simul)
+            {
+                _simulCarry = RelicLoadout.Empty;
+                _simulCarrySlots = null;
+                GD.Print($"[carry] 库存为空且补给点不足兑换，已跳过带入面板，新玩法以不带入直接开局（档案 {_carryStore.FilePath}）");
+            }
+            else
+            {
+                _session = MatchSession.Create(map, _matchSeed, map.MaxPlayers, 1, _difficulty, _cellLimit, carryInOut: true, carry: RelicLoadout.Empty);
+                _session.BeginCarry(_carryStore, $"{_matchSeed:X16}-{Stopwatch.GetTimestamp():X}");
+                GetTree().AutoAcceptQuit = false;
+                GD.Print($"[carry] 库存为空且补给点不足兑换，已跳过带入面板，经典模式以不带入直接开局（档案 {_carryStore.FilePath}）");
+            }
+
+            return false;
         }
 
         _supplyMap = map;
@@ -344,7 +371,10 @@ public sealed partial class GameRoot
         _supplyMap = null;
         _supplyData = null;
         _hud.HideSupply();
-        _board.Build(_session.World.Board(), _session.ZoneOwners);
+        if (!ApplyPendingSeat())
+        {
+            _board.Build(_session.World.Board(), _session.ZoneOwners);
+        }
 
         _dirty = true;
         GD.Print(_session.CarryStore is null ? "[carry] 本局关闭带入带出。" : $"[carry] 开局{CarryTexts.Loadout(_session.MyCarry)}；{CarryTexts.Stock(_carryStore.Current)}");
