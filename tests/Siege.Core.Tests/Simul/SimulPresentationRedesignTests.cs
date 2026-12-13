@@ -163,6 +163,8 @@ public sealed class SimulPresentationRedesignTests
         Assert.Equal(SimulPhaseKind.Resonance, director.State.Phase);
         Assert.NotNull(director.State.ActiveResonance);
         Assert.True(director.State.ResonancePermille > 0);
+        Assert.Equal("resonance", director.State.CameraFocusKey);
+        Assert.NotEmpty(director.State.CameraFocusCoords);
         Assert.Contains(SimulShowCue.TerraformApply, cues);
         Assert.Contains(SimulShowCue.FieldResonance, cues);
         Assert.Contains(director.State.ActiveFieldOverlay.Lines, l => l.Kind == SimulLineKind.CrossfireCorridor);
@@ -203,6 +205,8 @@ public sealed class SimulPresentationRedesignTests
         ImmutableArray<SimulShowCue> cues = director.Advance(plan.CaptureStartMs + 100);
         Assert.Equal(SimulPhaseKind.Capture, director.State.Phase);
         Assert.NotNull(director.State.CollapsingFields);
+        Assert.Equal("capture:0", director.State.CameraFocusKey);
+        Assert.NotEmpty(director.State.CameraFocusCoords);
         Assert.Contains(SimulShowCue.FieldCollapse, cues);
 
         director.Advance(plan.CaptureEndMs - director.ElapsedMs + 1);
@@ -225,5 +229,23 @@ public sealed class SimulPresentationRedesignTests
         ImmutableArray<string> lines = SimulTexts.BlueprintSummaryLines(diff);
         Assert.Contains(lines, s => s.Contains("交叉火廊", StringComparison.Ordinal) && s.Contains("C4–F4", StringComparison.Ordinal));
         Assert.Equal(beforeSerialized, flow.Board.Serialize());
+    }
+
+    [Fact]
+    public void 结算演出提示文案含操作说明且不含禁用词()
+    {
+        string[] texts =
+        [
+            SimulTexts.ShowControlsHint,
+            SimulTexts.ShowTurnSubtitle,
+            SimulTexts.ShowRoundHeader(3, SimulPhaseKind.Placement),
+            SimulTexts.ShowRoundHeader(3, SimulPhaseKind.Conflict),
+        ];
+
+        Assert.All(texts, t => Assert.False(string.IsNullOrWhiteSpace(t)));
+        foreach (string bad in new[] { "棋盘", "棋子", "大回合" })
+        {
+            Assert.All(texts, t => Assert.DoesNotContain(bad, t, StringComparison.Ordinal));
+        }
     }
 }

@@ -20,7 +20,10 @@ public sealed partial class Hud
     public event Action? SimulShowSummaryInteractPressed;
 
     private Control? _simulShowLayer;
+    private PanelContainer? _simulShowBannerPanel;
     private Label? _simulShowPhaseLabel;
+    private Label? _simulShowDetailLabel;
+    private Label? _simulShowHintLabel;
     private Control? _simulProjectedBox;
     private Button? _simulSummaryPanel;
     private VBoxContainer? _simulSummaryBody;
@@ -38,11 +41,45 @@ public sealed partial class Hud
         };
         layer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-        var phaseBanner = Ui.HintBanner(string.Empty, Ui.PanelTop);
+        var phaseBanner = Ui.Text(string.Empty, Ui.PanelTop, UiTheme.Banner);
+        phaseBanner.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         phaseBanner.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var detailLabel = Ui.Text(string.Empty, Ui.SecondaryText, UiTheme.Small);
+        detailLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        detailLabel.Visible = false;
+
+        var hintLabel = Ui.Text(SimulTexts.ShowControlsHint, Ui.SecondaryMutedText, UiTheme.Caption);
+        hintLabel.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var bannerBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        bannerBox.AddThemeConstantOverride("separation", 2);
+        bannerBox.AddChild(phaseBanner);
+        bannerBox.AddChild(detailLabel);
+        bannerBox.AddChild(hintLabel);
+
+        var bannerStyle = new StyleBoxFlat
+        {
+            BgColor = Ui.SecondaryFill with { A = 0.92f },
+            BorderColor = Ui.SecondaryBorder,
+            BorderWidthBottom = 1,
+            BorderWidthTop = 1,
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            ContentMarginLeft = 16,
+            ContentMarginRight = 16,
+            ContentMarginTop = 6,
+            ContentMarginBottom = 6,
+        };
+        bannerStyle.SetCornerRadiusAll(6);
+
+        var bannerPanel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        bannerPanel.AddThemeStyleboxOverride("panel", bannerStyle);
+        bannerPanel.AddChild(bannerBox);
+
         var phaseWrap = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        Ui.Anchor(phaseWrap, 0.5f, 0f, -240f, 94f, 240f, 128f);
-        phaseWrap.AddChild(phaseBanner);
+        Ui.Anchor(phaseWrap, 0.5f, 0f, -340f, 66f, 340f, 152f);
+        phaseWrap.AddChild(bannerPanel);
         layer.AddChild(phaseWrap);
 
         var projected = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -107,7 +144,10 @@ public sealed partial class Hud
         _root.AddChild(skipBtn);
 
         _simulShowLayer = layer;
+        _simulShowBannerPanel = bannerPanel;
         _simulShowPhaseLabel = phaseBanner;
+        _simulShowDetailLabel = detailLabel;
+        _simulShowHintLabel = hintLabel;
         _simulProjectedBox = projected;
         _simulSummaryPanel = summaryPanel;
         _simulSummaryBody = summaryBody;
@@ -137,17 +177,45 @@ public sealed partial class Hud
             return;
         }
 
+        _notice.Visible = false;
         _simulShowLayer.Visible = true;
         _simulSkipBtn.Visible = true;
+        if (_simulShowBannerPanel is not null)
+        {
+            _simulShowBannerPanel.Visible = true;
+        }
+
         if (_simulShowPhaseLabel is not null)
         {
-            string label = SimulTexts.ShowPhaseLabel(state.Phase);
-            _simulShowPhaseLabel.Text = label;
-            _simulShowPhaseLabel.Visible = label.Length > 0;
+            _simulShowPhaseLabel.Text = SimulTexts.ShowRoundHeader(round, state.Phase);
+        }
+
+        if (_simulShowDetailLabel is not null)
+        {
+            string detail = SimulTexts.ShowPhaseDetail(state);
+            _simulShowDetailLabel.Text = detail;
+            _simulShowDetailLabel.Visible = detail.Length > 0;
+            Color detailColor = state.Phase == SimulPhaseKind.Placement && state.ActiveWave is { } wave
+                ? Visuals.ToColor(FactionTable.For(wave.Player).Primary).Lerp(Ui.SecondaryText, 0.45f)
+                : Ui.SecondaryText;
+            _simulShowDetailLabel.AddThemeColorOverride("font_color", detailColor);
         }
 
         UpdateProjectedShowBox(state, projectCell);
         UpdateSimulSummaryPanel(state, round);
+    }
+
+    /// <summary>相机移动后在同一帧重投演出浮动标注，避免拖动/推屏时滞后一帧。</summary>
+    public void RefreshSimulShowProjected(SimulPresentationState state, Func<Coord, Vector2?> projectCell)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(projectCell);
+        if (_simulShowLayer is null || !_simulShowLayer.Visible || state.Phase == SimulPhaseKind.None)
+        {
+            return;
+        }
+
+        UpdateProjectedShowBox(state, projectCell);
     }
 
     public void ClearSimulShow()
@@ -155,6 +223,11 @@ public sealed partial class Hud
         if (_simulShowLayer is not null && GodotObject.IsInstanceValid(_simulShowLayer))
         {
             _simulShowLayer.Visible = false;
+        }
+
+        if (_simulShowBannerPanel is not null && GodotObject.IsInstanceValid(_simulShowBannerPanel))
+        {
+            _simulShowBannerPanel.Visible = false;
         }
 
         if (_simulSummaryPanel is not null && GodotObject.IsInstanceValid(_simulSummaryPanel))
@@ -171,6 +244,11 @@ public sealed partial class Hud
         {
             Ui.Clear(_simulProjectedBox);
         }
+
+        if (_notice is not null && GodotObject.IsInstanceValid(_notice))
+        {
+            _notice.Visible = !_turnSummary.Visible;
+        }
     }
 
     private void UpdateProjectedShowBox(SimulPresentationState state, Func<Coord, Vector2?> projectCell)
@@ -181,6 +259,36 @@ public sealed partial class Hud
         }
 
         Ui.Clear(_simulProjectedBox);
+
+        foreach (SimulActiveWaveItem item in state.ActiveWaveItems)
+        {
+            if (projectCell(item.Coord) is not { } pos)
+            {
+                continue;
+            }
+
+            Color col = Visuals.ToColor(FactionTable.For(item.Owner).Primary);
+            var pill = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var st = new StyleBoxFlat
+            {
+                BgColor = Ui.SecondaryFill with { A = 0.90f },
+                BorderColor = col,
+                BorderWidthBottom = 2,
+                BorderWidthTop = 1,
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                ContentMarginLeft = 7,
+                ContentMarginRight = 7,
+                ContentMarginTop = 3,
+                ContentMarginBottom = 3,
+            };
+            st.SetCornerRadiusAll(4);
+            pill.AddThemeStyleboxOverride("panel", st);
+            string tag = $"{Labels.Player(item.Owner)} · {SimulTexts.UnitName(item.Type)}{(item.TriggersCollision ? " ⚔" : string.Empty)}";
+            pill.AddChild(Ui.Text(tag, col.Lerp(Ui.SecondaryText, 0.35f), UiTheme.Caption));
+            pill.Position = pos + new Vector2(-62f, -48f - ((1000 - item.ProgressPermille) * 0.02f));
+            _simulProjectedBox.AddChild(pill);
+        }
 
         if (state.ActiveConflict is { } conf && projectCell(conf.Coord) is { } origin)
         {
@@ -304,6 +412,34 @@ public sealed partial class Hud
                 Label colLabel = Ui.HintBanner(SimulTexts.FieldCollapseCallout, new Color(1f, 0.48f, 0.36f, 1f));
                 colLabel.Position = capPos + new Vector2(-48f, -84f);
                 _simulProjectedBox.AddChild(colLabel);
+            }
+        }
+
+        if (state.ActiveTerritoryRelic is { } tr)
+        {
+            int trShown = 0;
+            foreach (SimulRelicChange gain in tr.Picked)
+            {
+                if (trShown >= 6) break;
+                if (gain.Cell is { } cell && projectCell(cell) is { } pos)
+                {
+                    Label gLabel = Ui.HintBanner($"{Labels.Player(gain.Player)} 获得信物", new Color(0.98f, 0.84f, 0.34f, 1f));
+                    gLabel.Position = pos + new Vector2(-56f, -58f);
+                    _simulProjectedBox.AddChild(gLabel);
+                    trShown++;
+                }
+            }
+
+            foreach (SimulRelicChange lost in tr.Dropped)
+            {
+                if (trShown >= 6) break;
+                if (lost.Cell is { } cell && projectCell(cell) is { } pos)
+                {
+                    Label dLabel = Ui.HintBanner($"{Labels.Player(lost.Player)} 失去信物", new Color(0.92f, 0.34f, 0.30f, 1f));
+                    dLabel.Position = pos + new Vector2(-56f, -58f);
+                    _simulProjectedBox.AddChild(dLabel);
+                    trShown++;
+                }
             }
         }
     }

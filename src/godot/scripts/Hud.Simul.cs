@@ -61,7 +61,8 @@ public sealed partial class Hud
         ShowMask? mask,
         bool deferResult,
         bool aiThinking,
-        SimulBlueprintDiff? blueprint = null)
+        SimulBlueprintDiff? blueprint = null,
+        int? showRound = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(layers);
@@ -71,19 +72,28 @@ public sealed partial class Hud
 
         FactionStyle faction = FactionTable.For(session.Me);
         _turnEmblem.Set(faction.Emblem, Visuals.ToColor(faction.Primary));
-        _turnTitle.Text = $"{Labels.SimulRoundTitle(session.Round)} · {Labels.Player(session.Me)}";
-        _turnSubtitle.Text = session.IsOver ? SimulTexts.ResultTitle
-            : !session.IsActive ? SimulTexts.Resigned
-            : session.CanEdit ? SimulTexts.KeysHint
-            : aiThinking ? $"{SimulTexts.WaitingOthers} · {Labels.SimulAiThinking}" : SimulTexts.WaitingOthers;
+        if (deferResult)
+        {
+            _turnTitle.Text = $"{Labels.SimulRoundTitle(showRound ?? session.Round)} · 结算演出";
+            _turnSubtitle.Text = SimulTexts.ShowTurnSubtitle;
+        }
+        else
+        {
+            _turnTitle.Text = $"{Labels.SimulRoundTitle(session.Round)} · {Labels.Player(session.Me)}";
+            _turnSubtitle.Text = session.IsOver ? SimulTexts.ResultTitle
+                : !session.IsActive ? SimulTexts.Resigned
+                : session.CanEdit ? SimulTexts.KeysHint
+                : aiThinking ? $"{SimulTexts.WaitingOthers} · {Labels.SimulAiThinking}" : SimulTexts.WaitingOthers;
+        }
 
+        bool interactive = session.CanEdit && !deferResult;
         RefreshOrderBar(world);
         RefreshSimulFormation(session);
         RefreshRank(world, shown);
         RefreshPowerCard(world, shown);
-        RefreshSimulHand(session, world);
+        RefreshSimulHand(session, world, interactive);
         RefreshLayerButtons(layers, handPanel);
-        RefreshSimulActions(session);
+        RefreshSimulActions(session, interactive: !deferResult);
         RefreshSimulPreview(world, blueprint ?? SimulBlueprintDiff.Empty);
         RefreshLayerPanel(world, layers);
         RefreshSimulRelicLayer(session, layers);
@@ -91,6 +101,7 @@ public sealed partial class Hud
         RefreshSimulCenter(session, world, handPanel, deferResult);
         RefreshShowOverlay(shown);
         _notice.Text = session.Notice;
+        _notice.Visible = !deferResult && !_turnSummary.Visible;
     }
 
     private void RefreshSimulPreview(ViewerWorld world, SimulBlueprintDiff blueprint)
@@ -176,7 +187,7 @@ public sealed partial class Hud
     }
 
     /// <summary>手牌：底部横向手绘插画卡牌，选中的类型即点格暂放用的类型。</summary>
-    private void RefreshSimulHand(SimulSession session, ViewerWorld world)
+    private void RefreshSimulHand(SimulSession session, ViewerWorld world, bool interactive)
     {
         Ui.Clear(_handBody);
         OwnHandAreaView own = world.HandPanel().Own;
@@ -196,7 +207,7 @@ public sealed partial class Hud
             Button button = view.Kind == ButtonKind.Default ? Ui.Toggle(string.Empty, selected) : Ui.Action(string.Empty, view.Kind);
             button.CustomMinimumSize = new Vector2(HandCardWidthPx, HandCardHeightPx);
             button.TooltipText = view.EffectText;
-            button.Disabled = !session.CanEdit;
+            button.Disabled = !interactive;
             Color color = Ui.ButtonTextColor(view.Kind, selected);
             var card = new VBoxContainer();
             card.AddThemeConstantOverride("separation", UiTheme.Space1);
@@ -233,7 +244,7 @@ public sealed partial class Hud
     private const int SimulIssueLines = 3;
 
     /// <summary>动作区：座位提交状态（阵营徽记 + 名字 + 状态）、失败原因文字（D4）、提交 / 不部署 / 征召 / 清空 / 撤回 / 认输。</summary>
-    private void RefreshSimulActions(SimulSession session)
+    private void RefreshSimulActions(SimulSession session, bool interactive)
     {
         SimulActionPanelGrowsUp();
         Ui.Clear(_actionBody);
@@ -297,10 +308,11 @@ public sealed partial class Hud
             row.AddThemeConstantOverride("separation", 4);
             Button submit = Ui.Action(SimulTexts.Submit, 132);
             Ui.Primary(submit);
-            submit.Disabled = session.Check is { IsValid: false };
+            submit.Disabled = !interactive || session.Check is { IsValid: false };
             submit.Pressed += () => SimulSubmitPressed?.Invoke();
             row.AddChild(submit);
             Button skip = Ui.Action(SimulTexts.Skip, 132);
+            skip.Disabled = !interactive;
             skip.Pressed += () => SimulSkipPressed?.Invoke();
             row.AddChild(skip);
             _actionBody.AddChild(row);
@@ -308,9 +320,11 @@ public sealed partial class Hud
             var second = new HBoxContainer();
             second.AddThemeConstantOverride("separation", 4);
             Button recruit = Ui.Action(SimulTexts.OpenRecruit, 92);
+            recruit.Disabled = !interactive;
             recruit.Pressed += () => SimulRecruitOpened?.Invoke();
             second.AddChild(recruit);
             Button clear = Ui.Action(SimulTexts.Clear, 120);
+            clear.Disabled = !interactive;
             clear.Pressed += () => SimulClearPressed?.Invoke();
             second.AddChild(clear);
             _actionBody.AddChild(second);
@@ -318,6 +332,7 @@ public sealed partial class Hud
         else if (session.CanWithdraw)
         {
             Button withdraw = Ui.Action(SimulTexts.Withdraw, 160);
+            withdraw.Disabled = !interactive;
             withdraw.Pressed += () => SimulWithdrawPressed?.Invoke();
             _actionBody.AddChild(withdraw);
         }

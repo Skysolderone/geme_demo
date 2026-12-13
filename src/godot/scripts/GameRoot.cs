@@ -710,8 +710,32 @@ public sealed partial class GameRoot : Node3D
 
     private void ToggleFollow()
     {
-        _follow.Toggle();
+        bool enabled = _follow.Toggle();
+        if (SimulShowPlaying)
+        {
+            if (enabled)
+            {
+                _simulCameraManual = false;
+                _simulLastAutoFocusKey = null;
+            }
+            else
+            {
+                _simulCameraManual = true;
+                _simulConflictCameraActive = false;
+            }
+        }
+
         _dirty = true;
+    }
+
+    private void OnManualCameraInput()
+    {
+        _follow.ManualInput(opponentActing: !MyTurnNow);
+        if (SimulShowPlaying)
+        {
+            _simulCameraManual = true;
+            _simulConflictCameraActive = false;
+        }
     }
 
     /// <summary>
@@ -737,7 +761,7 @@ public sealed partial class GameRoot : Node3D
             return;
         }
 
-        _follow.ManualInput(opponentActing: !MyTurnNow);
+        OnManualCameraInput();
         if (_board.Rig.ToggleOverview())
         {
             ApplyCamera("全局预览");
@@ -747,7 +771,7 @@ public sealed partial class GameRoot : Node3D
     /// <summary>小地图点击（big-map 裁决 8）：注视点跳到该格（缩放不变，经视图模型夹取）。</summary>
     private void JumpTo(Coord cell)
     {
-        _follow.ManualInput(opponentActing: !MyTurnNow);
+        OnManualCameraInput();
         (float x, float z) = _board.PlaneCenterOf(cell);
         _board.Rig.Home(x, z);
         ApplyCamera("小地图跳转");
@@ -860,6 +884,11 @@ public sealed partial class GameRoot : Node3D
         }
 
         UpdateCamera(delta);
+        if (SimulShowPlaying)
+        {
+            _hud.RefreshSimulShowProjected(_simulShow.State, c => _board.ProjectCellTop(c));
+        }
+
         StepPowerBursts(delta);
         // 分块流式加载（big-map D9）：相机输入之后按注视点更新加载集，变了就重画棋子与叠加层；小图恒为 false。
         if (_board.UpdateStreaming())
@@ -1727,8 +1756,9 @@ public sealed partial class GameRoot : Node3D
         }
     }
 
-    /// <summary>提速是否按住（空格或鼠标左键，settlement-show D4）：时间线推进与音效降音量共用这一判定。</summary>
-    private static bool FastHeld() => Input.IsActionPressed(InputBindings.CameraHomeAction) || Input.IsMouseButtonPressed(MouseButton.Left);
+    /// <summary>提速是否按住（空格或静止按住鼠标左键，settlement-show D4）：时间线推进与音效降音量共用这一判定。</summary>
+    private bool FastHeld() => Input.IsActionPressed(InputBindings.CameraHomeAction)
+        || (Input.IsMouseButtonPressed(MouseButton.Left) && !_dragging && _pressAt is not null);
 
     /// <summary>
     /// 每帧推进时间线（D2）：帧间隔折成整数毫秒；按住空格或鼠标左键即提速 4 倍（D4，Open Questions 裁决）。跨过的节拍由遮罩自然呈现终态。
@@ -2088,11 +2118,6 @@ public sealed partial class GameRoot : Node3D
     /// </summary>
     private void UpdateCamera(double delta)
     {
-        if (SimulShowPlaying)
-        {
-            return;
-        }
-
         Vector2 size = SyncAspect();
         float right = Input.GetActionStrength(InputBindings.CameraRightAction) - Input.GetActionStrength(InputBindings.CameraLeftAction);
         float up = Input.GetActionStrength(InputBindings.CameraUpAction) - Input.GetActionStrength(InputBindings.CameraDownAction);
@@ -2107,7 +2132,7 @@ public sealed partial class GameRoot : Node3D
 
         if (right != 0f || up != 0f)
         {
-            _follow.ManualInput(opponentActing: !MyTurnNow);
+            OnManualCameraInput();
             _board.Rig.Pan(right, up, (float)delta * (_settings.CameraSpeedPercent / 100f));
         }
         else if (_follow.IsTravelling)
@@ -2243,15 +2268,6 @@ public sealed partial class GameRoot : Node3D
             return;
         }
 
-        // 演出期间按住鼠标左键提速（settlement-show「提速」，Open Questions 裁决）：指针不在界面控件上时先于棋盘点选认领，按住状态由 AdvanceShow 逐帧轮询。
-        // 指针在控件上时不认领——信息层按钮、弃赛按钮在演出期间仍可点（3.7 / A5）；确认 / Pass 此刻本就不是本机小回合，会话层不接受。
-        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } && _session is not null && !Selecting && !Supplying && ShowPlaying
-            && GetViewport().GuiGetHoveredControl() is null)
-        {
-            GetViewport().SetInputAsHandled();
-            return;
-        }
-
         // 选图阶段不认领相机键（map-generator D8）：相机本来就锁在预览位姿，而 W A S D / 空格 / 方向键 / 退格要能落到种子输入框。
         if (@event is not InputEventKey || _session is null || Selecting || Supplying)
         {
@@ -2278,7 +2294,7 @@ public sealed partial class GameRoot : Node3D
                 // 演出期间空格是提速或提前跳过总结停留，不回家；非演出期间仍是镜头回家。
                 if (!ShowPlaying)
                 {
-                    _follow.ManualInput(opponentActing: !MyTurnNow);
+                    OnManualCameraInput();
                     FocusHome(opening: false);
                     _dirty = true;
                 }
@@ -2325,7 +2341,7 @@ public sealed partial class GameRoot : Node3D
         if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
         {
             bool wasOverview = _board.Rig.IsOverview;
-            _follow.ManualInput(opponentActing: !MyTurnNow);
+            OnManualCameraInput();
             _board.Rig.Zoom(wheel.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
             ApplyCamera("缩放");
             _dirty |= wasOverview != _board.Rig.IsOverview;
@@ -2450,7 +2466,7 @@ public sealed partial class GameRoot : Node3D
         }
 
         _dragging = true;
-        _follow.ManualInput(opponentActing: !MyTurnNow);
+        OnManualCameraInput();
         ApplyCamera("拖动");
         // 相机只平移，移完后指针底下正是抓点；夹到地图边时则不是——重新锚定，下一步从此刻的地面点量起，回拖时不会跳。
         _dragGround = BoardGeometry.TryGround(_board.Camera, mouse, out Vector3 anchored) ? anchored : null;

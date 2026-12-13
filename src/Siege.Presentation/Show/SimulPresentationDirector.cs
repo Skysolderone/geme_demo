@@ -120,6 +120,18 @@ public sealed record SimulPresentationState(
     /// <summary>Phase 3 崩解消散进度（0..1000）。</summary>
     public int CollapsePermille { get; init; }
 
+    /// <summary>Phase 0 当前正在播放的顺位调整步（若有）。</summary>
+    public SimulOrderStepPlan? ActiveOrderStep { get; init; }
+
+    /// <summary>Phase 1 当前正在播放的席位部署波次（若有）。</summary>
+    public SimulPlacementWavePlan? ActiveWave { get; init; }
+
+    /// <summary>非冲突阶段自动跟随镜头的焦点标识；为 null 时不触发新跟随目标。</summary>
+    public string? CameraFocusKey { get; init; }
+
+    /// <summary>非冲突阶段自动跟随镜头关注的棋盘坐标集合。</summary>
+    public ImmutableArray<Coord> CameraFocusCoords { get; init; } = [];
+
     public static readonly SimulPresentationState Idle = new(
         SimulPhaseKind.None,
         0,
@@ -502,7 +514,31 @@ public sealed class SimulPresentationDirector
             }
         }
 
-        // Phase 1 活跃落子动画
+        // Phase 0 活跃顺位步
+        SimulOrderStepPlan? activeOrderStep = null;
+        foreach (SimulOrderStepPlan step in plan.OrderSteps)
+        {
+            if (t >= step.StartMs && t < step.StartMs + step.DurationMs)
+            {
+                activeOrderStep = step;
+                break;
+            }
+        }
+
+        // Phase 1 活跃部署波次与落子动画
+        SimulPlacementWavePlan? activeWave = null;
+        int activeWaveIndex = -1;
+        for (int i = 0; i < plan.PlacementWaves.Length; i++)
+        {
+            SimulPlacementWavePlan wave = plan.PlacementWaves[i];
+            if (t >= wave.StartMs && t < wave.StartMs + wave.DurationMs)
+            {
+                activeWave = wave;
+                activeWaveIndex = i;
+                break;
+            }
+        }
+
         var activeWaves = ImmutableArray.CreateBuilder<SimulActiveWaveItem>();
         foreach (SimulPlacementWavePlan wave in plan.PlacementWaves)
         {
@@ -544,13 +580,16 @@ public sealed class SimulPresentationDirector
 
         // Phase 3 活跃围杀动画 & 渐隐千分比
         SimulActiveCaptureState? activeCapture = null;
+        int activeCaptureIndex = -1;
         int captureFade = 0;
-        foreach (SimulCaptureGroupPlan grp in plan.CaptureGroups)
+        for (int i = 0; i < plan.CaptureGroups.Length; i++)
         {
+            SimulCaptureGroupPlan grp = plan.CaptureGroups[i];
             if (t >= grp.StartMs && t < grp.StartMs + grp.DurationMs)
             {
                 int p = RatioPermille(t - grp.StartMs, grp.DurationMs);
                 captureFade = p;
+                activeCaptureIndex = i;
                 activeCapture = new SimulActiveCaptureState(
                     grp.By,
                     grp.SelfCapture,
@@ -578,6 +617,16 @@ public sealed class SimulPresentationDirector
 
         // Phase 5a
         SimulSummaryOverlayState? summaryOverlay = EvaluateSummary(plan.Summary, t);
+
+        (string? focusKey, ImmutableArray<Coord> focusCoords) = ResolveCameraFocus(
+            phase,
+            t,
+            activeWave,
+            activeWaveIndex,
+            activeResonance,
+            activeCapture,
+            activeCaptureIndex,
+            activeTr);
 
         // 组装可用于 BoardView.RefreshShow / Hud.RefreshSimul 的 ShowMask
         ImmutableArray<CapturedPiece> stillShown =
@@ -615,7 +664,187 @@ public sealed class SimulPresentationDirector
             ActiveFieldOverlay = activeFieldOverlay,
             CollapsingFields = collapsingFields,
             CollapsePermille = collapsePermille,
+            ActiveOrderStep = activeOrderStep,
+            ActiveWave = activeWave,
+            CameraFocusKey = focusKey,
+            CameraFocusCoords = focusCoords,
         };
+    }
+
+    private static (string? Key, ImmutableArray<Coord> Coords) ResolveCameraFocus(
+        SimulPhaseKind phase,
+        int t,
+        SimulPlacementWavePlan? activeWave,
+        int activeWaveIndex,
+        SimulResonancePlan? activeResonance,
+        SimulActiveCaptureState? activeCapture,
+        int activeCaptureIndex,
+        SimulTerritoryRelicPlan? activeTr)
+    {
+        switch (phase)
+        {
+            case SimulPhaseKind.Placement when activeWave is { Items.IsEmpty: false }:
+            {
+                (int spanX, int spanY) = CoordSpan(activeWave.Items.Select(i => i.Coord));
+                if (spanX <= 10 && spanY <= 10)
+                {
+                    return ($"wave:{activeWaveIndex}", [.. activeWave.Items.Select(i => i.Coord)]);
+                }
+
+                int idx = -1;
+                for (int i = 0; i < activeWave.Items.Length; i++)
+                {
+                    SimulPlacementItemPlan item = activeWave.Items[i];
+                    if (t >= item.StartMs && t < item.StartMs + item.DurationMs)
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+
+                if (idx < 0)
+                {
+                    for (int i = 0; i < activeWave.Items.Length; i++)
+                    {
+                        SimulPlacementItemPlan item = activeWave.Items[i];
+                        if (t < item.StartMs + item.DurationMs)
+                        {
+                            idx = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (idx < 0)
+                {
+                    idx = activeWave.Items.Length - 1;
+                }
+
+                return ($"wave-item:{activeWaveIndex}:{idx}", [activeWave.Items[idx].Coord]);
+            }
+
+            case SimulPhaseKind.Resonance when activeResonance is not null:
+            {
+                var coords = new List<Coord>();
+                var seen = new HashSet<Coord>();
+                void AddUnique(Coord c)
+                {
+                    if (seen.Add(c))
+                    {
+                        coords.Add(c);
+                    }
+                }
+
+                foreach (SimulTerraformOutcome tf in activeResonance.AppliedTerraforms)
+                {
+                    AddUnique(tf.Op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence
+                        ? tf.Op.Edge.A
+                        : tf.Op.Cell);
+                }
+
+                foreach (SimulLineEffect line in activeResonance.NewLines)
+                {
+                    AddUnique(line.Cells.Length > 0 ? line.Cells[line.Cells.Length / 2] : line.Start);
+                }
+
+                foreach (SimulSanctuaryEffect s in activeResonance.NewSanctuaries)
+                {
+                    AddUnique(s.Cells.Length > 0 ? s.Cells[s.Cells.Length / 2] : s.A);
+                }
+
+                foreach (SimulComboEffect combo in activeResonance.NewCombos)
+                {
+                    AddUnique(combo.Primary);
+                }
+
+                foreach (SimulAuraEffect aura in activeResonance.NewAuras)
+                {
+                    if (aura.Anchors.Length > 0)
+                    {
+                        AddUnique(aura.Anchors[0]);
+                    }
+                    else if (aura.Cells.Length > 0)
+                    {
+                        AddUnique(aura.Cells[0]);
+                    }
+                }
+
+                if (coords.Count == 0)
+                {
+                    return (null, []);
+                }
+
+                (int spanX, int spanY) = CoordSpan(coords);
+                return spanX <= 12 && spanY <= 12
+                    ? ("resonance", [.. coords])
+                    : ("resonance", [coords[0]]);
+            }
+
+            case SimulPhaseKind.Capture when activeCapture is { Cells.IsEmpty: false }:
+                return ($"capture:{activeCaptureIndex}", activeCapture.Cells);
+
+            case SimulPhaseKind.TerritoryRelic when activeTr is not null:
+            {
+                var coords = new List<Coord>();
+                var seen = new HashSet<Coord>();
+                foreach (SimulRelicChange p in activeTr.Picked)
+                {
+                    if (p.Cell is { } c && seen.Add(c))
+                    {
+                        coords.Add(c);
+                    }
+                }
+
+                foreach (SimulRelicChange d in activeTr.Dropped)
+                {
+                    if (d.Cell is { } c && seen.Add(c))
+                    {
+                        coords.Add(c);
+                    }
+                }
+
+                if (coords.Count == 0)
+                {
+                    foreach ((Coord c, PlayerId _) in activeTr.LockedAdded)
+                    {
+                        if (seen.Add(c))
+                        {
+                            coords.Add(c);
+                        }
+                    }
+                }
+
+                if (coords.Count == 0)
+                {
+                    return (null, []);
+                }
+
+                (int spanX, int spanY) = CoordSpan(coords);
+                return spanX <= 12 && spanY <= 12
+                    ? ("territory-relic", [.. coords])
+                    : ("territory-relic", [coords[0]]);
+            }
+
+            default:
+                return (null, []);
+        }
+    }
+
+    private static (int SpanX, int SpanY) CoordSpan(IEnumerable<Coord> coords)
+    {
+        int minX = int.MaxValue;
+        int maxX = int.MinValue;
+        int minY = int.MaxValue;
+        int maxY = int.MinValue;
+        foreach (Coord c in coords)
+        {
+            if (c.X < minX) minX = c.X;
+            if (c.X > maxX) maxX = c.X;
+            if (c.Y < minY) minY = c.Y;
+            if (c.Y > maxY) maxY = c.Y;
+        }
+
+        return minX <= maxX ? (maxX - minX, maxY - minY) : (0, 0);
     }
 
     private static SimulActiveConflictState? EvaluateConflict(SimulSettlementPlan plan, int t)

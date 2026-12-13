@@ -60,6 +60,12 @@ public static class SimulTexts
     /// <summary>结算演出一键跳过按钮。</summary>
     public const string ShowSkip = "跳过";
 
+    /// <summary>结算演出期间顶部操作提示。</summary>
+    public const string ShowControlsHint = "左键拖动 / WASD / 滚轮 / [M] 全局自由看盘 · [F] 镜头跟随 · 按住空格 4 倍速";
+
+    /// <summary>结算演出期间左上角回合横幅副标题。</summary>
+    public const string ShowTurnSubtitle = "正在播放回合结算演出 · 左键拖动 / WASD / 滚轮 / [M] 全局自由看盘 · 按住空格 4 倍速 · 右下角可跳过";
+
     /// <summary>极简结算面板底部操作提示。</summary>
     public const string ShowSummaryHint = "点击面板或按空格继续";
 
@@ -223,6 +229,156 @@ public static class SimulTexts
         Presentation.Show.SimulPhaseKind.RankingSync => "排行更新",
         _ => string.Empty,
     };
+
+    /// <summary>结算演出顶部主标题：回合号与当前阶段。</summary>
+    public static string ShowRoundHeader(int round, Presentation.Show.SimulPhaseKind phase)
+    {
+        string phaseLabel = ShowPhaseLabel(phase);
+        return phaseLabel.Length > 0 ? $"第 {round} 回合结算 · {phaseLabel}" : $"第 {round} 回合结算";
+    }
+
+    /// <summary>结算演出顶部实时事件说明（纯文案拼接，不做规则判断）。</summary>
+    public static string ShowPhaseDetail(Presentation.Show.SimulPresentationState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        switch (state.Phase)
+        {
+            case Presentation.Show.SimulPhaseKind.Order:
+                return state.ActiveOrderStep is { } os
+                    ? $"{Labels.Player(os.Player)} 顺位调整：第 {os.FromRank} 位 → 第 {os.ToRank} 位"
+                    : "正在核对行动顺位";
+
+            case Presentation.Show.SimulPhaseKind.Placement:
+            {
+                if (state.ActiveWave is not { Items.IsEmpty: false } wave)
+                {
+                    return "准备下一席位部署…";
+                }
+
+                string summary = string.Join("、", wave.Items.Take(3).Select(i => $"{UnitName(i.Type)}({i.Coord.ToNotation()})"));
+                if (wave.Items.Length > 3)
+                {
+                    summary += " 等";
+                }
+
+                return $"{Labels.Player(wave.Player)} 部署 {wave.Items.Length} 个单位：{summary}";
+            }
+
+            case Presentation.Show.SimulPhaseKind.Conflict:
+            {
+                if (state.ActiveConflict is not { } conf)
+                {
+                    return string.Empty;
+                }
+
+                string stageText = conf.SubStage switch
+                {
+                    Presentation.Show.SimulConflictSubStage.ZoomIn => "镜头聚焦",
+                    Presentation.Show.SimulConflictSubStage.Base or Presentation.Show.SimulConflictSubStage.Steps => "战力比拼",
+                    Presentation.Show.SimulConflictSubStage.Dice => "平局掷骰",
+                    Presentation.Show.SimulConflictSubStage.Clash => "正面对决",
+                    Presentation.Show.SimulConflictSubStage.Claim => $"{Labels.Player(conf.Winner)} 占领该格",
+                    Presentation.Show.SimulConflictSubStage.ZoomOut => "冲突结束",
+                    _ => string.Empty,
+                };
+                string entrantsPart = !conf.Entrants.IsEmpty
+                    ? " · " + string.Join(" vs ", conf.Entrants.Select(e => $"{Labels.Player(e.Player)} {e.DisplayedPower}"))
+                    : string.Empty;
+                return $"{conf.Coord.ToNotation()} 冲突 · {stageText}{entrantsPart}";
+            }
+
+            case Presentation.Show.SimulPhaseKind.Resonance:
+            {
+                if (state.ActiveResonance is not { } res)
+                {
+                    return string.Empty;
+                }
+
+                var names = new List<string>();
+                foreach (SimulTerraformOutcome tf in res.AppliedTerraforms)
+                {
+                    names.Add(TerraformRecipeName(tf.Recipe));
+                }
+
+                foreach (SimulLineEffect line in res.NewLines)
+                {
+                    names.Add(LineName(line.Kind));
+                }
+
+                foreach (SimulSanctuaryEffect _ in res.NewSanctuaries)
+                {
+                    names.Add("三角圣域");
+                }
+
+                foreach (SimulComboEffect combo in res.NewCombos)
+                {
+                    names.Add(ComboName(combo.Kind));
+                }
+
+                foreach (SimulAuraEffect aura in res.NewAuras)
+                {
+                    names.Add(AuraName(aura.Kind));
+                }
+
+                if (names.Count == 0)
+                {
+                    return string.Empty;
+                }
+
+                string joined = string.Join("、", names.Take(4));
+                return names.Count > 4 ? joined + " 等" : joined;
+            }
+
+            case Presentation.Show.SimulPhaseKind.Capture:
+            {
+                if (state.ActiveCapture is not { } cap)
+                {
+                    return string.Empty;
+                }
+
+                return cap.SelfCapture
+                    ? $"孤立自绝：移除 {cap.Cells.Length} 个单位"
+                    : cap.By is { } by
+                        ? $"{Labels.Player(by)} 围杀：移除 {cap.Cells.Length} 个单位"
+                        : $"围杀结算：移除 {cap.Cells.Length} 个单位";
+            }
+
+            case Presentation.Show.SimulPhaseKind.TerritoryRelic:
+            {
+                if (state.ActiveTerritoryRelic is not { } tr)
+                {
+                    return string.Empty;
+                }
+
+                var parts = new List<string>(3);
+                if (tr.LockedAdded.Length > 0)
+                {
+                    parts.Add($"活形锁定 {tr.LockedAdded.Length} 格");
+                }
+
+                if (tr.Picked.Length > 0)
+                {
+                    parts.Add($"获得信物 {tr.Picked.Length} 件");
+                }
+
+                if (tr.Dropped.Length > 0)
+                {
+                    parts.Add($"失去信物 {tr.Dropped.Length} 件");
+                }
+
+                return string.Join(" · ", parts);
+            }
+
+            case Presentation.Show.SimulPhaseKind.Summary:
+                return "正在汇总本回合领地、势力与排名变化";
+
+            case Presentation.Show.SimulPhaseKind.RankingSync:
+                return "正在同步更新右侧势力排名";
+
+            default:
+                return string.Empty;
+        }
+    }
 
     /// <summary>极简结算面板名次变化标签。</summary>
     public static string ShowRankDelta(int? oldRank, int? newRank)

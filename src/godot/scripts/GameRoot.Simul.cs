@@ -126,6 +126,18 @@ public sealed partial class GameRoot
     /// <summary>新玩法冲突特写拉近前保存的相机位姿，演出结束或跳过后恢复。</summary>
     private CameraPose? _simulSavedCamera;
 
+    /// <summary>结算演出期间玩家是否主动操作过镜头（主动接管后不再自动推镜/恢复）。</summary>
+    private bool _simulCameraManual;
+
+    /// <summary>冲突特写镜头是否正在控制相机。</summary>
+    private bool _simulConflictCameraActive;
+
+    /// <summary>进入冲突特写前的镜头位姿。</summary>
+    private CameraPose? _simulConflictOrigin;
+
+    /// <summary>上一次触发自动跟随的演出焦点标识。</summary>
+    private string? _simulLastAutoFocusKey;
+
     /// <summary>新玩法六阶段结算演出是否正在播放。</summary>
     private bool SimulShowPlaying => !_simulShow.IsFinished;
 
@@ -144,8 +156,8 @@ public sealed partial class GameRoot
     /// <summary>当前回合（大回合）号。</summary>
     private int CurrentRound => _simul?.Round ?? _session.Match.MajorRound;
 
-    /// <summary>镜头跟随的"对手行动中"判定：新玩法全员同时准备，没有"对手行动中"。</summary>
-    private bool MyTurnNow => _simul is not null || _session.IsMyTurn;
+    /// <summary>镜头跟随的"对手行动中"判定：新玩法准备阶段为本机回合，结算演出期间视作非本机回合。</summary>
+    private bool MyTurnNow => _simul is not null ? !SimulShowPlaying : _session.IsMyTurn;
 
     /// <summary>定帧截图是否可以取（只有 <c>--simul-hold</c> 要等停到准备阶段；其余一律可以）。</summary>
     private bool SimulShotReady() => _simulHold == 0 || _simulHeld;
@@ -475,7 +487,11 @@ public sealed partial class GameRoot
         {
             // 正常有人值守对局与 --simul-check 首回合：播两段六阶段回合结算演出。
             _pendingFlash = flash;
-            _simulSavedCamera = _board.Rig.Pose;
+            _simulSavedCamera = _board.Rig.IsOverview ? null : _board.Rig.Pose;
+            _simulCameraManual = false;
+            _simulConflictCameraActive = false;
+            _simulConflictOrigin = null;
+            _simulLastAutoFocusKey = null;
             _board.SetSimulBlueprint(SimulBlueprintDiff.Empty);
             _simulShow.Start(plan, instant: false);
             _hud.SetTurnSummary(null, default);
@@ -515,26 +531,53 @@ public sealed partial class GameRoot
 
     private void UpdateSimulShowCamera(SimulPresentationState state)
     {
-        if (_simulSavedCamera is not { } saved)
+        if (Unattended || _simulCameraManual || !_follow.Enabled || _board.Rig.IsOverview)
         {
+            _simulConflictCameraActive = false;
             return;
         }
 
         if (state.ActiveConflict is { } conf && conf.CameraZoomPermille > 0)
         {
+            if (!_simulConflictCameraActive)
+            {
+                _follow.ManualInput(opponentActing: false);
+                _simulConflictOrigin = _board.Rig.Pose;
+                _simulConflictCameraActive = true;
+            }
+
+            CameraPose origin = _simulConflictOrigin ?? _simulSavedCamera ?? _board.Rig.Pose;
             float zt = conf.CameraZoomPermille / 1000f;
             (float cx, float cz) = _board.PlaneCenterOf(conf.Coord);
-            float targetDist = System.Math.Clamp(saved.Distance / 1.9f, _board.Rig.Nearest, _board.Rig.Farthest);
-            float fx = saved.FocusX + ((cx - saved.FocusX) * zt);
-            float fz = saved.FocusZ + ((cz - saved.FocusZ) * zt);
-            float dist = saved.Distance + ((targetDist - saved.Distance) * zt);
+            float targetDist = System.Math.Clamp(origin.Distance / 1.9f, _board.Rig.Nearest, _board.Rig.Farthest);
+            float fx = origin.FocusX + ((cx - origin.FocusX) * zt);
+            float fz = origin.FocusZ + ((cz - origin.FocusZ) * zt);
+            float dist = origin.Distance + ((targetDist - origin.Distance) * zt);
             _board.Rig.Set(new CameraPose(fx, fz, dist));
             ApplyCamera("冲突特写");
+            return;
         }
-        else if (_board.Rig.Pose != saved)
+
+        if (_simulConflictCameraActive)
         {
-            _board.Rig.Set(saved);
-            ApplyCamera("结算镜头复原");
+            _simulConflictCameraActive = false;
+            if (_simulConflictOrigin is { } origin)
+            {
+                _board.Rig.Set(origin);
+                ApplyCamera("冲突镜头复原");
+                _simulConflictOrigin = null;
+            }
+        }
+
+        if (state.CameraFocusKey is { } focusKey
+            && focusKey != _simulLastAutoFocusKey
+            && !state.CameraFocusCoords.IsDefaultOrEmpty)
+        {
+            _simulLastAutoFocusKey = focusKey;
+            (float X, float Z)[] points = [.. state.CameraFocusCoords.Select(_board.PlaneCenterOf)];
+            SyncAspect();
+            BoardCamera rig = _board.Rig;
+            _follow.Begin(rig.Pose, rig.VisibleWidth, rig.VisibleDepth, rig.IsOverview, points);
         }
     }
 
@@ -559,11 +602,30 @@ public sealed partial class GameRoot
 
     private void FinishSimulShow()
     {
-        if (_simulSavedCamera is { } saved)
+        bool shouldRestore = !_simulCameraManual && _follow.Enabled && !_board.Rig.IsOverview && !Unattended;
+        CameraPose? saved = _simulSavedCamera;
+        _simulSavedCamera = null;
+        _simulConflictOrigin = null;
+        _simulConflictCameraActive = false;
+        _simulCameraManual = false;
+        _simulLastAutoFocusKey = null;
+
+        if (shouldRestore && saved is { } restorePose)
         {
-            _board.Rig.Set(saved);
-            ApplyCamera("结算演出结束");
-            _simulSavedCamera = null;
+            if (_follow.HasReturnPose)
+            {
+                _follow.OwnTurnStarted(_board.Rig.Pose);
+            }
+            else if (_board.Rig.Pose != restorePose)
+            {
+                _board.Rig.Set(restorePose);
+                ApplyCamera("结算演出结束");
+            }
+        }
+        else
+        {
+            _follow.ManualInput(opponentActing: false);
+            _follow.OwnTurnStarted(_board.Rig.Pose);
         }
 
         _board.ClearSimulShow();
@@ -610,7 +672,7 @@ public sealed partial class GameRoot
         _hud.FollowActive = _follow.Enabled;
         _hud.OverviewAvailable = _board.Rig.OverviewAvailable;
         bool aiThinking = !simul.IsOver && simul.MyPrepDone && !simul.ReadyToResolve;
-        _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking, blueprint);
+        _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking, blueprint, showRound: SimulShowPlaying ? _simulShow.Plan?.Round : null);
     }
 
     /// <summary>悬停格变化时局部刷新新玩法虚线蓝图预览，避免全量重建左侧 HUD。</summary>

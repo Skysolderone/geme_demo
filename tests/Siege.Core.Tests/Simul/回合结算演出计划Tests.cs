@@ -251,4 +251,55 @@ public sealed class 回合结算演出计划Tests
         Assert.False(director2.State.RankingFrozen);
         Assert.Equal(SimulPhaseKind.None, director2.State.Phase);
     }
+
+    [Fact]
+    public void 演出导演在部署阶段暴露波次与镜头焦点并在总结阶段清空()
+    {
+        // 1. 紧凑波次（同岛两格 E5, E7，跨度 <= 10）：整波共享 wave:0 焦点
+        SimulFlow compactFlow = Started(2, order: [P0, P1]);
+        compactFlow.Submit(P0, "E5", "E7");
+        compactFlow.Submit(P1, "K10");
+        SimulSettlementPlan compactPlan = ResolveAndBuild(compactFlow);
+
+        var director = new SimulPresentationDirector();
+        director.Start(compactPlan);
+        director.Advance(compactPlan.PlacementWaves[0].StartMs + SimulSettlementPlan.WaveLeadMs + 50);
+
+        Assert.Equal(SimulPhaseKind.Placement, director.State.Phase);
+        Assert.NotNull(director.State.ActiveWave);
+        Assert.Equal(P0, director.State.ActiveWave!.Player);
+        Assert.Equal("wave:0", director.State.CameraFocusKey);
+        Assert.Equal([Coord.Parse("E5"), Coord.Parse("E7")], director.State.CameraFocusCoords);
+
+        string header = Siege.Presentation.Text.SimulTexts.ShowRoundHeader(compactPlan.Round, director.State.Phase);
+        string detail = Siege.Presentation.Text.SimulTexts.ShowPhaseDetail(director.State);
+        Assert.Contains("揭晓部署", header, StringComparison.Ordinal);
+        Assert.Contains("E5", detail, StringComparison.Ordinal);
+
+        // 总结阶段焦点清空
+        director.Advance(compactPlan.Summary.StartMs + 50 - director.ElapsedMs);
+        Assert.Equal(SimulPhaseKind.Summary, director.State.Phase);
+        Assert.Null(director.State.ActiveWave);
+        Assert.Null(director.State.CameraFocusKey);
+        Assert.Empty(director.State.CameraFocusCoords);
+
+        // 2. 跨岛分散波次（第 4 回合全图开放，C3 与 x=18 跨度 16 > 10）：逐子切换 wave-item:0:0 → wave-item:0:1
+        SimulFlow wideFlow = Started(2, round: 4, order: [P0, P1]);
+        Coord left = Coord.Parse("C3");
+        Coord right = new(18, 2);
+        wideFlow.Submit(P0, new Placement(left, PieceType.Basic), new Placement(right, PieceType.Basic));
+        wideFlow.SubmitRestEmpty();
+        SimulSettlementPlan widePlan = ResolveAndBuild(wideFlow);
+
+        var wideDirector = new SimulPresentationDirector();
+        wideDirector.Start(widePlan);
+        SimulPlacementWavePlan wave0 = widePlan.PlacementWaves[0];
+        wideDirector.Advance(wave0.Items[0].StartMs + 50);
+        Assert.Equal("wave-item:0:0", wideDirector.State.CameraFocusKey);
+        Assert.Equal([left], wideDirector.State.CameraFocusCoords);
+
+        wideDirector.Advance((wave0.Items[1].StartMs + SimulSettlementPlan.PieceDropMs - 50) - wideDirector.ElapsedMs);
+        Assert.Equal("wave-item:0:1", wideDirector.State.CameraFocusKey);
+        Assert.Equal([right], wideDirector.State.CameraFocusCoords);
+    }
 }
