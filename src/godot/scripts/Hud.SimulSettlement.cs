@@ -132,6 +132,7 @@ public sealed partial class Hud
             CustomMinimumSize = new Vector2(0f, 6f),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        summaryBody.AddChild(holdBar);
         layer.AddChild(summaryPanel);
 
         Button skipBtn = Ui.Action(SimulTexts.ShowSkip, 110);
@@ -153,6 +154,19 @@ public sealed partial class Hud
         _simulSummaryBody = summaryBody;
         _simulSummaryHoldBar = holdBar;
         _simulSkipBtn = skipBtn;
+    }
+
+    /// <inheritdoc/>
+    public override void _ExitTree()
+    {
+        if (_simulSummaryHoldBar is not null
+            && GodotObject.IsInstanceValid(_simulSummaryHoldBar)
+            && _simulSummaryHoldBar.GetParent() is null)
+        {
+            _simulSummaryHoldBar.Free();
+        }
+
+        _simulSummaryHoldBar = null;
     }
 
     /// <summary>刷新回合结算演出期间的 HUD（Phase 0–5a 冻结右侧排行，Phase 5b 同步滚动；显示阶段条、冲突浮动战力/骰点与极简总结面板）。</summary>
