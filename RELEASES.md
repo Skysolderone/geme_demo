@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.16.4 新玩法八单位与紧凑浮空岛版 | 2026-12-13 | 正式 · Latest | `fd5f686` | `Siege-windows-x64-v0.16.4.zip` | 78015004 | `035AD367344C569C3F097721C1C34420B8C29A4BBA8C951EE0D370B2BBD30C81` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.4`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、`[terrain-chibi]` 0 回退；大图 `link:1:4:l` 已随紧凑浮空岛移除，不再验收；退出时有引擎 RID 泄漏警告（不影响对局）；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
+| v0.16.5 退出泄漏修复 | 2026-12-14 | 正式 · Latest | `bf60938` | `Siege-windows-x64-v0.16.5.zip` | 78014977 | `16C6E9FEDE53CC287313BEC05E5C3E1E96DC7683A8E1A35D94E858D08BB16683` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.5`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
+| v0.16.4 新玩法八单位与紧凑浮空岛版 | 2026-12-13 | 正式 | `fd5f686` | `Siege-windows-x64-v0.16.4.zip` | 78015004 | `035AD367344C569C3F097721C1C34420B8C29A4BBA8C951EE0D370B2BBD30C81` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.4`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、`[terrain-chibi]` 0 回退；大图 `link:1:4:l` 已随紧凑浮空岛移除，不再验收；退出时有引擎 RID 泄漏警告（不影响对局）；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
 | v0.16.3 独立主标题页、五标签设置中心与玩法图鉴版 | 2026-12-12 | 正式 | `6579670` | `Siege-windows-x64-v0.16.3.zip` | 78121539 | `FBFE6F8D5E0C13AA0A3BFF0F5CE85721553FAE6406114CA4142DFB7187B2D3D7` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.3`，独立 exe headless 五项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo`、`--map-select --auto-demo` 18 步及 `--auto-demo --home-check`）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2387 条通过、1 条跳过、0 失败；已完成主标题落地页、5 标签设置页、4 标签图鉴页、对局菜单与选图页实机截图验收 |
 | v0.16.2 绘本卡通地图与手绘海图统一版 | 2026-12-12 | 正式 | `97126a9` | `Siege-windows-x64-v0.16.2.zip` | 78102161 | `C6B5D4318930DB092291BE61E89B4204B662FE46C5270C1346052995D4917258` | Workers | Windows 本机解压到 `E:\wws\Siege-v0.16.2`，独立 exe headless 四项验收（小图 `link:1:4`、大图 `link:1:4:l`、新玩法 `--simul --auto-demo` 及 `--map-select --auto-demo` 17 步）全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成大选图海图、小图与大图 3D 战场实机截图统一风格验收 |
 | v0.16.1 手绘卡通美术回归与自然地貌版 | 2026-12-12 | 正式 | `fde148f` | `Siege-windows-x64-v0.16.1.zip` | 78098530 | `D033A81EE33D67E5B5D3CBAC17D3F182B6B229E861BDDB0255928B591D04A940` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.1`，独立 exe headless 自动对局 seed=5 跑 6 大回合（小图 `link:1:4` 与大图 `link:1:4:l`）及新玩法 `--simul --auto-demo --map=link:1:4 --rounds=6 --seed=1` 全部退出码 0、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2384 条通过、1 条跳过、0 失败；Godot `--auto-demo --pick-check` 通过；已完成手绘卡通 + 新自然阶梯地貌实机主图验收 |
@@ -49,6 +50,10 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.16.5 退出泄漏修复（2026-12-14）
+
+- **结算停留进度条孤儿控件**（`Hud.SimulSettlement.cs`）：进度条以前创建后没挂进场景树，连带拖住 FontFile、2 个 StyleBoxFlat 与 10–19 张 ImageTexture，泄漏随对局时长增加，退出时报 RID / ObjectDB 泄漏（v0.15.0 起就有）。现在进度条创建时就挂进结算摘要面板，并在 `Hud._ExitTree` 里兜底释放未挂树的进度条，泄漏清零。玩法、画面与文案不变。
 
 ### v0.16.4 新玩法八单位与紧凑浮空岛版（2026-12-13）
 
