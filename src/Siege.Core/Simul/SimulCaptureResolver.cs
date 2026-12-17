@@ -186,14 +186,16 @@ public static class SimulCaptureResolver
         foreach (PlayerId capturer in order)
         {
             ImmutableArray<CapturedStone> removed = FindCapturedNonOwner(board, field, currentGroups, capturer);
+            ImmutableArray<SimulCaptureAssailant> assailants = [];
             if (!removed.IsEmpty)
             {
+                assailants = CollectAssailants(board, field, capturer, removed);
                 board.RemoveStones(removed.Select(s => s.Coord));
                 field = SimulFieldMap.Compute(board);
                 currentGroups = EffectiveGroups(board, field);
             }
 
-            steps.Add(new SimulCaptureStep(capturer, removed));
+            steps.Add(new SimulCaptureStep(capturer, removed) { Assailants = assailants });
         }
 
         var isolatedAll = new SortedDictionary<Coord, CapturedStone>();
@@ -273,5 +275,61 @@ public static class SimulCaptureResolver
         }
 
         return [.. removed.Values];
+    }
+
+    private static ImmutableArray<SimulCaptureAssailant> CollectAssailants(
+        GameBoard board,
+        SimulFieldMap field,
+        PlayerId capturer,
+        ImmutableArray<CapturedStone> removed)
+    {
+        HashSet<Coord> removedSet = [.. removed.Select(s => s.Coord)];
+        var best = new SortedDictionary<Coord, (PlayerId Owner, PieceType Type, Coord TargetCell, bool IsCapturer, int Dist)>();
+
+        void Consider(Coord cand, PlayerId victimOwner, Coord victimCoord)
+        {
+            if (removedSet.Contains(cand) || board.OccupantAt(cand) is not { } occ || occ.Owner == victimOwner)
+            {
+                return;
+            }
+
+            bool isCap = occ.Owner == capturer;
+            int dist = Math.Abs(cand.X - victimCoord.X) + Math.Abs(cand.Y - victimCoord.Y);
+            if (!best.TryGetValue(cand, out var prev)
+                || (isCap && !prev.IsCapturer)
+                || (isCap == prev.IsCapturer && (dist < prev.Dist || (dist == prev.Dist && victimCoord.CompareTo(prev.TargetCell) < 0))))
+            {
+                best[cand] = (occ.Owner, occ.Type, victimCoord, isCap, dist);
+            }
+        }
+
+        foreach (CapturedStone victim in removed)
+        {
+            foreach (Coord n in board.LibertyNeighbors(victim.Coord))
+            {
+                Consider(n, victim.Owner, victim.Coord);
+            }
+
+            foreach (Coord n in EffectiveLibertyNeighbors(board, field, victim.Owner, victim.Coord))
+            {
+                Consider(n, victim.Owner, victim.Coord);
+            }
+
+            if (field.TouchesEnemyShieldWall(victim.Owner, victim.Coord))
+            {
+                foreach (SimulLineEffect line in field.Lines)
+                {
+                    if (line.Kind == SimulLineKind.ShieldWall
+                        && line.Owner != victim.Owner
+                        && line.Cells.Any(c => Math.Abs(c.X - victim.Coord.X) + Math.Abs(c.Y - victim.Coord.Y) <= 1))
+                    {
+                        Consider(line.Start, victim.Owner, victim.Coord);
+                        Consider(line.End, victim.Owner, victim.Coord);
+                    }
+                }
+            }
+        }
+
+        return [.. best.Select(kv => new SimulCaptureAssailant(kv.Key, kv.Value.Owner, kv.Value.Type, kv.Value.TargetCell))];
     }
 }

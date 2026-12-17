@@ -92,7 +92,11 @@ public sealed record SimulConflictStepBeat(
     RelicKind? RelicKind,
     ImmutableArray<Coord> SupportCells,
     int StartMs,
-    int DurationMs);
+    int DurationMs)
+{
+    /// <summary>该步骤是否为乘法倍率步（如军旗 ×2）。</summary>
+    public bool IsMultiplier { get; init; }
+}
 
 /// <summary>Phase 2：冲突中一名投入者的完整战力展示计划。</summary>
 public sealed record SimulConflictEntrantPlan(
@@ -161,8 +165,11 @@ public sealed record SimulFieldCollapsePlan(
 {
     public static readonly SimulFieldCollapsePlan Empty = new([], [], []);
 
+    /// <summary>Phase 3 节点移除导致失活的跨兵种组合。</summary>
+    public ImmutableArray<SimulComboEffect> CollapsedCombos { get; init; } = [];
+
     public bool IsEmpty =>
-        CollapsedLines.IsEmpty && CollapsedSanctuaries.IsEmpty && CollapsedAuras.IsEmpty;
+        CollapsedLines.IsEmpty && CollapsedSanctuaries.IsEmpty && CollapsedAuras.IsEmpty && CollapsedCombos.IsEmpty;
 }
 
 /// <summary>Phase 3：围杀或孤立自绝的一步（900 ms，多枚按 80 ms 错开）。</summary>
@@ -171,7 +178,11 @@ public sealed record SimulCaptureGroupPlan(
     bool SelfCapture,
     ImmutableArray<CapturedStone> Stones,
     int StartMs,
-    int DurationMs);
+    int DurationMs)
+{
+    /// <summary>执行本组围杀时周边的施压单位快照（自绝时为空）。</summary>
+    public ImmutableArray<SimulCaptureAssailant> Assailants { get; init; } = [];
+}
 
 /// <summary>Phase 4：活形锁定与地图信物变化计划（800 ms，无变化时为 0 ms）。</summary>
 public sealed record SimulTerritoryRelicPlan(
@@ -261,7 +272,7 @@ public sealed record SimulSettlementPlan(
     public SimulFieldOverlayView FieldAfterOverlay { get; init; } = SimulFieldOverlayView.Empty;
 
     public const int OrderShiftMs = 900;
-    public const int ResonanceMs = 900;
+    public const int ResonanceMs = 1350;
     public const int SeatGapMs = 500;
     public const int WaveLeadMs = 300;
     public const int PieceDropMs = 400;
@@ -290,6 +301,12 @@ public sealed record SimulSettlementPlan(
     public const int RankingSyncMs = 900;
 
     private static readonly int[] StepAccelerationMs = [560, 500, 440, 380, 320, 280];
+
+    /// <summary>判断某载体类型在新玩法（或经典回退）中是否属于建筑类别。</summary>
+    public static bool IsBuildingPiece(PieceType type) =>
+        SimulUnitCodec.TryFromCarrier(type, out SimulUnitType unit)
+            ? SimulUnitCatalog.CategoryOf(unit) == SimulUnitCategory.Building
+            : type == PieceType.Fortress;
 
     public static int StepDurationFor(int stepIndex, bool isMul)
     {
@@ -391,9 +408,7 @@ public sealed record SimulSettlementPlan(
                     batch.Player,
                     p.Type,
                     p.Coord,
-                    IsBuilding: SimulUnitCodec.TryFromCarrier(p.Type, out SimulUnitType unit)
-                        ? SimulUnitCatalog.CategoryOf(unit) == SimulUnitCategory.Building
-                        : p.Type == PieceType.Fortress,
+                    IsBuilding: IsBuildingPiece(p.Type),
                     IsContested: contested,
                     ArrivalIndex: arr,
                     TotalContenders: total,
@@ -535,7 +550,10 @@ public sealed record SimulSettlementPlan(
                                 rk,
                                 src,
                                 cursor,
-                                dur));
+                                dur)
+                            {
+                                IsMultiplier = isMul,
+                            });
                             cursor += dur;
                         }
                     }
@@ -627,7 +645,10 @@ public sealed record SimulSettlementPlan(
                 continue;
             }
 
-            capturePlans.Add(new SimulCaptureGroupPlan(cap.By, cap.IsIsolation, cap.Removed, cursor, CaptureGroupMs));
+            capturePlans.Add(new SimulCaptureGroupPlan(cap.By, cap.IsIsolation, cap.Removed, cursor, CaptureGroupMs)
+            {
+                Assailants = cap.Assailants,
+            });
             cursor += CaptureGroupMs;
         }
 
@@ -722,7 +743,10 @@ public sealed record SimulSettlementPlan(
         new(
             DiffNewLines(postCapture.Lines, preCapture.Lines),
             DiffNewSanctuaries(postCapture.Sanctuaries, preCapture.Sanctuaries),
-            DiffNewAuras(postCapture.Auras, preCapture.Auras));
+            DiffNewAuras(postCapture.Auras, preCapture.Auras))
+        {
+            CollapsedCombos = DiffNewCombos(postCapture.Combos, preCapture.Combos),
+        };
 
     private static ImmutableArray<SimulLineEffect> DiffNewLines(
         ImmutableArray<SimulLineEffect> baseline,

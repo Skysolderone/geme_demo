@@ -134,30 +134,153 @@ internal static class PieceModels
     }
 
     /// <summary>Fade a piece or ring mesh cleanly whether backed by ShaderMaterial or StandardMaterial3D.</summary>
-    internal static void FadeBody(MeshInstance3D instance, float alpha)
+    internal static void FadeBody(MeshInstance3D instance, float alpha) =>
+        ApplyMeshVisualState(instance, alpha, Colors.White, 0f);
+
+    /// <summary>
+    /// 原地更新一枚棋子节点树的透明度与受击/蓄力闪光；跨透明/不透明边界时才切换一次着色器材质，
+    /// 并严格隔离 `"WaterRing"` 节点（只改自身 Transparency，绝不修改静态共享的 WaterRingMaterial）。
+    /// </summary>
+    internal static void ApplyVisualState(Node root, float alpha, Color flashColor, float flashMix)
     {
+        float clampedAlpha = Mathf.Clamp(alpha, 0f, 1f);
+        float clampedFlash = Mathf.Clamp(flashMix, 0f, 1f);
+        Walk(root, clampedAlpha, flashColor, clampedFlash);
+
+        static void Walk(Node node, float a, Color fc, float fm)
+        {
+            if (node is MeshInstance3D mesh)
+            {
+                ApplyMeshVisualState(mesh, a, fc, fm);
+            }
+
+            foreach (Node child in node.GetChildren())
+            {
+                Walk(child, a, fc, fm);
+            }
+        }
+    }
+
+    private static void ApplyMeshVisualState(MeshInstance3D instance, float alpha, Color flashColor, float flashMix)
+    {
+        if (instance.Name == "WaterRing")
+        {
+            instance.Transparency = Mathf.Clamp(1f - alpha, 0f, 1f);
+            return;
+        }
+
         if (IsOutline(instance))
         {
-            Color ink = instance.MaterialOverride is ShaderMaterial os
-                ? os.GetShaderParameter("u_ink").AsColor()
-                : Visuals.OutlineInk;
-            instance.MaterialOverride = Visuals.OutlinePiece(ink, alpha);
+            if (!instance.HasMeta("siege_base_ink") && instance.MaterialOverride is ShaderMaterial os)
+            {
+                instance.SetMeta("siege_base_ink", os.GetShaderParameter("u_ink").AsColor());
+            }
+
+            Color ink = instance.HasMeta("siege_base_ink") ? instance.GetMeta("siege_base_ink").AsColor() : Visuals.OutlineInk;
+            if (alpha >= 0.999f)
+            {
+                if (instance.MaterialOverride is not ShaderMaterial sm || !Visuals.IsOutlineOpaqueMaterial(sm))
+                {
+                    instance.MaterialOverride = Visuals.OutlinePiece(ink, 1f);
+                }
+            }
+            else if (instance.MaterialOverride is ShaderMaterial sm && Visuals.IsOutlineAlphaMaterial(sm))
+            {
+                sm.SetShaderParameter("u_alpha", alpha);
+            }
+            else
+            {
+                instance.MaterialOverride = Visuals.OutlinePiece(ink, alpha);
+            }
+
             return;
         }
 
         if (instance.MaterialOverride is ShaderMaterial shader)
         {
-            Color albedo = shader.GetShaderParameter("u_albedo").AsColor();
-            bool specular = shader.GetShaderParameter("u_specular").AsSingle() > 0f;
-            instance.MaterialOverride = Visuals.ToonPieceTranslucent(albedo, alpha, specular);
+            if (!instance.HasMeta("siege_base_albedo"))
+            {
+                instance.SetMeta("siege_base_albedo", shader.GetShaderParameter("u_albedo").AsColor());
+                instance.SetMeta("siege_base_spec", shader.GetShaderParameter("u_specular").AsSingle() > 0f);
+                instance.SetMeta("siege_base_emit", shader.GetShaderParameter("u_emission").AsColor());
+                instance.SetMeta("siege_base_emit_e", shader.GetShaderParameter("u_emission_energy").AsSingle());
+            }
+
+            Color albedo = instance.GetMeta("siege_base_albedo").AsColor();
+            bool specular = instance.GetMeta("siege_base_spec").AsBool();
+            Color emit = instance.GetMeta("siege_base_emit").AsColor();
+            float emitEnergy = instance.GetMeta("siege_base_emit_e").AsSingle();
+
+            if (alpha >= 0.999f)
+            {
+                if (!Visuals.IsPieceToonMaterial(shader))
+                {
+                    shader = Visuals.ToonPiece(albedo, specular, emit, emitEnergy);
+                    instance.MaterialOverride = shader;
+                }
+
+                shader.SetShaderParameter("u_flash", flashColor);
+                shader.SetShaderParameter("u_flash_mix", flashMix);
+            }
+            else
+            {
+                if (!Visuals.IsPieceTranslucentMaterial(shader))
+                {
+                    shader = Visuals.ToonPieceTranslucent(albedo, alpha, specular, emit, emitEnergy);
+                    instance.MaterialOverride = shader;
+                }
+                else
+                {
+                    shader.SetShaderParameter("u_alpha", alpha);
+                }
+
+                shader.SetShaderParameter("u_flash", flashColor);
+                shader.SetShaderParameter("u_flash_mix", flashMix);
+            }
         }
         else if (instance.MaterialOverride is StandardMaterial3D material)
         {
-            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-            material.AlbedoColor = new Color(material.AlbedoColor, alpha);
-            material.EmissionEnabled = true;
-            material.Emission = material.AlbedoColor;
-            material.EmissionEnergyMultiplier = 0.45f;
+            bool defaultState = alpha >= 0.999f && flashMix <= 0.001f;
+            if (defaultState && !instance.HasMeta("siege_std_cloned"))
+            {
+                return;
+            }
+
+            if (!instance.HasMeta("siege_std_cloned"))
+            {
+                instance.SetMeta("siege_base_albedo", material.AlbedoColor);
+                instance.SetMeta("siege_base_emit_on", material.EmissionEnabled);
+                instance.SetMeta("siege_base_emit", material.Emission);
+                instance.SetMeta("siege_base_emit_e", material.EmissionEnergyMultiplier);
+                material = (StandardMaterial3D)material.Duplicate();
+                instance.SetMeta("siege_std_cloned", true);
+                instance.MaterialOverride = material;
+            }
+
+            Color baseAlbedo = instance.GetMeta("siege_base_albedo").AsColor();
+            bool baseEmitOn = instance.GetMeta("siege_base_emit_on").AsBool();
+            Color baseEmit = instance.GetMeta("siege_base_emit").AsColor();
+            float baseEmitE = instance.GetMeta("siege_base_emit_e").AsSingle();
+
+            if (defaultState)
+            {
+                material.Transparency = BaseMaterial3D.TransparencyEnum.Disabled;
+                material.AlbedoColor = baseAlbedo;
+                material.EmissionEnabled = baseEmitOn;
+                material.Emission = baseEmit;
+                material.EmissionEnergyMultiplier = baseEmitE;
+                return;
+            }
+
+            Color tinted = baseAlbedo.Lerp(flashColor, flashMix);
+            material.Transparency = alpha < 0.999f ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled;
+            material.AlbedoColor = new Color(tinted.R, tinted.G, tinted.B, baseAlbedo.A * alpha);
+            if (flashMix > 0.001f || alpha < 0.999f)
+            {
+                material.EmissionEnabled = true;
+                material.Emission = baseEmit.Lerp(flashColor, Mathf.Max(flashMix, alpha < 0.999f ? 0.35f : 0f));
+                material.EmissionEnergyMultiplier = Mathf.Max(baseEmitE, (flashMix * 0.65f) + (alpha < 0.999f ? 0.35f : 0f));
+            }
         }
     }
 

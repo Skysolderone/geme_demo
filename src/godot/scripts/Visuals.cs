@@ -232,14 +232,18 @@ public static class Visuals
             uniform vec4 u_emission : source_color = vec4(0.0);
             uniform float u_emission_energy = 0.0;
             uniform float u_ghost = 0.0;
+            uniform vec4 u_flash : source_color = vec4(1.0);
+            uniform float u_flash_mix = 0.0;
 
             void fragment() {
+                float fm = clamp(u_flash_mix, 0.0, 1.0);
                 vec3 base = u_albedo.rgb * COLOR.rgb;
                 base = mix(base, vec3(0.953, 0.863, 0.749), 0.14 * u_ghost);
+                base = mix(base, u_flash.rgb, fm);
                 ALBEDO = base;
                 ROUGHNESS = 0.35;
                 METALLIC = 0.0;
-                EMISSION = (u_emission.rgb * u_emission_energy) + (base * (0.14 * u_ghost));
+                EMISSION = (u_emission.rgb * u_emission_energy) + (base * (0.14 * u_ghost)) + (u_flash.rgb * (0.65 * fm));
             }
 
             void light() {
@@ -267,14 +271,19 @@ public static class Visuals
             uniform float u_alpha = 1.0;
             uniform float u_specular = 0.0;
             uniform float u_rim = 0.16;
+            uniform vec4 u_emission : source_color = vec4(0.0);
+            uniform float u_emission_energy = 0.0;
+            uniform vec4 u_flash : source_color = vec4(1.0);
+            uniform float u_flash_mix = 0.0;
 
             void fragment() {
-                vec3 base = u_albedo.rgb * COLOR.rgb;
+                float fm = clamp(u_flash_mix, 0.0, 1.0);
+                vec3 base = mix(u_albedo.rgb * COLOR.rgb, u_flash.rgb, fm);
                 ALBEDO = base;
                 ALPHA = u_alpha;
                 ROUGHNESS = 0.35;
                 METALLIC = 0.0;
-                EMISSION = base * 0.42;
+                EMISSION = (u_emission.rgb * u_emission_energy) + (base * 0.36) + (u_flash.rgb * (0.65 * fm));
             }
 
             void light() {
@@ -329,17 +338,23 @@ public static class Visuals
         material.SetShaderParameter("u_emission", emission ?? Colors.Black);
         material.SetShaderParameter("u_emission_energy", emissionEnergy);
         material.SetShaderParameter("u_ghost", 0f);
+        material.SetShaderParameter("u_flash", Colors.White);
+        material.SetShaderParameter("u_flash_mix", 0f);
         return material;
     }
 
     /// <summary>半透明渐变棋子材质（用于结算淡出 / 临时透明演出）。</summary>
-    public static ShaderMaterial ToonPieceTranslucent(Color albedo, float alpha, bool specular = false)
+    public static ShaderMaterial ToonPieceTranslucent(Color albedo, float alpha, bool specular = false, Color? emission = null, float emissionEnergy = 0f)
     {
         var material = new ShaderMaterial { Shader = PieceTranslucentShader };
         material.SetShaderParameter("u_albedo", albedo);
         material.SetShaderParameter("u_alpha", alpha);
         material.SetShaderParameter("u_specular", specular ? 0.42f : 0f);
         material.SetShaderParameter("u_rim", 0.16f);
+        material.SetShaderParameter("u_emission", emission ?? Colors.Black);
+        material.SetShaderParameter("u_emission_energy", emissionEnergy);
+        material.SetShaderParameter("u_flash", Colors.White);
+        material.SetShaderParameter("u_flash_mix", 0f);
         material.SetMeta(TransparentMeta, true);
         return material;
     }
@@ -358,6 +373,14 @@ public static class Visuals
         material.SetMeta(TransparentMeta, true);
         return material;
     }
+
+    internal static bool IsPieceToonMaterial(ShaderMaterial material) => material.Shader == PieceToonShader;
+
+    internal static bool IsPieceTranslucentMaterial(ShaderMaterial material) => material.Shader == PieceTranslucentShader;
+
+    internal static bool IsOutlineOpaqueMaterial(ShaderMaterial material) => material.Shader == OutlineOpaqueShader;
+
+    internal static bool IsOutlineAlphaMaterial(ShaderMaterial material) => material.Shader == OutlineAlphaShader;
 
     private static Shader? _terrainToonShader;
     private static Shader? _terrainUnshadedShader;

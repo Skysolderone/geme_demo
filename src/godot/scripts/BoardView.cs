@@ -235,6 +235,14 @@ public sealed partial class BoardView : Node3D
         _plateGridLines = null;
         _boardPieces.Clear();
         _capturedPieces.Clear();
+        _simulFieldRoot = null;
+        _simulFieldKey = 0;
+        ActiveFieldPrimitivesShown = 0;
+        _simulBlueprintRoot = null;
+        _simulBlueprintKey = 0;
+        BlueprintItemsShown = 0;
+        _simulShowRoot = null;
+        ResetSimulActorStateOnBuild();
         _width = board.Width;
         _height = board.Height;
         // 分块（D9）：区块按 16×16 划分、键 = (x / 16, y / 16)；大图流式（只建注视点 ± 2 圈的区块），小图全部常驻、逐格节点——与引入分块之前逐像素相同。
@@ -3262,7 +3270,7 @@ public sealed partial class BoardView : Node3D
             // 淡出：按进度变透明并略缩；节拍还没轮到时进度为 0，原样留在原格。
             float fade = progress / 1000f;
             scale = 1f - (0.4f * fade);
-            SetTransparency(piece, fade);
+            PieceModels.ApplyVisualState(piece, 1f - fade, Colors.White, 0f);
         }
         else if (progress >= 0)
         {

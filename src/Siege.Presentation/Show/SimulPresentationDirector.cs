@@ -18,6 +18,32 @@ public sealed record SimulActiveWaveItem(
     bool IsBuilding,
     bool IsContested,
     bool TriggersCollision,
+    int ProgressPermille)
+{
+    /// <summary>争抢同一格时的到达次序（0 起）。</summary>
+    public int ArrivalIndex { get; init; }
+
+    /// <summary>同一格总竞争人数（非争抢格为 1）。</summary>
+    public int TotalContenders { get; init; } = 1;
+
+    /// <summary>引发碰撞火花起算的碰撞进度（0..1000‰，未触发为 0）。</summary>
+    public int CollisionPermille { get; init; }
+}
+
+/// <summary>Phase 1 争抢格上已落定并驻留对峙的竞争者呈现态（零浮点）。</summary>
+public sealed record SimulContestedStandbyItem(
+    PlayerId Owner,
+    PieceType Type,
+    Coord Coord,
+    bool IsBuilding,
+    int SlotIndex,
+    int TotalContenders,
+    int RecoilPermille);
+
+/// <summary>Phase 2 冲突战中支援格供能脉冲（零浮点）。</summary>
+public readonly record struct SimulSupportPulse(
+    Coord SourceCell,
+    PlayerId Owner,
     int ProgressPermille);
 
 /// <summary>Phase 2 冲突战子阶段。</summary>
@@ -41,7 +67,23 @@ public sealed record SimulActiveConflictEntrant(
     bool IsWinner,
     string? ActiveStepLabel,
     string? ActiveStepKind,
-    int StepProgressPermille);
+    int StepProgressPermille)
+{
+    /// <summary>该投入者是否属于建筑类别。</summary>
+    public bool IsBuilding { get; init; }
+
+    /// <summary>当前正在演绎的步骤是否为乘法倍率步。</summary>
+    public bool StepIsMultiplier { get; init; }
+
+    /// <summary>当前掷骰轮中本名投入者掷出的点数（未参与掷骰或不在掷骰阶段为 <c>null</c>）。</summary>
+    public int? ActiveDieValue { get; init; }
+
+    /// <summary>本轮掷骰中是否为最高点数领先者。</summary>
+    public bool IsDiceLeader { get; init; }
+
+    /// <summary>进入掷骰阶段时是否已因战力落后而提前淘汰。</summary>
+    public bool IsEliminatedBeforeDice { get; init; }
+}
 
 /// <summary>Phase 2 冲突战即时呈现状态（零浮点）。</summary>
 public sealed record SimulActiveConflictState(
@@ -55,7 +97,33 @@ public sealed record SimulActiveConflictState(
     int DiceProgressPermille,
     int ClashProgressPermille,
     int ClaimProgressPermille,
-    PlayerId Winner);
+    PlayerId Winner)
+{
+    /// <summary>当前子阶段内的统一进度（0..1000‰）。</summary>
+    public int SubStageProgressPermille { get; init; }
+
+    /// <summary>当前子阶段正在供能的支援格及飞向冲突格心的脉冲进度。</summary>
+    public ImmutableArray<SimulSupportPulse> ActiveSupportPulses { get; init; } = [];
+}
+
+/// <summary>Phase 3 围杀中单枚被提单位的错开退场态（零浮点）。</summary>
+public sealed record SimulActiveCaptureVictim(
+    Coord Coord,
+    PlayerId Owner,
+    PieceType Type,
+    bool IsBuilding,
+    int ProgressPermille,
+    int PushDirX,
+    int PushDirY);
+
+/// <summary>Phase 3 围杀中周边施压单位的前压脉冲态（零浮点）。</summary>
+public sealed record SimulActiveCaptureAssailant(
+    Coord Coord,
+    PlayerId Owner,
+    PieceType Type,
+    bool IsBuilding,
+    Coord TargetCell,
+    int StrikePermille);
 
 /// <summary>Phase 3 围杀/自绝即时呈现状态。</summary>
 public sealed record SimulActiveCaptureState(
@@ -63,7 +131,14 @@ public sealed record SimulActiveCaptureState(
     bool SelfCapture,
     string CalloutText,
     ImmutableArray<Coord> Cells,
-    int ProgressPermille);
+    int ProgressPermille)
+{
+    /// <summary>按 80 ms 有界错开的各被提单位退场态。</summary>
+    public ImmutableArray<SimulActiveCaptureVictim> Victims { get; init; } = [];
+
+    /// <summary>触发本次敌方围杀的周边施压单位前压脉冲态（自绝时为空）。</summary>
+    public ImmutableArray<SimulActiveCaptureAssailant> Assailants { get; init; } = [];
+}
 
 /// <summary>Phase 5a 居中极简结算面板单行呈现态。</summary>
 public sealed record SimulSummaryRowState(
@@ -132,6 +207,9 @@ public sealed record SimulPresentationState(
     /// <summary>非冲突阶段自动跟随镜头关注的棋盘坐标集合。</summary>
     public ImmutableArray<Coord> CameraFocusCoords { get; init; } = [];
 
+    /// <summary>Phase 1 争抢格上落定等待至 Phase 2 开打前的对峙单位。</summary>
+    public ImmutableArray<SimulContestedStandbyItem> ContestedStandbys { get; init; } = [];
+
     public static readonly SimulPresentationState Idle = new(
         SimulPhaseKind.None,
         0,
@@ -159,6 +237,8 @@ public sealed record SimulPresentationState(
 public sealed class SimulPresentationDirector
 {
     public const int FullPermille = 1000;
+    public const int CollisionRecoilMs = 220;
+    public const int CaptureAssailantStrikeMs = 460;
 
     private SimulSettlementPlan? _plan;
     private int _elapsedMs;
@@ -546,6 +626,10 @@ public sealed class SimulPresentationDirector
             {
                 if (t >= item.StartMs && t < item.StartMs + item.DurationMs)
                 {
+                    int hitMs = item.StartMs + (item.DurationMs / 2);
+                    int collisionP = item.TriggersCollision && t >= hitMs
+                        ? RatioPermille(t - hitMs, Math.Max(1, item.DurationMs - (item.DurationMs / 2)))
+                        : 0;
                     activeWaves.Add(new SimulActiveWaveItem(
                         item.Owner,
                         item.Type,
@@ -553,7 +637,75 @@ public sealed class SimulPresentationDirector
                         item.IsBuilding,
                         item.IsContested,
                         item.TriggersCollision,
-                        RatioPermille(t - item.StartMs, item.DurationMs)));
+                        RatioPermille(t - item.StartMs, item.DurationMs))
+                    {
+                        ArrivalIndex = item.ArrivalIndex,
+                        TotalContenders = item.TotalContenders,
+                        CollisionPermille = collisionP,
+                    });
+                }
+            }
+        }
+
+        // Phase 1 争抢格驻留对峙态（落定 ≥ 70% 至 ConflictStartMs 之间）
+        ImmutableArray<SimulContestedStandbyItem>.Builder standbys = ImmutableArray.CreateBuilder<SimulContestedStandbyItem>();
+        if (t < plan.ConflictStartMs && !plan.Conflicts.IsEmpty)
+        {
+            Dictionary<Coord, List<SimulPlacementItemPlan>> byContestedCell = [];
+            foreach (SimulPlacementWavePlan wave in plan.PlacementWaves)
+            {
+                foreach (SimulPlacementItemPlan item in wave.Items)
+                {
+                    if (!item.IsContested)
+                    {
+                        continue;
+                    }
+
+                    if (!byContestedCell.TryGetValue(item.Coord, out List<SimulPlacementItemPlan>? list))
+                    {
+                        list = [];
+                        byContestedCell[item.Coord] = list;
+                    }
+
+                    list.Add(item);
+                }
+            }
+
+            foreach ((Coord coord, List<SimulPlacementItemPlan> itemsOnCell) in byContestedCell)
+            {
+                int latestHitMs = -1;
+                foreach (SimulPlacementItemPlan other in itemsOnCell)
+                {
+                    if (!other.TriggersCollision)
+                    {
+                        continue;
+                    }
+
+                    int hitMs = other.StartMs + (other.DurationMs / 2);
+                    if (t >= hitMs && hitMs > latestHitMs)
+                    {
+                        latestHitMs = hitMs;
+                    }
+                }
+
+                int recoilP = latestHitMs >= 0 && t < latestHitMs + CollisionRecoilMs
+                    ? RatioPermille(t - latestHitMs, CollisionRecoilMs)
+                    : 0;
+
+                foreach (SimulPlacementItemPlan item in itemsOnCell)
+                {
+                    int standbyAt = item.StartMs + (item.DurationMs * 7 / 10);
+                    if (t >= standbyAt)
+                    {
+                        standbys.Add(new SimulContestedStandbyItem(
+                            item.Owner,
+                            item.Type,
+                            item.Coord,
+                            item.IsBuilding,
+                            item.ArrivalIndex,
+                            item.TotalContenders,
+                            recoilP));
+                    }
                 }
             }
         }
@@ -578,7 +730,7 @@ public sealed class SimulPresentationDirector
                 ? plan.FieldPreCaptureOverlay
                 : plan.FieldAfterOverlay;
 
-        // Phase 3 活跃围杀动画 & 渐隐千分比
+        // Phase 3 活跃围杀动画 & 80 ms 错开渐隐千分比
         SimulActiveCaptureState? activeCapture = null;
         int activeCaptureIndex = -1;
         int captureFade = 0;
@@ -587,15 +739,64 @@ public sealed class SimulPresentationDirector
             SimulCaptureGroupPlan grp = plan.CaptureGroups[i];
             if (t >= grp.StartMs && t < grp.StartMs + grp.DurationMs)
             {
-                int p = RatioPermille(t - grp.StartMs, grp.DurationMs);
+                int elapsed = t - grp.StartMs;
+                int p = RatioPermille(elapsed, grp.DurationMs);
                 captureFade = p;
                 activeCaptureIndex = i;
+
+                int stoneCount = grp.Stones.Length;
+                int maxStagger = grp.DurationMs / 3;
+                var victims = ImmutableArray.CreateBuilder<SimulActiveCaptureVictim>(stoneCount);
+                for (int sIdx = 0; sIdx < stoneCount; sIdx++)
+                {
+                    CapturedStone stone = grp.Stones[sIdx];
+                    int delayMs = stoneCount <= 1
+                        ? 0
+                        : Math.Min(sIdx * SimulSettlementPlan.CaptureStaggerMs, maxStagger * sIdx / (stoneCount - 1));
+                    int durMs = Math.Max(1, grp.DurationMs - delayMs);
+                    int stoneP = elapsed <= delayMs ? 0 : RatioPermille(elapsed - delayMs, durMs);
+                    (int pushX, int pushY) = ComputePushDirection(stone.Coord, grp);
+                    victims.Add(new SimulActiveCaptureVictim(
+                        stone.Coord,
+                        stone.Owner,
+                        stone.Type,
+                        SimulSettlementPlan.IsBuildingPiece(stone.Type),
+                        stoneP,
+                        pushX,
+                        pushY));
+                }
+
+                var assailants = ImmutableArray.CreateBuilder<SimulActiveCaptureAssailant>();
+                if (!grp.SelfCapture && !grp.Assailants.IsEmpty)
+                {
+                    HashSet<Coord> victimCoordSet = [.. grp.Stones.Select(s => s.Coord)];
+                    int strikeP = RatioPermille(elapsed, Math.Min(CaptureAssailantStrikeMs, grp.DurationMs));
+                    foreach (SimulCaptureAssailant a in grp.Assailants)
+                    {
+                        if (!victimCoordSet.Contains(a.Coord)
+                            && (plan.PostBoardPieces.ContainsKey(a.Coord) || restored.ContainsKey(a.Coord)))
+                        {
+                            assailants.Add(new SimulActiveCaptureAssailant(
+                                a.Coord,
+                                a.Owner,
+                                a.Type,
+                                SimulSettlementPlan.IsBuildingPiece(a.Type),
+                                a.TargetCell,
+                                strikeP));
+                        }
+                    }
+                }
+
                 activeCapture = new SimulActiveCaptureState(
                     grp.By,
                     grp.SelfCapture,
                     SimulTexts.ShowCaptureCallout(grp.SelfCapture),
                     [.. grp.Stones.Select(s => s.Coord)],
-                    p);
+                    p)
+                {
+                    Victims = victims.MoveToImmutable(),
+                    Assailants = assailants.ToImmutable(),
+                };
                 break;
             }
         }
@@ -629,9 +830,13 @@ public sealed class SimulPresentationDirector
             activeTr);
 
         // 组装可用于 BoardView.RefreshShow / Hud.RefreshSimul 的 ShowMask
+        // 注意：BoardRestoredCaptures 保留全部未播完的被提子契约，但 StillShown 排除此刻由舞台接管动画的格避免重影。
+        HashSet<Coord> activeVictimCoords = activeCapture is not null ? [.. activeCapture.Cells] : [];
         ImmutableArray<CapturedPiece> stillShown =
         [
-            .. restored.Select(kv => new CapturedPiece(kv.Key, kv.Value.Owner, kv.Value.Type)),
+            .. restored
+                .Where(kv => !activeVictimCoords.Contains(kv.Key))
+                .Select(kv => new CapturedPiece(kv.Key, kv.Value.Owner, kv.Value.Type)),
         ];
         ShowMask mask = ShowMask.Empty with
         {
@@ -668,7 +873,37 @@ public sealed class SimulPresentationDirector
             ActiveWave = activeWave,
             CameraFocusKey = focusKey,
             CameraFocusCoords = focusCoords,
+            ContestedStandbys = standbys.ToImmutable(),
         };
+    }
+
+    private static (int PushX, int PushY) ComputePushDirection(Coord victim, SimulCaptureGroupPlan grp)
+    {
+        if (grp.SelfCapture || grp.Assailants.IsEmpty)
+        {
+            return (0, 0);
+        }
+
+        int dx = 0;
+        int dy = 0;
+        foreach (SimulCaptureAssailant a in grp.Assailants)
+        {
+            if (a.TargetCell == victim || Math.Abs(victim.X - a.Coord.X) + Math.Abs(victim.Y - a.Coord.Y) <= 2)
+            {
+                dx += victim.X - a.Coord.X;
+                dy += victim.Y - a.Coord.Y;
+            }
+        }
+
+        if (dx == 0 && dy == 0)
+        {
+            dx = victim.X - grp.Assailants[0].Coord.X;
+            dy = victim.Y - grp.Assailants[0].Coord.Y;
+        }
+
+        int sx = Math.Sign(dx);
+        int sy = Math.Sign(dy);
+        return sx == 0 && sy == 0 ? (0, 1) : (sx, sy);
     }
 
     private static (string? Key, ImmutableArray<Coord> Coords) ResolveCameraFocus(
@@ -870,7 +1105,10 @@ public sealed class SimulPresentationDirector
                 0,
                 0,
                 0,
-                last.Winner);
+                last.Winner)
+            {
+                SubStageProgressPermille = outP,
+            };
         }
 
         SimulConflictPlan? active = null;
@@ -889,6 +1127,7 @@ public sealed class SimulPresentationDirector
         }
 
         SimulConflictSubStage sub;
+        int subP = 0;
         int camZoom = FullPermille;
         int dim = FullPermille;
         int diceP = 0;
@@ -896,25 +1135,32 @@ public sealed class SimulPresentationDirector
         int claimP = 0;
         SimulDiceRound? activeDice = null;
         ImmutableArray<Coord>.Builder supportCells = ImmutableArray.CreateBuilder<Coord>();
+        ImmutableArray<SimulSupportPulse>.Builder supportPulses = ImmutableArray.CreateBuilder<SimulSupportPulse>();
 
         if (t < active.CameraInEndMs)
         {
             sub = SimulConflictSubStage.ZoomIn;
             int p = RatioPermille(t - active.StartMs, active.CameraInEndMs - active.StartMs);
+            subP = p;
             camZoom = active.IsFirstConflict ? p : FullPermille;
             dim = active.IsFirstConflict ? p : FullPermille;
         }
         else if (t < active.BaseEndMs)
         {
             sub = SimulConflictSubStage.Base;
+            subP = RatioPermille(t - active.CameraInEndMs, active.BaseEndMs - active.CameraInEndMs);
         }
         else if (t < active.RevealEndMs)
         {
             sub = SimulConflictSubStage.Steps;
+            subP = RatioPermille(t - active.BaseEndMs, active.RevealEndMs - active.BaseEndMs);
         }
         else if (active.Dice is { } dice && t < active.DiceEndMs)
         {
             sub = SimulConflictSubStage.Dice;
+            subP = active.DiceStartMs is int ds && active.DiceEndMs is int de
+                ? RatioPermille(t - ds, de - ds)
+                : 0;
             foreach (SimulDiceRound dr in dice.Rounds)
             {
                 if (t >= dr.StartMs && t < dr.StartMs + dr.DurationMs)
@@ -929,12 +1175,18 @@ public sealed class SimulPresentationDirector
         {
             sub = SimulConflictSubStage.Clash;
             clashP = RatioPermille(t - active.ClashStartMs, active.ClashEndMs - active.ClashStartMs);
+            subP = clashP;
         }
         else
         {
             sub = SimulConflictSubStage.Claim;
             claimP = RatioPermille(t - active.ClashEndMs, active.ClaimEndMs - active.ClashEndMs);
+            subP = claimP;
         }
+
+        int maxDie = activeDice is { Rolls.IsEmpty: false }
+            ? activeDice.Rolls.Max(r => r.Value)
+            : 0;
 
         ImmutableArray<SimulActiveConflictEntrant>.Builder entrants = ImmutableArray.CreateBuilder<SimulActiveConflictEntrant>(active.Entrants.Length);
         foreach (SimulConflictEntrantPlan e in active.Entrants)
@@ -943,6 +1195,7 @@ public sealed class SimulPresentationDirector
             string? activeLabel = null;
             string? activeKind = null;
             int stepP = 0;
+            bool stepIsMul = false;
 
             foreach (SimulConflictStepBeat beat in e.Steps)
             {
@@ -954,9 +1207,14 @@ public sealed class SimulPresentationDirector
                         activeLabel = beat.Label;
                         activeKind = beat.Kind;
                         stepP = RatioPermille(t - beat.StartMs, beat.DurationMs);
+                        stepIsMul = beat.IsMultiplier;
                         if (!beat.SupportCells.IsDefaultOrEmpty)
                         {
                             supportCells.AddRange(beat.SupportCells);
+                            foreach (Coord sc in beat.SupportCells)
+                            {
+                                supportPulses.Add(new SimulSupportPulse(sc, e.Player, stepP));
+                            }
                         }
                     }
                 }
@@ -967,6 +1225,26 @@ public sealed class SimulPresentationDirector
                 shownPower = 0;
             }
 
+            int? dieVal = null;
+            bool isDiceLeader = false;
+            bool elimBeforeDice = false;
+            if (activeDice is not null)
+            {
+                bool rolled = false;
+                foreach (SimulDieRoll dr in activeDice.Rolls)
+                {
+                    if (dr.Player == e.Player)
+                    {
+                        dieVal = dr.Value;
+                        isDiceLeader = dr.Value == maxDie;
+                        rolled = true;
+                        break;
+                    }
+                }
+
+                elimBeforeDice = !rolled;
+            }
+
             entrants.Add(new SimulActiveConflictEntrant(
                 e.Player,
                 e.Type,
@@ -975,7 +1253,14 @@ public sealed class SimulPresentationDirector
                 e.IsWinner,
                 activeLabel,
                 activeKind,
-                stepP));
+                stepP)
+            {
+                IsBuilding = SimulSettlementPlan.IsBuildingPiece(e.Type),
+                StepIsMultiplier = stepIsMul,
+                ActiveDieValue = dieVal,
+                IsDiceLeader = isDiceLeader,
+                IsEliminatedBeforeDice = elimBeforeDice,
+            });
         }
 
         return new SimulActiveConflictState(
@@ -989,7 +1274,11 @@ public sealed class SimulPresentationDirector
             diceP,
             clashP,
             claimP,
-            active.Winner);
+            active.Winner)
+        {
+            SubStageProgressPermille = subP,
+            ActiveSupportPulses = supportPulses.ToImmutable(),
+        };
     }
 
     private static SimulSummaryOverlayState? EvaluateSummary(SimulSummaryPlan sum, int t)

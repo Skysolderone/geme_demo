@@ -201,6 +201,13 @@ public sealed record SimulEditOutcome(PlayerId Player, Coord ArtisanCell, Terrai
     public bool Applied => VoidReason is null;
 }
 
+/// <summary>围杀一步中封锁被提单位气边（含阻断敌气边的盾墙锚点）的敌方施压单位快照（纯只读演出元数据，零规则副作用）。</summary>
+public readonly record struct SimulCaptureAssailant(
+    Coord Coord,
+    PlayerId Owner,
+    PieceType Type,
+    Coord TargetCell);
+
 /// <summary>
 /// 围杀的一步（Q03 / J2-7）：<see cref="By"/> 是执行这一步的顺位玩家（提走全部非本人的无气整体）；
 /// 为 <c>null</c> 即顺位全部走完后的孤立自绝（移除仍然无气的整体，不论属于谁）。
@@ -208,6 +215,9 @@ public sealed record SimulEditOutcome(PlayerId Player, Coord ArtisanCell, Terrai
 public sealed record SimulCaptureStep(PlayerId? By, ImmutableArray<CapturedStone> Removed)
 {
     public bool IsIsolation => By is null;
+
+    /// <summary>执行本步围杀时周边的敌方施压单位快照（孤立自绝时为空）。</summary>
+    public ImmutableArray<SimulCaptureAssailant> Assailants { get; init; } = [];
 }
 
 /// <summary>新玩法一名玩家的势力：现有势力算法的结果，加上"活形内部空格算所有者领地"的修正（Q06 / J2-8）。</summary>
