@@ -361,16 +361,38 @@ public sealed partial class Hud
         if (state.ActiveResonance is { } res)
         {
             int shown = 0;
+            float riseY = -(state.ResonancePermille / 1000f) * 18f;
+            var tfGroups = new Dictionary<string, List<SimulTerraformOutcome>>();
             foreach (SimulTerraformOutcome tf in res.AppliedTerraforms)
             {
-                if (shown >= 6) break;
+                string anchorKey = $"{tf.Player.Value}:{(int)tf.Recipe}:{string.Join(",", tf.Anchors.Select(a => $"{a.X}_{a.Y}"))}";
+                if (!tfGroups.TryGetValue(anchorKey, out List<SimulTerraformOutcome>? list))
+                {
+                    list = [];
+                    tfGroups[anchorKey] = list;
+                }
+
+                list.Add(tf);
+            }
+
+            foreach (List<SimulTerraformOutcome> group in tfGroups.Values)
+            {
+                if (shown >= 8) break;
+                SimulTerraformOutcome tf = group[group.Count / 2];
                 Coord at = tf.Op.Kind is SimulTerraformKind.AddFence or SimulTerraformKind.RemoveFence
                     ? tf.Op.Edge.A
                     : tf.Op.Cell;
                 if (projectCell(at) is { } pos)
                 {
-                    Label tfLabel = Ui.HintBanner(SimulTexts.TerraformRecipeName(tf.Recipe), new Color(1f, 0.84f, 0.34f, 1f));
-                    tfLabel.Position = pos + new Vector2(-56f, -64f);
+                    Color tfColor = tf.Recipe switch
+                    {
+                        SimulTerraformRecipe.DualBuilderBridge => new(0.55f, 0.94f, 1.0f, 1f),
+                        SimulTerraformRecipe.StoneworkFence => new(0.94f, 0.92f, 0.72f, 1f),
+                        SimulTerraformRecipe.BreachDemolishBridge or SimulTerraformRecipe.BreachRaiseCliff or SimulTerraformRecipe.DualMagmaForge => new(1.0f, 0.48f, 0.24f, 1f),
+                        _ => new(1f, 0.84f, 0.34f, 1f),
+                    };
+                    Label tfLabel = Ui.HintBanner(SimulTexts.TerraformRecipeName(tf.Recipe), tfColor);
+                    tfLabel.Position = pos + new Vector2(-56f, -64f + riseY);
                     _simulProjectedBox.AddChild(tfLabel);
                     shown++;
                 }
@@ -378,12 +400,21 @@ public sealed partial class Hud
 
             foreach (SimulLineEffect line in res.NewLines)
             {
-                if (shown >= 6) break;
+                if (shown >= 8) break;
                 Coord at = line.Cells.Length > 0 ? line.Cells[line.Cells.Length / 2] : line.Start;
                 if (projectCell(at) is { } pos)
                 {
-                    Label lLabel = Ui.HintBanner(SimulTexts.LineName(line.Kind), new Color(0.45f, 0.92f, 0.96f, 1f));
-                    lLabel.Position = pos + new Vector2(-48f, -54f);
+                    Color lineColor = line.Kind switch
+                    {
+                        SimulLineKind.ShieldWall => new(0.98f, 0.82f, 0.38f, 1f),
+                        SimulLineKind.CrossfireCorridor => new(1.0f, 0.48f, 0.34f, 1f),
+                        SimulLineKind.BastionLine => new(0.88f, 0.92f, 0.98f, 1f),
+                        SimulLineKind.ObeliskLeyline => new(0.42f, 0.94f, 0.98f, 1f),
+                        SimulLineKind.SpiritForest => new(0.46f, 0.96f, 0.64f, 1f),
+                        _ => new(0.45f, 0.92f, 0.96f, 1f),
+                    };
+                    Label lLabel = Ui.HintBanner(SimulTexts.LineName(line.Kind), lineColor);
+                    lLabel.Position = pos + new Vector2(-48f, -54f + riseY);
                     _simulProjectedBox.AddChild(lLabel);
                     shown++;
                 }
@@ -391,25 +422,54 @@ public sealed partial class Hud
 
             foreach (SimulSanctuaryEffect s in res.NewSanctuaries)
             {
-                if (shown >= 6) break;
+                if (shown >= 8) break;
                 Coord at = s.Cells.Length > 0 ? s.Cells[s.Cells.Length / 2] : s.A;
                 if (projectCell(at) is { } pos)
                 {
                     Label sLabel = Ui.HintBanner("三角圣域", new Color(1f, 0.90f, 0.45f, 1f));
-                    sLabel.Position = pos + new Vector2(-48f, -54f);
+                    sLabel.Position = pos + new Vector2(-48f, -54f + riseY);
                     _simulProjectedBox.AddChild(sLabel);
+                    shown++;
+                }
+            }
+
+            foreach (SimulComboEffect combo in res.NewCombos)
+            {
+                if (shown >= 8) break;
+                if (combo.Kind == SimulComboKind.SpiritForest
+                    && res.NewLines.Any(l => l.Kind == SimulLineKind.SpiritForest && l.Owner == combo.Owner))
+                {
+                    continue;
+                }
+
+                if (projectCell(combo.Primary) is { } pos)
+                {
+                    Color comboColor = combo.Kind switch
+                    {
+                        SimulComboKind.BeaconBastion => new(1.0f, 0.62f, 0.30f, 1f),
+                        SimulComboKind.Ironwall => new(0.94f, 0.90f, 0.68f, 1f),
+                        SimulComboKind.ForestAmbush => new(0.48f, 0.94f, 0.58f, 1f),
+                        SimulComboKind.SpiritForest => new(0.44f, 0.94f, 0.76f, 1f),
+                        _ => new(0.95f, 0.85f, 0.45f, 1f),
+                    };
+                    Label cLabel = Ui.HintBanner(SimulTexts.ComboName(combo.Kind), comboColor);
+                    cLabel.Position = pos + new Vector2(-48f, -66f + riseY);
+                    _simulProjectedBox.AddChild(cLabel);
                     shown++;
                 }
             }
 
             foreach (SimulAuraEffect aura in res.NewAuras)
             {
-                if (shown >= 6) break;
+                if (shown >= 8) break;
                 Coord at = aura.Anchors.Length > 0 ? aura.Anchors[0] : aura.Cells[0];
                 if (projectCell(at) is { } pos)
                 {
-                    Label aLabel = Ui.HintBanner(SimulTexts.AuraName(aura.Kind), new Color(0.68f, 0.86f, 1f, 1f));
-                    aLabel.Position = pos + new Vector2(-48f, -68f);
+                    Color auraColor = aura.Kind == SimulAuraKind.AstrolabeDomain
+                        ? new(0.78f, 0.66f, 1.0f, 1f)
+                        : new(0.48f, 0.94f, 0.60f, 1f);
+                    Label aLabel = Ui.HintBanner(SimulTexts.AuraName(aura.Kind), auraColor);
+                    aLabel.Position = pos + new Vector2(-48f, -68f + riseY);
                     _simulProjectedBox.AddChild(aLabel);
                     shown++;
                 }

@@ -214,6 +214,56 @@ public sealed class SimulPresentationRedesignTests
     }
 
     [Fact]
+    public void 跨兵种组合在Phase25暴露NewCombos且节点被提后在Phase3暴露CollapsedCombos()
+    {
+        PieceType bastion = SimulUnitCodec.ToCarrier(SimulUnitType.Bastion);
+        PieceType tower = SimulUnitCodec.ToCarrier(SimulUnitType.Watchtower);
+        SimulFlow flow = Started(
+            2,
+            setup: f =>
+            {
+                f.Debug.Place(P0, bastion, Coord.Parse("D4"));
+                f.Debug.Place(P1, PieceType.Basic, Coord.Parse("E3"), Coord.Parse("F4"));
+            },
+            round: 4,
+            order: [P1, P0],
+            extra: [(tower, 2)]);
+
+        // 第 4 回合 P0 在 E4 落哨塔与 D4 要塞构成烽火要塞，E5 尚空有一口气存活
+        MatchPublicView before1 = flow.PublishFor(P0).View;
+        flow.Submit(P0, new Placement(Coord.Parse("E4"), tower));
+        flow.SubmitRestEmpty();
+        SimulRoundReport report1 = flow.ResolveRound();
+        MatchPublicView after1 = flow.PublishFor(P0).View;
+
+        SimulSettlementPlan plan1 = SimulSettlementPlan.Build(before1, report1, after1);
+        Assert.Contains(plan1.Resonance.NewCombos, c => c.Kind == SimulComboKind.BeaconBastion);
+        Assert.Equal(SimulSettlementPlan.ResonanceMs, plan1.Resonance.DurationMs);
+
+        // 第 5 回合 P1 在 E5 落子围杀 E4 哨塔，烽火要塞在 Phase 3 崩解
+        MatchPublicView before2 = flow.PublishFor(P0).View;
+        flow.Submit(P1, new Placement(Coord.Parse("E5"), PieceType.Basic));
+        flow.SubmitRestEmpty();
+        SimulRoundReport report2 = flow.ResolveRound();
+        MatchPublicView after2 = flow.PublishFor(P0).View;
+
+        SimulSettlementPlan plan2 = SimulSettlementPlan.Build(before2, report2, after2);
+        Assert.False(plan2.CollapsedFields.IsEmpty);
+        Assert.Contains(plan2.CollapsedFields.CollapsedCombos, c => c.Kind == SimulComboKind.BeaconBastion);
+        Assert.DoesNotContain(plan2.FieldAfterOverlay.Combos, c => c.Kind == SimulComboKind.BeaconBastion);
+
+        var director = new SimulPresentationDirector();
+        director.Start(plan2);
+        ImmutableArray<SimulShowCue> cues = director.Advance(plan2.CaptureStartMs + 100);
+        Assert.Equal(SimulPhaseKind.Capture, director.State.Phase);
+        Assert.NotNull(director.State.CollapsingFields);
+        Assert.Contains(SimulShowCue.FieldCollapse, cues);
+
+        director.Advance(plan2.CaptureEndMs - director.ElapsedMs + 1);
+        Assert.DoesNotContain(director.State.ActiveFieldOverlay.Combos, c => c.Kind == SimulComboKind.BeaconBastion);
+    }
+
+    [Fact]
     public void 悬停蓝图预览纯投影返回新增多子效果与格式化文案且无副作用()
     {
         SimulFlow flow = Started(

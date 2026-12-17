@@ -189,5 +189,5 @@ public sealed class TerrainData
     internal static Surface ScorchedSurface => Surface.Crag;
 
     /// <summary>双熔炉蒸发深水产出的浅滩地表。</summary>
-    internal static Surface EvaporatedWaterSurface => Surface.Shallows;
+    public static Surface EvaporatedWaterSurface => Surface.Shallows;
 }
