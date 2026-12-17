@@ -610,3 +610,36 @@ terrain-bonus 段 B 裁决 Q1 后续，方案 A：紧贴岛缘的虚空格放浮
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: 新玩法三阶段战斗棋子动画与围杀错开坍塌演出
+
+**Date**: 2026-12-17
+**Task**: 新玩法三阶段战斗棋子动画与围杀错开坍塌演出
+**Branch**: `main`
+
+### Summary
+
+为新玩法实现 Phase 1 顺位落子分化与争抢撞车弹开、Phase 2 冲突全子阶段支援脉冲与单位击飞/建筑倾覆坍塌、Phase 3 围杀施压前冲与 80ms 径向错开退场动画，修复 Toon 着色器透明闪白与 WaterRing 材质隔离并补齐 5 条回归测试。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2468018d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
