@@ -311,10 +311,13 @@ public sealed partial class Hud
             submit.Disabled = !interactive || session.Check is { IsValid: false };
             submit.Pressed += () => SimulSubmitPressed?.Invoke();
             row.AddChild(submit);
-            Button skip = Ui.Action(SimulTexts.Skip, 132);
-            skip.Disabled = !interactive;
-            skip.Pressed += () => SimulSkipPressed?.Invoke();
-            row.AddChild(skip);
+            if (!TutorialActive)
+            {
+                Button skip = Ui.Action(SimulTexts.Skip, 132);
+                skip.Disabled = !interactive;
+                skip.Pressed += () => SimulSkipPressed?.Invoke();
+                row.AddChild(skip);
+            }
             _actionBody.AddChild(row);
 
             var second = new HBoxContainer();
@@ -335,6 +338,11 @@ public sealed partial class Hud
             withdraw.Disabled = !interactive;
             withdraw.Pressed += () => SimulWithdrawPressed?.Invoke();
             _actionBody.AddChild(withdraw);
+        }
+
+        if (TutorialActive)
+        {
+            return;
         }
 
         var last = new HBoxContainer();
@@ -401,7 +409,7 @@ public sealed partial class Hud
                 return;
             }
 
-            CenterBox(0.5f, SimulBlindRecruitWidthPx, SimulRecruitPanelHeightOf(panel));
+            CenterBox(TutorialActive ? 0.58f : 0.5f, SimulBlindRecruitWidthPx, SimulRecruitPanelHeightOf(panel));
             BuildSimulRecruitBlind(session, panel, world.OwnHand);
             _centerPanel.Visible = true;
             return;

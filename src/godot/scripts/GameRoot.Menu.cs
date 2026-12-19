@@ -92,6 +92,7 @@ public sealed partial class GameRoot
     {
         _hud.MenuPressed += OpenMenu;
         _hud.MenuContinuePressed += CloseMenu;
+        _hud.MenuTutorialPressed += OnMenuTutorial;
         _hud.MenuSettingsPressed += OpenSettings;   // 复用第一期的设置页：盖在菜单之上，关掉回到菜单
         _hud.MenuHomePressed += OnMenuHome;
         _hud.MenuQuitPressed += OnMenuQuit;
@@ -124,6 +125,18 @@ public sealed partial class GameRoot
     {
         _hud.HideMenu();   // 先撤菜单再弹确认：确认框不能压在菜单的压暗层底下
         ConfirmLeave("确认回到首页", () => GoHome(replay: false));
+    }
+
+    private void OnMenuTutorial()
+    {
+        _hud.HideMenu();
+        if (TutorialActive)
+        {
+            StartTutorialLesson(0);
+            return;
+        }
+
+        ConfirmLeave("确认进入新手引导", EnterTutorialViaReload);
     }
 
     private void OnMenuQuit()

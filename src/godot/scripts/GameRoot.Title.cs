@@ -41,6 +41,7 @@ public sealed partial class GameRoot
     private void ConnectTitleAndCodex()
     {
         _hud.TitleNewGamePressed += OnTitleNewGame;
+        _hud.TitleTutorialPressed += StartTutorialFromTitle;
         _hud.MapSelectBackToTitlePressed += OnBackToTitle;
         _hud.TitleCodexPressed += OpenCodex;
         _hud.CodexPressed += OpenCodex;

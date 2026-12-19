@@ -218,8 +218,10 @@ public sealed partial class GameRoot : Node3D
             mapId = args.Text("map", "地图标识（link:<地图种子>:<人数>）");
             ReadScreenshotArg(args.Text("screenshot", "截图路径[:第几帧]"));
 
+            // --tutorial-check / --shot-tutorial=：新手引导独立教学沙盘自检与截图。
+            ReadTutorialArgs(args);
             // --profile=<档案路径> / --no-carry / --carry-preview=：带入带出（carry-in-out D10，见 GameRoot.Carry）。自动化模式一律关闭、不读写档案。
-            ReadCarryArgs(args, Unattended || RevealPreviewing);
+            ReadCarryArgs(args, Unattended || RevealPreviewing || PendingTutorial || _shotTutorialLesson > 0);
 
             // --export-parts=<目录>：把地形 / 设施部件导出成 .tscn（PartExport），导完即退出，不建局。
             string? exportParts = args.Text("export-parts", "导出目录（如 res://parts/terrain）");
@@ -281,6 +283,7 @@ public sealed partial class GameRoot : Node3D
             CheckRevealArgs(mapSelect);
             CheckMenuArgs(mapSelect, rounds);
             CheckTitleArgs(mapSelect);
+            CheckTutorialArgs(mapSelect);
             if (_shotRecruitCollapsed && (!_autoDemo || _screenshotFrame < 0))
             {
                 throw new System.FormatException("--shot-recruit-collapsed 须与 --auto-demo 和 --screenshot= 同用。");
@@ -517,6 +520,7 @@ public sealed partial class GameRoot : Node3D
         ConnectSettings();
         ConnectMenu();
         ConnectTitleAndCodex();
+        ConnectTutorial();
         ShowCarryPreview();
         if (_settingsShot)
         {
@@ -525,7 +529,12 @@ public sealed partial class GameRoot : Node3D
 
         ShowTitleAndCodexShots();
 
-        if (_homeArrived is { DirectStart: true })
+        if (PendingTutorial || _tutorialCheck || _shotTutorialLesson > 0)
+        {
+            PendingTutorial = false;
+            StartTutorialLesson(_shotTutorialLesson > 0 ? _shotTutorialLesson - 1 : 0);
+        }
+        else if (_homeArrived is { DirectStart: true })
         {
             StartMatch();   // 小图再来一局（裁决 12）：同选择、新种子直接开局（与点「开始」同一入口；带入带出开启时照常先进带入面板）
         }
@@ -898,6 +907,11 @@ public sealed partial class GameRoot : Node3D
         if (_board.UpdateStreaming())
         {
             _dirty = true;
+        }
+
+        if (TutorialActive)
+        {
+            _board.StepTutorialPulse((float)delta);
         }
 
         if (_minimap.Visible)
@@ -2114,7 +2128,7 @@ public sealed partial class GameRoot : Node3D
         $"AI 难度 {Labels.Difficulty(_session.Difficulty)}（{_session.Difficulty}，前瞻宽度 {_session.Search.LookaheadWidth}），AI 评价权重 {_session.Weights}";
 
     /// <summary>无人值守（自动演示 / 定帧截图 / 拾取自检）：不采贴边推屏，画面才可复现——指针恰好停在窗口边上不该改变截图。</summary>
-    private bool Unattended => _autoDemo || _pickCheck || _screenshotFrame >= 0 || _shotPending;
+    private bool Unattended => _autoDemo || _pickCheck || _tutorialCheck || _screenshotFrame >= 0 || _shotPending;
 
     /// <summary>
     /// 相机输入（viewport-camera）：贴边感应带 + 方向键 / WASD 合成一个平移意图交给视图模型，夹取与速度都在那边算。
@@ -2251,7 +2265,7 @@ public sealed partial class GameRoot : Node3D
     }
 
     /// <summary>主标题、玩法图鉴、对局内菜单或设置页此刻盖在画面上：对局键与滚轮不穿透（覆盖面板自身的按钮照常可点）。</summary>
-    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen || _hud.CodexOpen || _hud.TitleOpen);
+    private bool OverlayOpen => _hud is not null && (_hud.MenuOpen || _hud.SettingsOpen || _hud.CodexOpen || _hud.TitleOpen || _hud.TutorialModalOpen);
 
     /// <inheritdoc/>
     public override void _Input(InputEvent @event)

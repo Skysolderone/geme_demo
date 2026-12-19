@@ -239,6 +239,7 @@ public sealed partial class GameRoot
             _hud.StepSimulRecruitVisuals(_simul);
             if (result == RecruitCardClickResult.PickRequested)
             {
+                OnTutorialRecruitPicked();
                 _dirty = true;
             }
         };
@@ -253,9 +254,28 @@ public sealed partial class GameRoot
             _sounds?.PlayRecruitCues(cues);
             _hud.StepSimulRecruitVisuals(_simul);
         };
-        _hud.SimulRecruitClosed += () => SimulDo(s => s.CloseRecruit());
-        _hud.SimulSubmitPressed += () => SimulDo(s => s.Submit());
-        _hud.SimulSkipPressed += () => SimulDo(s => s.SubmitEmpty());
+        _hud.SimulRecruitClosed += () => SimulDo(s =>
+        {
+            s.CloseRecruit();
+            if (TutorialActive)
+            {
+                SyncTutorialView();
+            }
+        });
+        _hud.SimulSubmitPressed += () =>
+        {
+            if (TutorialGuardSubmit())
+            {
+                SimulDo(s => s.Submit());
+            }
+        };
+        _hud.SimulSkipPressed += () =>
+        {
+            if (TutorialGuardSkip())
+            {
+                SimulDo(s => s.SubmitEmpty());
+            }
+        };
         _hud.SimulWithdrawPressed += () => SimulDo(s => s.Withdraw());
         _hud.SimulClearPressed += () => SimulDo(s => s.Clear());
         _hud.SimulResignPressed += ConfirmSimulResign;   // N5：二次确认
@@ -322,6 +342,11 @@ public sealed partial class GameRoot
         if (SimulShowPlaying)
         {
             AdvanceSimulShow(delta);
+            return;
+        }
+
+        if (_tutorialCheck && StepTutorialCheck())
+        {
             return;
         }
 
@@ -450,7 +475,15 @@ public sealed partial class GameRoot
 
         if (_simul.NextAi() is { } ai)
         {
-            _simul.PlayAi(ai);
+            if (TutorialActive)
+            {
+                PlayTutorialAi(ai);
+            }
+            else
+            {
+                _simul.PlayAi(ai);
+            }
+
             _aiTimer = _simul.FastForward ? 0d : _pause;   // N2：快进时 AI 不停顿
             _dirty = true;
             return;
@@ -462,6 +495,7 @@ public sealed partial class GameRoot
         }
 
         (SimulRoundReport report, ImmutableArray<SettlementBeat> beats, SimulSettlementPlan plan) = _simul.Resolve();
+        OnTutorialRoundSettled(report);
         GD.Print($"[simul] 第 {report.Round} 回合揭晓：部署 {report.SubmittedCount}、落下 {report.Landed.Length}、冲突 {report.Conflicts.Length}、掷骰 {report.DiceRolled}、"
             + $"移除 {report.Captures.Sum(s => s.Removed.Length)}；势力 {string.Join(" ", report.Power.Players.Select(p => $"{Labels.Player(p.Player)}={p.Total}"))}"
             + (report.EndReason is { } end ? $"；终局：{Labels.SimulEndReason(end)}" : string.Empty));
@@ -642,8 +676,15 @@ public sealed partial class GameRoot
 
         if (_simul is not null && !_simul.IsOver)
         {
-            _simul.BeginRecruitReveal(skipBanner: false, instant: Unattended || _simulCheck || _simulCheckFast || _simul.FastForward);
-            _sounds?.PlayRecruitCues(_simul.RecruitReveal.DrainCues());
+            if (TutorialActive && _tutorialSettledThisLesson)
+            {
+                SyncTutorialView();
+            }
+            else
+            {
+                _simul.BeginRecruitReveal(skipBanner: false, instant: Unattended || _simulCheck || _simulCheckFast || _simul.FastForward);
+                _sounds?.PlayRecruitCues(_simul.RecruitReveal.DrainCues());
+            }
         }
     }
 
@@ -678,6 +719,10 @@ public sealed partial class GameRoot
         _hud.OverviewAvailable = _board.Rig.OverviewAvailable;
         bool aiThinking = !simul.IsOver && simul.MyPrepDone && !simul.ReadyToResolve;
         _hud.RefreshSimul(simul, _layers, _handPanel, mask, deferResult: ShowPlaying, aiThinking, blueprint, showRound: SimulShowPlaying ? _simulShow.Plan?.Round : null);
+        if (TutorialActive)
+        {
+            SyncTutorialView();
+        }
     }
 
     /// <summary>悬停格变化时局部刷新新玩法虚线蓝图预览，避免全量重建左侧 HUD。</summary>
@@ -718,6 +763,12 @@ public sealed partial class GameRoot
 
         if (!ShowPlaying && !_simul.RecruitReveal.Snapshot.BannerBlocksInput)
         {
+            if (!TutorialGuardBoardClick(coord))
+            {
+                _dirty = true;
+                return;
+            }
+
             _simul.ToggleStage(coord);
             _dirty = true;
         }
@@ -736,10 +787,22 @@ public sealed partial class GameRoot
 
         if (@event.IsActionPressed(InputBindings.ConfirmAction))
         {
+            if (!TutorialGuardSubmit())
+            {
+                _dirty = true;
+                return true;
+            }
+
             _simul.Submit();
         }
         else if (@event.IsActionPressed(InputBindings.PassAction))
         {
+            if (!TutorialGuardSkip())
+            {
+                _dirty = true;
+                return true;
+            }
+
             _simul.SubmitEmpty();
         }
         else if (@event.IsActionPressed(InputBindings.UnstageAction) && PickCell() is { } unstage)
@@ -756,6 +819,11 @@ public sealed partial class GameRoot
         }
         else if (@event.IsActionPressed(InputBindings.RelicPanelAction))
         {
+            if (TutorialActive)
+            {
+                return true;
+            }
+
             _simul.ToggleRelicPanel();
         }
         else

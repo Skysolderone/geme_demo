@@ -83,6 +83,18 @@ public sealed class SimulSession
         return new SimulSession(flow, me, seed);
     }
 
+    /// <summary>教学沙盘开局（12-18-simul-tutorial）：共用真实规则内核、不接档案存取。</summary>
+    public static SimulSession StartTutorial(MapData map, SimulTutorialSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(setup);
+        SimulFlow flow = SimulFlow.CreateTutorial(map, setup);
+        return new SimulSession(flow, setup.Seats[0].Player, setup.Seed);
+    }
+
+    /// <summary>本回合征召已选取的候选枚数（教学状态机只读）。</summary>
+    public int RecruitPickedCount => RecruitPanel?.PicksMade ?? 0;
+
     /// <summary>本机玩家。</summary>
     public PlayerId Me { get; }
 
@@ -673,6 +685,29 @@ public sealed class SimulSession
     public void PlayAi(PlayerId ai)
     {
         SimulGreedyAi.Play(_flow.PublicView(), _flow.PrepFor(ai));
+        Notice = $"{Labels.Player(ai)} {Labels.SimulSubmitted(true)}";
+        Rebuild();
+    }
+
+    /// <summary>教学剧本专用：让指定 AI 按固定脚本批次暂放并提交。</summary>
+    public void PlayScriptedAi(PlayerId ai, ImmutableArray<Placement> placements)
+    {
+        SimulPrep prep = _flow.PrepFor(ai);
+        prep.Clear();
+        if (!placements.IsDefault)
+        {
+            foreach (Placement p in placements)
+            {
+                prep.Stage(p);
+            }
+        }
+
+        SimulBatchCheck check = prep.Submit();
+        if (!check.IsValid)
+        {
+            throw new InvalidOperationException($"教学剧本 AI {ai} 提交不合法：{check.FirstReason}");
+        }
+
         Notice = $"{Labels.Player(ai)} {Labels.SimulSubmitted(true)}";
         Rebuild();
     }

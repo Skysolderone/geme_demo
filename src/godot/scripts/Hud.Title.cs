@@ -20,6 +20,9 @@ public sealed partial class Hud
     /// <summary>主标题点击「开始新局」，进入选图面板。</summary>
     public event Action? TitleNewGamePressed;
 
+    /// <summary>主标题点击「新手引导」，进入 3 关互动教学。</summary>
+    public event Action? TitleTutorialPressed;
+
     /// <summary>主标题点击「玩法说明与图鉴」。</summary>
     public event Action? TitleCodexPressed;
 
@@ -122,7 +125,7 @@ public sealed partial class Hud
             Alignment = BoxContainer.AlignmentMode.Center,
         };
         column.AddThemeConstantOverride("separation", UiTheme.Space3);
-        Ui.Anchor(column, 0f, 0.5f, 52f, -310f, 452f, 310f);
+        Ui.Anchor(column, 0f, 0.5f, 52f, -340f, 452f, 340f);
         _titleRoot.AddChild(column);
 
         // 1. 品牌标题匾额（深板岩木 × 亮黄铜徽记）。
@@ -164,8 +167,16 @@ public sealed partial class Hud
             "开始新局",
             "自由选图插旗 · 全员同时部署",
             primary: true,
-            heightPx: 64f);
+            heightPx: 62f);
         startBtn.Pressed += () => TitleNewGamePressed?.Invoke();
+
+        Button tutorialBtn = TitleEntry(
+            menuBody,
+            "新手引导",
+            "3 关互动教学 · 征召 / 冲突 / 围杀",
+            primary: false,
+            heightPx: 54f);
+        tutorialBtn.Pressed += () => TitleTutorialPressed?.Invoke();
 
         Button codexBtn = TitleEntry(
             menuBody,

@@ -259,7 +259,7 @@ public sealed partial class Hud
     /// </summary>
     private void RefreshSimulRelicBelt(SimulSession session, TacticalLayerState layers)
     {
-        if (layers.Active is not null || session.IsOver)
+        if (TutorialActive || layers.Active is not null || session.IsOver)
         {
             HideSimulRelicBelt();
             return;
