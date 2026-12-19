@@ -643,3 +643,38 @@ terrain-bonus 段 B 裁决 Q1 后续，方案 A：紧贴岛缘的虚空格放浮
 ### Next Steps
 
 - None - task complete
+
+
+## Session 7: 新玩法 3 关独立预设教学关卡（新手引导）
+
+**Date**: 2026-12-19
+**Task**: 新玩法 3 关独立预设教学关卡（新手引导）
+**Branch**: `main`
+
+### Summary
+
+实现 Core 教学建局接缝与固定盲盒候选、Presentation 3 关状态机、Godot 3D 暖金脉冲目标环、羊皮纸引导浮卡/结业弹窗及主标题/菜单入口，--tutorial-check、4 项既有无头自检与 4 张实机截图验收全通。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7d733e71` | (see git log) |
+| `eec571d4` | (see git log) |
+| `d5d02cbd` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
