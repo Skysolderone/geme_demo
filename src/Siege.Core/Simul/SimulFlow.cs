@@ -27,6 +27,7 @@ namespace Siege.Core.Simul;
 public sealed class SimulFlow
 {
     private readonly bool _validated;
+    private readonly bool _suppressRelics;
     private readonly ImmutableArray<PlayerId> _players;
     private readonly RandomStream _setup;
     private readonly RandomStream _dice;
@@ -43,9 +44,10 @@ public sealed class SimulFlow
     private ImmutableArray<SimulRelicChange> _startChanges = [];
     private ImmutableHashSet<int> _readAtStart = [];
 
-    private SimulFlow(MapData map, GameBoard board, GameSeed seed, ImmutableArray<PlayerId> players, SimulOptions options, bool validated)
+    private SimulFlow(MapData map, GameBoard board, GameSeed seed, ImmutableArray<PlayerId> players, SimulOptions options, bool validated, bool suppressRelics = false)
     {
         _validated = validated;
+        _suppressRelics = suppressRelics;
         Board = board;
         Seed = seed;
         Options = options;
@@ -83,11 +85,113 @@ public sealed class SimulFlow
         return Build(map, GameBoard.Load(map), seed, players, options ?? SimulOptions.Default, validated: true);
     }
 
+    /// <summary>
+    /// 创建教学沙盘（新手引导）对局：地图走正常 <see cref="GameBoard.Load"/> 静态校验，
+    /// 随后固定座位、初始手牌、预置棋子、起始回合与固定盲盒候选，不消费 <c>flag-pick</c>/<c>setup</c>/<c>recruit</c> 随机且不暴露调试接缝。
+    /// </summary>
+    public static SimulFlow CreateTutorial(MapData map, SimulTutorialSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(setup);
+        if (setup.StartRound < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(setup), setup.StartRound, "教学沙盘起始回合须 >= 1。");
+        }
+
+        if (setup.Seats.IsDefaultOrEmpty || setup.Seats.Length < LinkMapId.MinPlayers || setup.Seats.Length > LinkMapId.MaxPlayers)
+        {
+            throw new ArgumentException($"教学沙盘人数须在 {LinkMapId.MinPlayers}–{LinkMapId.MaxPlayers} 之间。", nameof(setup));
+        }
+
+        if (setup.Seats.Length != map.MaxPlayers)
+        {
+            throw new ArgumentException($"地图 {map.Id} 是 {map.MaxPlayers} 人局，教学座位配置为 {setup.Seats.Length} 人。", nameof(setup));
+        }
+
+        PlayerId[] seatPlayers = [.. setup.Seats.Select(s => s.Player)];
+        if (seatPlayers.Distinct().Count() != seatPlayers.Length)
+        {
+            throw new ArgumentException("教学沙盘座位玩家重复。", nameof(setup));
+        }
+
+        if (setup.StartOrder.IsDefaultOrEmpty
+            || setup.StartOrder.Length != seatPlayers.Length
+            || setup.StartOrder.Distinct().Count() != seatPlayers.Length
+            || !setup.StartOrder.All(p => seatPlayers.Contains(p)))
+        {
+            throw new ArgumentException("教学沙盘起始顺位须恰含全部座位玩家且不重复。", nameof(setup));
+        }
+
+        SimulFlow flow = Build(
+            map,
+            GameBoard.Load(map),
+            new GameSeed(setup.Seed),
+            seatPlayers,
+            SimulOptions.Default,
+            validated: true,
+            suppressRelics: setup.SuppressRelics);
+
+        flow.Flags.RestoreLocked(setup.Seats.Select(s => KeyValuePair.Create(s.Player, s.Zone)));
+        foreach ((PlayerId player, int zone) in setup.Seats)
+        {
+            flow.Require(player).BirthZone = zone;
+        }
+
+        for (int i = 0; i < setup.StartOrder.Length; i++)
+        {
+            flow.Require(setup.StartOrder[i]).SeedRank = i;
+        }
+
+        if (!setup.InitialHands.IsDefaultOrEmpty)
+        {
+            foreach (SimulTutorialHand hand in setup.InitialHands)
+            {
+                flow.Require(hand.Player);
+                flow.Hands.SeedHand(hand.Player, hand.Entries);
+            }
+        }
+
+        if (!setup.InitialStones.IsDefaultOrEmpty)
+        {
+            foreach (SimulTutorialStone stone in setup.InitialStones)
+            {
+                flow.Require(stone.Owner);
+                if (!SimulUnitCodec.IsValidCarrier(stone.Type))
+                {
+                    throw new ArgumentException($"教学预置棋子类型 {stone.Type} 不属于新玩法 8 种专属单位。", nameof(setup));
+                }
+
+                if (!flow.Board.Map.IsPlayable(stone.Coord))
+                {
+                    throw new ArgumentException($"教学预置格 {stone.Coord.ToNotation()} 不可落子。", nameof(setup));
+                }
+
+                flow.Board.Place(stone.Coord, stone.Owner, stone.Type);
+            }
+        }
+
+        flow.Phase = SimulPhase.InProgress;
+        flow.Round = setup.StartRound - 1;
+        flow.Recalculate();
+        flow.StartRound(setup.StartOrder);
+
+        if (!setup.RecruitOffers.IsDefaultOrEmpty)
+        {
+            foreach (SimulTutorialRecruitOffer offer in setup.RecruitOffers)
+            {
+                flow.Require(offer.Player);
+                flow.Hands.SetPredrawnCandidates(offer.Player, offer.Candidates);
+            }
+        }
+
+        return flow;
+    }
+
     /// <summary>测试专用：跳过地图校验（建局约束照常）。</summary>
     internal static SimulFlow CreateUnvalidated(MapData map, GameSeed seed, IEnumerable<PlayerId> players, SimulOptions? options = null) =>
         Build(map, GameBoard.LoadUnvalidated(map), seed, players, options ?? SimulOptions.Default, validated: false);
 
-    private static SimulFlow Build(MapData map, GameBoard board, GameSeed seed, IEnumerable<PlayerId> players, SimulOptions options, bool validated)
+    private static SimulFlow Build(MapData map, GameBoard board, GameSeed seed, IEnumerable<PlayerId> players, SimulOptions options, bool validated, bool suppressRelics = false)
     {
         ArgumentNullException.ThrowIfNull(players);
         ImmutableArray<PlayerId> list = [.. players.Order()];
@@ -143,7 +247,7 @@ public sealed class SimulFlow
             throw new ArgumentException($"大回合上限须为非负整数（0 = 不启用），实际为 {options.RoundCap}。", nameof(options));
         }
 
-        return new SimulFlow(map, board, seed, list, options, validated);
+        return new SimulFlow(map, board, seed, list, options, validated, suppressRelics);
     }
 
     // ---------- 组成部分与状态 ----------
@@ -652,7 +756,16 @@ public sealed class SimulFlow
     {
         Round++;
         Stage = SimulStage.Prep;
-        (_landedThisRound, _forecastThisRound) = _relics.StartRound(Board, Seed, Round, _players.Length);
+        if (_suppressRelics)
+        {
+            _landedThisRound = [];
+            _forecastThisRound = null;
+        }
+        else
+        {
+            (_landedThisRound, _forecastThisRound) = _relics.StartRound(Board, Seed, Round, _players.Length);
+        }
+
         var returned = ImmutableArray.CreateBuilder<SimulRelicChange>();
         foreach (PlayerId p in _players)
         {

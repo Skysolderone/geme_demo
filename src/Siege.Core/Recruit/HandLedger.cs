@@ -587,6 +587,28 @@ public sealed class HandLedger
     }
 
     /// <summary>
+    /// 教学沙盘专用：覆盖当前整理阶段的预抽征募候选（不消费 <c>recruit</c> 子流）。
+    /// </summary>
+    internal void SetPredrawnCandidates(PlayerId player, ImmutableArray<PieceType> candidates)
+    {
+        PlayerState state = Require(player);
+        RequirePhase(player, state, TurnPhase.Organize, "覆盖预抽征募候选");
+        if (state.Turn is null)
+        {
+            throw new SiegeRuleException($"玩家 {player} 当前没有进行中的小回合。");
+        }
+
+        if (candidates.IsDefaultOrEmpty || candidates.Length != state.Snapshot!.RevealCount)
+        {
+            int expected = state.Snapshot?.RevealCount ?? 0;
+            int actual = candidates.IsDefault ? 0 : candidates.Length;
+            throw new ArgumentException($"教学盲盒候选数量须等于展示数 {expected}，实际为 {actual}。", nameof(candidates));
+        }
+
+        state.Turn.Predrawn = candidates;
+    }
+
+    /// <summary>
     /// 新玩法（simul-a K5）：结束整理、进入征募阶段，面板候选取 <see cref="PredrawCandidates"/> 预抽好的那一组，<b>不</b>再消费 <c>recruit</c> 子流。
     /// 槽位超限门与 <see cref="EnterRecruit"/> 相同。
     /// </summary>
