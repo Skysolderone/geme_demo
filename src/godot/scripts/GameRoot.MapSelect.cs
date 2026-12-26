@@ -435,6 +435,7 @@ public sealed partial class GameRoot
     /// </summary>
     private void StartMatch()
     {
+        _countedAttendedMatch = false;
         if (_select is null || _previewMap is null)
         {
             return;

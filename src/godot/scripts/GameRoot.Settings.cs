@@ -20,6 +20,7 @@ namespace Siege.Godot;
 public sealed partial class GameRoot
 {
     private GameSettings _settings = GameSettings.Default;
+    private bool _carryPreferenceExplicit;
     private SettingsStore? _settingsStore;
     private LaunchOverrides _launch = LaunchOverrides.None;
 
@@ -66,6 +67,14 @@ public sealed partial class GameRoot
         {
             _settingsStore = new SettingsStore(SettingsStore.GlobalPath());
             _settings = _settingsStore.Load();
+            _carryPreferenceExplicit = _settings.CarryPreferenceExplicit;
+            if (!_carryPreferenceExplicit && _carryArgStore is not null && System.IO.File.Exists(_carryArgStore.FilePath))
+            {
+                _settings = _settings with { CarryOn = true };
+                _carryPreferenceExplicit = true;
+                _settings = _settings with { CarryPreferenceExplicit = true };
+                _settingsStore.Save(_settings); // 已有档案而无旧设置：迁移旧版默认开启，避免重新套用新手缺省。
+            }
             GD.Print($"[settings] 设置文件 {_settingsStore.FilePath}：音效 {(_settings.SoundOn ? "开" : "关")}，音量 {_settings.VolumePercent}%，{(_settings.Fullscreen ? "全屏" : "窗口")}，带入带出 {(_settings.CarryOn ? "开" : "关")}");
             ApplySettings(startup: true);
         }
@@ -74,8 +83,17 @@ public sealed partial class GameRoot
     }
 
     /// <summary>开局之前按"命令行优先、其次设置"决定本局用不用档案存取（裁决 9；自动化模式下设置恒为缺省，结果与引入设置之前相同）。</summary>
-    private void ResolveCarryStore() =>
-        _carryStore = SettingsPage.CarryEffective(_settings, _launch) ? _carryArgStore : null;
+    private void ResolveCarryStore()
+    {
+        bool effective = SettingsPage.CarryEffective(_settings, _launch);
+        bool existingProfile = _carryArgStore is not null && System.IO.File.Exists(_carryArgStore.FilePath);
+        if (!_launch.NoCarry && !_launch.ProfileGiven)
+        {
+            effective = _settings.CarryEnabledByDefault(existingProfile);
+        }
+
+        _carryStore = effective ? _carryArgStore : null;
+    }
 
     /// <summary>把音量 / 音效与全屏应用到引擎（只在有人值守时；启动时窗口设置为"窗口"就不去动当前窗口）。</summary>
     private void ApplySettings(bool startup)
@@ -162,7 +180,11 @@ public sealed partial class GameRoot
 
     private void OnSettingsEdgePan(bool edgePan) => ChangeSettings(_settings with { EdgePan = edgePan });
 
-    private void OnSettingsCarry(bool on) => ChangeSettings(_settings with { CarryOn = on });
+    private void OnSettingsCarry(bool on)
+    {
+        _carryPreferenceExplicit = true;
+        ChangeSettings(_settings with { CarryOn = on, CarryPreferenceExplicit = true });
+    }
 
     private void OnSettingsOpenProfileDir()
     {
@@ -251,10 +273,17 @@ public sealed partial class GameRoot
     /// </summary>
     private void RefreshHomeProfile()
     {
+        bool profileExists = _carryArgStore is not null && System.IO.File.Exists(_carryArgStore.FilePath);
+        bool carryEffective = SettingsPage.CarryEffective(_settings, _launch);
+        if (!_launch.NoCarry && !_launch.ProfileGiven)
+        {
+            carryEffective = _settings.CarryEnabledByDefault(profileExists);
+        }
+
         HomeProfileSource source = _carryPreview == "home" ? HomeProfileSource.Preview
             : !_attended || (_carryArgStore is null && !_launch.NoCarry) ? HomeProfileSource.Unattended
             : _launch.NoCarry ? HomeProfileSource.CommandLineOff
-            : !SettingsPage.CarryEffective(_settings, _launch) ? HomeProfileSource.SettingsOff
+            : !carryEffective ? HomeProfileSource.SettingsOff
             : HomeProfileSource.Peek;
         RelicProfilePeek? peek = source switch
         {
@@ -263,6 +292,13 @@ public sealed partial class GameRoot
             _ => null,
         };
         _homeProfileLine = HomePanelText.ProfileStrip(source, peek);
+        profileExists = peek is not null
+            ? peek.Status is not RelicProfilePeekStatus.Missing
+            : profileExists || (_carryArgStore is null && _carryPath is not null && System.IO.File.Exists(_carryPath));
+        if (_settings.IsNewPlayerCarryProtection(profileExists))
+        {
+            _homeProfileLine += " · " + HomePanelText.CarryProtectionNote(true);
+        }
         _dirty = true;
     }
 

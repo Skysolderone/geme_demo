@@ -45,6 +45,11 @@ public static class HomePanelText
     public static string Intro(GameMode mode) =>
         "紧凑浮空岛：在右侧海图点选出生座位后即可开始；全员同时部署，全部完成后结算本回合。";
 
+    /// <summary>首页新手保护提示。</summary>
+    public static string CarryProtectionNote(bool protectedPlayer) => protectedPlayer
+        ? "新手保护期：前 3 局默认关闭带入带出，信物不会丢失；可在设置中手动开启。"
+        : string.Empty;
+
     /// <summary>顶部一行兼容重载。</summary>
     public static string Intro(GameMode mode, MapTier _) => Intro(mode);
 

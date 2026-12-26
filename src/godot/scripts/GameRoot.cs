@@ -73,6 +73,7 @@ public sealed partial class GameRoot : Node3D
     private bool _pickCheck;
     private int _auditedBuildRound;
     private bool _auditedUnlock;
+    private bool _countedAttendedMatch;
 
     /// <summary>`--auto-demo` 全流程自检（board-link-mode tasks 4.6 → open-map D7 四步）：判定在 Presentation（<see cref="LinkDemoAudit"/>），这里只在相应时机喂数据、打 <c>[flow]</c> 行、按结论定退出码。</summary>
     private readonly LinkDemoAudit _audit = new();
@@ -1564,6 +1565,7 @@ public sealed partial class GameRoot : Node3D
         // 自动演示的停止点（--rounds）：表现层自己的无人值守收尾，不改对局状态、不产生名次。
         if (_session.IsOver || (_autoDemo && _rounds > 0 && _session.Match.MajorRound > _rounds))
         {
+            CountAttendedMatchIfNeeded();
             FinishAutoDemo();
             return;
         }
@@ -1658,6 +1660,27 @@ public sealed partial class GameRoot : Node3D
         BeginShow(beats, ShowDuration.Normal, "AI");
         FollowOpponent(aiActor, beats);
         _aiTimer = 0d;
+    }
+
+    private void CountAttendedMatchIfNeeded()
+    {
+        if (_attended && !_countedAttendedMatch && !TutorialActive && _settingsStore is not null)
+        {
+            _countedAttendedMatch = true;
+            RecordAttendedMatch();
+        }
+    }
+
+    private void RecordAttendedMatch()
+    {
+        int completed = _settings.CompletedMatches + 1;
+        GameSettings next = _settings with { CompletedMatches = completed };
+        if (!next.CarryPreferenceExplicit && completed >= GameSettings.NewPlayerCarryProtectionMatches)
+        {
+            next = next with { CarryOn = true };
+        }
+
+        ChangeSettings(next);
     }
 
     private void FollowOpponent(PlayerId actor, ImmutableArray<SettlementBeat> beats)

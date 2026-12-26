@@ -21,10 +21,10 @@ public class 扩展设置与图鉴Tests
         Assert.Equal(100, d.CameraSpeedPercent);
         Assert.True(d.EdgePan);
 
-        // 仅修改原有 4 项时，Serialize 输出正文仍保持四行兼容既有契约。
+        // 修改设置时，额外写出带入偏好标记以区分默认关闭与手动关闭。
         var legacy = new GameSettings { SoundOn = false, VolumePercent = 37, Fullscreen = true, CarryOn = false };
         string body = string.Join("\n", SettingsText.Serialize(legacy).Split('\n').Where(l => !l.StartsWith('#')));
-        Assert.Equal("sound_on=false\nvolume_percent=37\nfullscreen=true\ncarry_on=false\n", body);
+        Assert.Equal("sound_on=false\nvolume_percent=37\nfullscreen=true\ncarry_on=false\ncarry_preference_explicit=false\n", body);
     }
 
     [Fact]

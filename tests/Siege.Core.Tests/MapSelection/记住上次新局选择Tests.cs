@@ -29,7 +29,7 @@ public class 记住上次新局选择Tests
         Assert.Null(fresh.LastMode);
         Assert.Null(fresh.LastPlayers);
         Assert.Null(fresh.LastDifficulty);
-        Assert.Equal(fresh, SettingsText.Parse("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=true\n"));
+        Assert.True(SettingsText.Parse("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=true\n").CarryOn); // 旧设置里的明确值保留
 
         NewGameChoice initial = NewGameChoice.Initial(fresh, difficultyArg: null, explicitMap: false);
         Assert.Equal(new NewGameChoice(GameMode.Simul, 4, AiDifficulty.Standard), initial);
@@ -39,7 +39,7 @@ public class 记住上次新局选择Tests
         Assert.Equal(AiDifficulty.Standard, model.Difficulty);
 
         string body = string.Join("\n", SettingsText.Serialize(GameSettings.Default).Split('\n').Where(l => !l.StartsWith('#')));
-        Assert.Equal("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=true\n", body);
+        Assert.Equal("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=false\ncarry_preference_explicit=false\n", body);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class 记住上次新局选择Tests
         GameSettings saved = GameSettings.Default.Remember(new NewGameChoice(GameMode.Simul, 3, AiDifficulty.Hard));
         string text = SettingsText.Serialize(saved);
         string body = string.Join("\n", text.Split('\n').Where(l => !l.StartsWith('#')));
-        Assert.Equal("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=true\nlast_mode=simul\nlast_players=3\nlast_difficulty=Hard\n", body);
+        Assert.Equal("sound_on=true\nvolume_percent=100\nfullscreen=false\ncarry_on=false\ncarry_preference_explicit=false\nlast_mode=simul\nlast_players=3\nlast_difficulty=Hard\n", body);
         GameSettings back = SettingsText.Parse(text);
         Assert.Equal(saved, back);
 

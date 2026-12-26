@@ -304,6 +304,11 @@ public sealed partial class GameRoot
     /// <summary>清算完成（报告一出来就处理）：先写回一次（有档案存取时），关窗不再提示，打印每人一行、奖池与档案行；总结面板随后显示（S2）。</summary>
     private void FinishSimulEndgame(SimulSession s)
     {
+        if (_attended && !TutorialActive && _settingsStore is not null && !_countedAttendedMatch)
+        {
+            _countedAttendedMatch = true;
+            RecordAttendedMatch();
+        }
         SimulProfileWrite write = s.CompleteEndgame(readOnly: _supplyCarryOff);
         if (s.CarryStore is not null)
         {

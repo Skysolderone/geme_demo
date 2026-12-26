@@ -1,4 +1,5 @@
 using Siege.Presentation.Settings;
+using Siege.Presentation.MapSelect;
 
 namespace Siege.Core.Tests.Settings;
 
@@ -19,12 +20,13 @@ public class 设置页Tests
     [Fact]
     public void 缺省设置()
     {
-        // 裁决 8：音效开、音量 100%、窗口、带入带出开；文件不存在 / 为空即缺省。
+        // 首次启动：音效开、音量 100%、窗口，带入带出与新手保护局数均为缺省关闭 / 0。
         GameSettings d = GameSettings.Default;
         Assert.True(d.SoundOn);
         Assert.Equal(100, d.VolumePercent);
         Assert.False(d.Fullscreen);
-        Assert.True(d.CarryOn);
+        Assert.False(d.CarryOn);
+        Assert.Equal(0, d.CompletedMatches);
         Assert.Equal(d, SettingsText.Parse(null));
         Assert.Equal(d, SettingsText.Parse(string.Empty));
     }
@@ -36,9 +38,33 @@ public class 设置页Tests
         var s = new GameSettings { SoundOn = false, VolumePercent = 37, Fullscreen = true, CarryOn = false };
         string text = SettingsText.Serialize(s);
         string body = string.Join("\n", text.Split('\n').Where(l => !l.StartsWith('#')));
-        Assert.Equal("sound_on=false\nvolume_percent=37\nfullscreen=true\ncarry_on=false\n", body);
+        Assert.Equal("sound_on=false\nvolume_percent=37\nfullscreen=true\ncarry_on=false\ncarry_preference_explicit=false\n", body);
         Assert.Equal(s, SettingsText.Parse(text));
         Assert.Equal(GameSettings.Default, SettingsText.Parse(SettingsText.Serialize(GameSettings.Default)));
+    }
+
+    [Fact]
+    public void 新手带入保护只覆盖无档案的前三局()
+    {
+        GameSettings fresh = GameSettings.Default;
+        Assert.True(fresh.IsNewPlayerCarryProtection(profileExists: false));
+        Assert.False(fresh.IsNewPlayerCarryProtection(profileExists: true));
+        Assert.False((fresh with { CompletedMatches = 2 }).IsNewPlayerCarryProtection(profileExists: true));
+        Assert.True((fresh with { CompletedMatches = 2 }).IsNewPlayerCarryProtection(profileExists: false));
+        Assert.False((fresh with { CompletedMatches = 3 }).IsNewPlayerCarryProtection(profileExists: false));
+        Assert.False(fresh.CarryEnabledByDefault(profileExists: false));
+        Assert.False((fresh with { CompletedMatches = 2 }).CarryEnabledByDefault(profileExists: false));
+        Assert.True((fresh with { CompletedMatches = 3 }).CarryEnabledByDefault(profileExists: false));
+        Assert.True(fresh.CarryEnabledByDefault(profileExists: true)); // 旧档案玩家不进入保护期
+        Assert.False((fresh with { CarryPreferenceExplicit = true, CarryOn = false }).CarryEnabledByDefault(profileExists: true));
+        Assert.Contains("信物不会丢失", HomePanelText.CarryProtectionNote(true), StringComparison.Ordinal);
+        Assert.Empty(HomePanelText.CarryProtectionNote(false));
+
+        GameSettings persisted = SettingsText.Parse(SettingsText.Serialize(fresh with { CompletedMatches = 2, CarryOn = true, CarryPreferenceExplicit = true }));
+        Assert.Equal(2, persisted.CompletedMatches);
+        Assert.True(persisted.CarryOn); // 手动开启仍然有效
+        Assert.True(persisted.CarryPreferenceExplicit); // 手动开启偏好会持久保存
+        Assert.True(SettingsText.Parse("carry_on=true\n").CarryPreferenceExplicit); // 旧版设置中的值按显式偏好迁移
     }
 
     [Fact]
@@ -51,7 +77,7 @@ public class 设置页Tests
         Assert.Equal(100, s.VolumePercent); // abc → 缺省 100
         Assert.True(s.Fullscreen);         // TRUE 不分大小写；带空格的同键覆盖
         Assert.False(s.CarryOn);           // 好值照读
-        Assert.True(SettingsText.Parse("carry_on=0").CarryOn);   // 0 不是布尔写法 → 缺省开
+        Assert.False(SettingsText.Parse("carry_on=0").CarryOn);   // 0 不是布尔写法 → 缺省关
     }
 
     [Theory]
@@ -70,7 +96,7 @@ public class 设置页Tests
     public void 命令行优先于保存值()
     {
         GameSettings off = GameSettings.Default with { SoundOn = false, CarryOn = false };
-        GameSettings on = GameSettings.Default;
+        GameSettings on = GameSettings.Default with { CarryOn = true, CarryPreferenceExplicit = true };
 
         // --mute：不论设置都不发声，音效开关锁定并说明；设置值本身不变。
         Assert.False(SettingsPage.SoundEffective(on, new LaunchOverrides(Mute: true, NoCarry: false, ProfileGiven: false)));

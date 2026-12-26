@@ -23,6 +23,8 @@ public static class SettingsText
 
     /// <summary>带入带出开关的键。</summary>
     public const string CarryKey = "carry_on";
+    public const string CompletedMatchesKey = "completed_matches";
+    public const string CarryPreferenceExplicitKey = "carry_preference_explicit";
 
     /// <summary>是否已看过新手引导的键。</summary>
     public const string TutorialSeenKey = "tutorial_seen";
@@ -58,6 +60,8 @@ public static class SettingsText
         text.Append(VolumeKey).Append('=').Append(settings.VolumePercent.ToString(CultureInfo.InvariantCulture)).Append('\n');
         text.Append(FullscreenKey).Append('=').Append(Bool(settings.Fullscreen)).Append('\n');
         text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
+        text.Append(CarryPreferenceExplicitKey).Append('=').Append(Bool(settings.CarryPreferenceExplicit)).Append('\n');
+        Line(text, CompletedMatchesKey, settings.CompletedMatches > 0 ? settings.CompletedMatches.ToString(CultureInfo.InvariantCulture) : null);
         Line(text, TutorialSeenKey, settings.TutorialSeen ? Bool(true) : null);
         Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
@@ -78,6 +82,8 @@ public static class SettingsText
             return settings;
         }
 
+        bool? explicitCarryPreference = null;
+        bool hasLegacyCarryKey = false;
         foreach (string raw in text.Split('\n'))
         {
             string line = raw.Trim();
@@ -99,7 +105,9 @@ public static class SettingsText
                 SoundKey => settings with { SoundOn = ParseBool(value) ?? GameSettings.Default.SoundOn },
                 VolumeKey => settings with { VolumePercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : GameSettings.Default.VolumePercent },
                 FullscreenKey => settings with { Fullscreen = ParseBool(value) ?? GameSettings.Default.Fullscreen },
-                CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
+                CarryKey => ReadCarry(settings, value, ref hasLegacyCarryKey),
+                CarryPreferenceExplicitKey => ReadCarryPreference(settings, value, ref explicitCarryPreference),
+                CompletedMatchesKey => settings with { CompletedMatches = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int matches) ? Math.Max(0, matches) : 0 },
                 TutorialSeenKey => settings with { TutorialSeen = ParseBool(value) ?? GameSettings.Default.TutorialSeen },
                 LastModeKey => settings with { LastMode = ParseMode(value) },
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
@@ -113,6 +121,20 @@ public static class SettingsText
             };
         }
 
+        settings = settings with { CarryPreferenceExplicit = explicitCarryPreference ?? hasLegacyCarryKey };
+
+        return settings;
+    }
+
+    private static GameSettings ReadCarry(GameSettings settings, string value, ref bool hasKey)
+    {
+        hasKey = true;
+        return settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn };
+    }
+
+    private static GameSettings ReadCarryPreference(GameSettings settings, string value, ref bool? explicitPreference)
+    {
+        explicitPreference = ParseBool(value);
         return settings;
     }
 

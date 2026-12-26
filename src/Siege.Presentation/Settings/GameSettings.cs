@@ -27,6 +27,8 @@ public sealed record GameSettings
 
     /// <summary>镜头平移速度上限（百分比）。</summary>
     public const int MaxCameraSpeedPercent = 200;
+    /// <summary>新玩家默认关闭带入带出的对局数（与三关教学对应）。</summary>
+    public const int NewPlayerCarryProtectionMatches = 3;
 
     /// <summary>常用窗口分辨率预设。</summary>
     public static ImmutableArray<(int Width, int Height, string Label)> WindowPresets { get; } =
@@ -98,8 +100,14 @@ public sealed record GameSettings
     /// <summary>是否已设置有效窗口尺寸。</summary>
     public bool HasWindowSize => _windowWidth >= 640 && _windowHeight >= 480;
 
-    /// <summary>带入带出开关（缺省开）：从下一次点「开始」起生效。</summary>
-    public bool CarryOn { get; init; } = true;
+    /// <summary>带入带出开关（新档案缺省关；已有设置中的值保留）：从下一次点「开始」起生效。</summary>
+    public bool CarryOn { get; init; }
+
+    /// <summary>玩家是否在设置页明确选择过带入带出；用来区分新档案缺省值与旧版设置。</summary>
+    public bool CarryPreferenceExplicit { get; init; }
+
+    /// <summary>有人值守完成的正式对局数；自动演示、自检与教学不计。</summary>
+    public int CompletedMatches { get; init; }
 
     /// <summary>玩家是否已看过或完成新手引导（缺省未看）。</summary>
     public bool TutorialSeen { get; init; }
@@ -139,5 +147,14 @@ public sealed record GameSettings
         LastPlayers = LastPlayers,
         LastDifficulty = LastDifficulty,
         TutorialSeen = TutorialSeen,
+        CompletedMatches = CompletedMatches,
     };
+
+    /// <summary>仅当档案尚不存在且完成局数不足 3 时处于新手保护期。</summary>
+    public bool IsNewPlayerCarryProtection(bool profileExists) => !profileExists && CompletedMatches < NewPlayerCarryProtectionMatches;
+
+    /// <summary>无显式偏好时，旧档案玩家与保护期结束的新玩家沿用带入带出旧默认开启。</summary>
+    public bool CarryEnabledByDefault(bool profileExists) => CarryPreferenceExplicit
+        ? CarryOn
+        : profileExists || CompletedMatches >= NewPlayerCarryProtectionMatches;
 }

@@ -312,6 +312,7 @@ public sealed partial class GameRoot
 
     private void FinishStartSimul(SimulSession session, string seatLog)
     {
+        _countedAttendedMatch = false;
         _simul = session;
         _simulStartRound = _simul.Round;
         _board.SetFlagPreview(null, false);
