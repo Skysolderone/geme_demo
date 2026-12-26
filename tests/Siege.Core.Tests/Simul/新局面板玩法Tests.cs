@@ -1,5 +1,6 @@
 using Siege.Core.Board;
 using Siege.Core.Board.Maps;
+using Siege.Core.Ai;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Text;
 
@@ -29,6 +30,43 @@ public sealed class 新局面板玩法Tests
         Assert.True(model.SelectPlayers(2));
         Assert.True(model.Reroll(99UL));
         Assert.Equal(LinkMapId.Format(99UL, 2), model.CurrentId);
+    }
+
+    [Fact]
+    public void 快速局预设套用最小地图与十五回合上限并保留难度()
+    {
+        var model = new MapSelectModel(7UL, NewGameChoice.Default with { Difficulty = AiDifficulty.Hard });
+
+        Assert.True(model.ApplyQuickGamePreset());
+        Assert.Equal(LinkMapId.MinPlayers, model.Players);
+        Assert.Equal(AiDifficulty.Hard, model.Difficulty);
+        Assert.Equal(MapSelectModel.QuickGameRoundCap, model.RoundCap);
+        Assert.Equal(LinkMapId.Format(7UL, LinkMapId.MinPlayers), model.CurrentId);
+
+        Assert.False(model.ApplyQuickGamePreset());
+        Assert.Equal(MapSelectModel.QuickGameRoundCap, model.RoundCap);
+
+        var smallest = new MapSelectModel(8UL, new NewGameChoice(GameMode.Simul, LinkMapId.MinPlayers, AiDifficulty.Standard));
+        Assert.False(smallest.ApplyQuickGamePreset());
+        smallest.Confirm();
+        Assert.Equal(MapSelectModel.QuickGameRoundCap, smallest.RoundCap);
+    }
+
+    [Fact]
+    public void 快速局回合上限随确认与回退状态保存()
+    {
+        var model = new MapSelectModel(7UL);
+        model.Accept();
+        model.ApplyQuickGamePreset();
+        model.RollBack("预览失败");
+        Assert.Null(model.RoundCap);
+        Assert.Equal(4, model.Players);
+
+        model.ApplyQuickGamePreset();
+        model.Accept();
+        model.SelectPlayers(3);
+        Assert.Equal(LinkMapId.Format(7UL, LinkMapId.MinPlayers), model.Confirm());
+        Assert.Equal(MapSelectModel.QuickGameRoundCap, model.RoundCap);
     }
 
     [Fact]

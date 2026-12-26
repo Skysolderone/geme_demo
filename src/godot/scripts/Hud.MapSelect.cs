@@ -52,6 +52,7 @@ public sealed partial class Hud
 
     /// <summary>点选 AI 难度（四档之一）。</summary>
     public event Action<AiDifficulty>? MapDifficultyPicked;
+    public event Action? MapQuickGamePresetPicked;
 
     /// <summary>指针悬停到右侧海图的某格；离开海图为 <c>null</c>。</summary>
     public event Action<Coord?>? MapPreviewHovered;
@@ -435,6 +436,11 @@ public sealed partial class Hud
         }
 
         content.AddChild(difficultyRow);
+
+        Button quickGame = Ui.Action("快速局 · 15 回合", 160);
+        quickGame.TooltipText = "套用 2 人最小地图，并在第 15 大回合结束对局；保留当前难度。";
+        quickGame.Pressed += () => MapQuickGamePresetPicked?.Invoke();
+        content.AddChild(quickGame);
 
         // 地图：种子 → 标识 → 一行摘要（悬停看全文）。
         content.AddChild(Ui.OrnateDivider(8f));

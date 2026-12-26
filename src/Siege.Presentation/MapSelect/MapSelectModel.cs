@@ -27,6 +27,8 @@ public enum GameMode
 /// </remarks>
 public sealed class MapSelectModel
 {
+    /// <summary>快速局最多结算的大回合数。</summary>
+    public const int QuickGameRoundCap = 15;
     /// <summary>非法种子输入的提示。</summary>
     public const string SeedHelp = "地图种子须为非负整数（十进制数字，最大 18446744073709551615）。";
 
@@ -40,6 +42,8 @@ public sealed class MapSelectModel
     private AiDifficulty _difficulty;
     private GameMode _mode;
     private GameMode _acceptedMode;
+    private int? _roundCap;
+    private int? _acceptedRoundCap;
 
     /// <summary>以调用方注入的初始地图种子建模（"已取好一个地图种子"），人数为 <see cref="DefaultPlayers"/>。</summary>
     public MapSelectModel(ulong initialMapSeed, AiDifficulty difficulty = AiDifficulty.Standard)
@@ -70,6 +74,8 @@ public sealed class MapSelectModel
         _acceptedPlayers = initial.Players;
         _mode = GameMode.Simul;
         _acceptedMode = GameMode.Simul;
+        _roundCap = initial.RoundCap;
+        _acceptedRoundCap = initial.RoundCap;
         SeedText = Invariant(initialMapSeed);
     }
 
@@ -119,6 +125,23 @@ public sealed class MapSelectModel
 
     /// <summary>所选难度（开局时交给建局）。</summary>
     public AiDifficulty Difficulty => _difficulty;
+
+    /// <summary>新玩法大回合上限；<c>null</c> 表示使用标准局缺省值。</summary>
+    public int? RoundCap => _roundCap;
+
+    /// <summary>一键套用快速局：最小紧凑地图（2 人）与 15 大回合终局上限，保留当前难度。</summary>
+    public bool ApplyQuickGamePreset()
+    {
+        EnsureOpen();
+        bool mapChanged = Move(_current, LinkMapId.MinPlayers);
+        _roundCap = QuickGameRoundCap;
+        if (!mapChanged)
+        {
+            _acceptedRoundCap = _roundCap;
+        }
+
+        return mapChanged;
+    }
 
     /// <summary>选择难度。不影响地图标识与预览；确认开局后不再接受。</summary>
     public void SelectDifficulty(AiDifficulty difficulty)
@@ -202,7 +225,11 @@ public sealed class MapSelectModel
     }
 
     /// <summary>调用方已按 <see cref="CurrentId"/> 解析出地图并搭好预览：当前状态成为"上一张成功的图"。</summary>
-    public void Accept() => (_accepted, _acceptedPlayers, _acceptedMode) = (_current, _players, _mode);
+    public void Accept()
+    {
+        (_accepted, _acceptedPlayers, _acceptedMode) = (_current, _players, _mode);
+        _acceptedRoundCap = _roundCap;
+    }
 
     /// <summary>调用方解析 / 搭预览失败：回到上一张成功的图（种子与人数一起），面板显示 <paramref name="message"/>。</summary>
     public void RollBack(string message)
@@ -210,6 +237,7 @@ public sealed class MapSelectModel
         _current = _accepted;
         _players = _acceptedPlayers;
         _mode = _acceptedMode;
+        _roundCap = _acceptedRoundCap;
         SeedText = Invariant(_current);
         Notice = message ?? string.Empty;
     }
@@ -221,6 +249,7 @@ public sealed class MapSelectModel
         _current = _accepted;
         _players = _acceptedPlayers;
         _mode = _acceptedMode;
+        _roundCap = _acceptedRoundCap;
         SeedText = Invariant(_current);
         IsConfirmed = true;
         return CurrentId;
@@ -237,7 +266,7 @@ public sealed class MapSelectModel
             throw new InvalidOperationException("只有已确认开局的选择才需要重开。");
         }
 
-        var model = new MapSelectModel(confirmed.MapSeed, confirmed.Difficulty);
+        var model = new MapSelectModel(confirmed.MapSeed, NewGameChoice.Default with { Difficulty = confirmed.Difficulty, RoundCap = confirmed.RoundCap });
         model.SelectMode(confirmed.Mode);
         if (!model.TrySelectId(confirmed.CurrentId))
         {

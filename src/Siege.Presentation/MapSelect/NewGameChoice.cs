@@ -8,6 +8,8 @@ namespace Siege.Presentation.MapSelect;
 /// </summary>
 public sealed record NewGameChoice(GameMode Mode, int Players, AiDifficulty Difficulty)
 {
+    /// <summary>可选的大回合上限；未设置时使用标准局缺省值。</summary>
+    public int? RoundCap { get; init; }
     /// <summary>首次启动的选择：同时部署 · 4 人 · 标准。</summary>
     public static NewGameChoice Default { get; } = new(GameMode.Simul, MapSelectModel.DefaultPlayers, AiDifficulty.Standard);
 
@@ -15,7 +17,7 @@ public sealed record NewGameChoice(GameMode Mode, int Players, AiDifficulty Diff
     public static NewGameChoice Of(MapSelectModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        return new NewGameChoice(model.Mode, model.Players, model.Difficulty);
+        return new NewGameChoice(model.Mode, model.Players, model.Difficulty) { RoundCap = model.RoundCap };
     }
 
     /// <summary>设置里记住的选择：统一归并为同时部署玩法；没记住的项取 <see cref="Default"/>。</summary>

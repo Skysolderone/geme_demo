@@ -129,6 +129,14 @@ public sealed partial class GameRoot
             _select?.SelectDifficulty(difficulty);
             _dirty = true;
         };
+        _hud.MapQuickGamePresetPicked += () =>
+        {
+            if (_select is not null)
+            {
+                OnSelectionChanged(_select.ApplyQuickGamePreset());
+                _dirty = true;
+            }
+        };
     }
 
     /// <summary>
@@ -439,6 +447,7 @@ public sealed partial class GameRoot
         }
 
         _difficulty = _select.Difficulty;
+        _selectedSimulRoundCap = _select.RoundCap;
         _simulMode = true;   // 唯一玩法同时部署
         _pendingSeat = _seatPick.ResolveStartZone(CommandLineSeatZone());
         _seatPick.Bind(null);

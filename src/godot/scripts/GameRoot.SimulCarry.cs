@@ -30,6 +30,8 @@ namespace Siege.Godot;
 /// </remarks>
 public sealed partial class GameRoot
 {
+    /// <summary>新局面板选择的真实 simul 回合上限；未套用预设时为空。</summary>
+    private int? _selectedSimulRoundCap;
     /// <summary>新玩法带入面板「开始」时记下的本机清单（可为空清单）；带入带出关闭为 <c>null</c>。</summary>
     private RelicLoadout? _simulCarry;
 
@@ -197,7 +199,7 @@ public sealed partial class GameRoot
     private SimulSession StartSimulCore(System.Func<RelicLoadout?, int, int?, ImmutableArray<int?>?, SimulSession> factory)
     {
         bool carryOn = _carryStore is not null && _simulCarry is not null;
-        int? cap = _simulFinish ? _rounds : _simulCheck ? SimulCheckCarryRoundCap : null;   // --simul-check 两种跑法都在回合上限终局后走清算面板
+        int? cap = _simulFinish ? _rounds : _simulCheck ? SimulCheckCarryRoundCap : _selectedSimulRoundCap;   // --simul-check 两种跑法都在回合上限终局后走清算面板
         SimulSession session = factory(carryOn ? _simulCarry : null, _simulCarryAll, cap, carryOn ? _simulCarrySlots : null);
         if (carryOn)
         {
