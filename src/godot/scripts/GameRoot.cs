@@ -16,6 +16,7 @@ using Siege.Presentation.Layers;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Preview;
 using Siege.Presentation.Show;
+using Siege.Presentation.Settings;
 using Siege.Presentation.Text;
 using Siege.Presentation.Visibility;
 
@@ -1181,7 +1182,11 @@ public sealed partial class GameRoot : Node3D
         if (Selecting && _titleOpen)
         {
             _minimap.Visible = false;
-            _hud.ShowTitle(VersionText(), _homeProfileLine, SettingsViewNow().LastChoiceSummary);
+            _hud.ShowTitle(
+                VersionText(),
+                _homeProfileLine,
+                SettingsViewNow().LastChoiceSummary,
+                TutorialOnboarding.ShouldEmphasize(_attended, _settings.TutorialSeen));
             return;
         }
 

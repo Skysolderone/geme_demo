@@ -16,6 +16,7 @@ public sealed partial class Hud
     private Label _titleProfileLabel = null!;
     private Label _titleChoiceLabel = null!;
     private Label _titleCornerVersion = null!;
+    private bool? _titleTutorialPrompt;
 
     /// <summary>主标题点击「开始新局」，进入选图面板。</summary>
     public event Action? TitleNewGamePressed;
@@ -39,11 +40,18 @@ public sealed partial class Hud
     public Rect2 TitleRect => _titlePanel?.GetGlobalRect() ?? default;
 
     /// <summary>打开并刷新独立主标题落地页（隐藏对局面板与选图面板）。</summary>
-    public void ShowTitle(string version, string profileStrip, string lastChoiceSummary)
+    public void ShowTitle(string version, string profileStrip, string lastChoiceSummary, bool tutorialPrompt = false)
     {
+        if (_titleRoot is not null && _titleTutorialPrompt != tutorialPrompt)
+        {
+            RemoveChild(_titleRoot);
+            _titleRoot.QueueFree();
+            _titleRoot = null;
+        }
+
         if (_titleRoot is null)
         {
-            BuildTitle();
+            BuildTitle(tutorialPrompt);
         }
 
         _root.Visible = false;
@@ -83,8 +91,9 @@ public sealed partial class Hud
         }
     }
 
-    private void BuildTitle()
+    private void BuildTitle(bool tutorialPrompt)
     {
+        _titleTutorialPrompt = tutorialPrompt;
         _titleRoot = new Control
         {
             Name = "TitleScreen",
@@ -166,16 +175,16 @@ public sealed partial class Hud
             menuBody,
             "开始新局",
             "自由选图插旗 · 全员同时部署",
-            primary: true,
+            primary: !tutorialPrompt,
             heightPx: 62f);
         startBtn.Pressed += () => TitleNewGamePressed?.Invoke();
 
         Button tutorialBtn = TitleEntry(
             menuBody,
             "新手引导",
-            "3 关互动教学 · 征召 / 冲突 / 围杀",
-            primary: false,
-            heightPx: 54f);
+            tutorialPrompt ? "第一次玩？先完成 3 关教学" : "3 关互动教学 · 征召 / 冲突 / 围杀",
+            primary: tutorialPrompt,
+            heightPx: tutorialPrompt ? 62f : 54f);
         tutorialBtn.Pressed += () => TitleTutorialPressed?.Invoke();
 
         Button codexBtn = TitleEntry(

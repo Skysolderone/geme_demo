@@ -102,6 +102,7 @@ public sealed partial class GameRoot
 
     private void ExitTutorialToTitle()
     {
+        MarkTutorialSeen(); // 离开教学视为主动跳过。
         PendingTutorial = false;
         PendingHome = null;
         GetTree().AutoAcceptQuit = true;
@@ -215,6 +216,11 @@ public sealed partial class GameRoot
             LastRoundCapturedStones: _tutorialLastCaptures));
 
         TutorialStepView view = _tutorial.BuildView(staged);
+        if (view.IsGraduated)
+        {
+            MarkTutorialSeen();
+        }
+
         _hud.RefreshTutorial(view);
         _board.SetTutorialTargets(view.HighlightCells);
     }

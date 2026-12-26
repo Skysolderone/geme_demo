@@ -101,6 +101,9 @@ public sealed record GameSettings
     /// <summary>带入带出开关（缺省开）：从下一次点「开始」起生效。</summary>
     public bool CarryOn { get; init; } = true;
 
+    /// <summary>玩家是否已看过或完成新手引导（缺省未看）。</summary>
+    public bool TutorialSeen { get; init; }
+
     /// <summary>上次新局的玩法（裁决 10）；<c>null</c> = 没记住。</summary>
     public GameMode? LastMode
     {
@@ -135,5 +138,6 @@ public sealed record GameSettings
         LastMode = LastMode,
         LastPlayers = LastPlayers,
         LastDifficulty = LastDifficulty,
+        TutorialSeen = TutorialSeen,
     };
 }

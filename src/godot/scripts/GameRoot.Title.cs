@@ -1,6 +1,7 @@
 using Godot;
 using Siege.Presentation.Camera;
 using Siege.Presentation.MapSelect;
+using Siege.Presentation.Settings;
 using Siege.Presentation.Visibility;
 
 namespace Siege.Godot;
@@ -64,12 +65,21 @@ public sealed partial class GameRoot
 
     private void OnTitleNewGame()
     {
+        MarkTutorialSeen(); // 直接开始新局即跳过首启引导。
         _titleOpen = false;
         _hud.HideTitle();
         _board.Build(MapPreviewInfo.Backdrop(_session.World.Board()), _session.ZoneOwners);
         _board.Rig.Home(_board.Rig.Bounds.CenterX, _board.Rig.Bounds.CenterZ);
         ApplyCamera("进入选图");
         _dirty = true;
+    }
+
+    private void MarkTutorialSeen()
+    {
+        if (_settingsStore is not null && !_settings.TutorialSeen)
+        {
+            ChangeSettings(_settings with { TutorialSeen = true });
+        }
     }
 
     private void OnBackToTitle()

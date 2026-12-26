@@ -24,6 +24,9 @@ public static class SettingsText
     /// <summary>带入带出开关的键。</summary>
     public const string CarryKey = "carry_on";
 
+    /// <summary>是否已看过新手引导的键。</summary>
+    public const string TutorialSeenKey = "tutorial_seen";
+
     /// <summary>上次新局玩法的键（第二期，裁决 10）：<c>classic</c> / <c>simul</c>。</summary>
     public const string LastModeKey = "last_mode";
 
@@ -55,6 +58,7 @@ public static class SettingsText
         text.Append(VolumeKey).Append('=').Append(settings.VolumePercent.ToString(CultureInfo.InvariantCulture)).Append('\n');
         text.Append(FullscreenKey).Append('=').Append(Bool(settings.Fullscreen)).Append('\n');
         text.Append(CarryKey).Append('=').Append(Bool(settings.CarryOn)).Append('\n');
+        Line(text, TutorialSeenKey, settings.TutorialSeen ? Bool(true) : null);
         Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
         Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
@@ -96,6 +100,7 @@ public static class SettingsText
                 VolumeKey => settings with { VolumePercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : GameSettings.Default.VolumePercent },
                 FullscreenKey => settings with { Fullscreen = ParseBool(value) ?? GameSettings.Default.Fullscreen },
                 CarryKey => settings with { CarryOn = ParseBool(value) ?? GameSettings.Default.CarryOn },
+                TutorialSeenKey => settings with { TutorialSeen = ParseBool(value) ?? GameSettings.Default.TutorialSeen },
                 LastModeKey => settings with { LastMode = ParseMode(value) },
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
                 // compact-map-redesign D3：历史 settings.cfg 的 last_tier / tier 键静默忽略，不报错、不写出。

@@ -38,7 +38,7 @@ public sealed class SettingsStore
             _written = text;
             return SettingsText.Parse(text);
         }
-        catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException)
+        catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException or System.Security.SecurityException)
         {
             GD.PrintErr($"[settings] 读不了设置文件 {FilePath}：{ex.Message}；本次用缺省设置。");
             return GameSettings.Default;
@@ -67,7 +67,7 @@ public sealed class SettingsStore
             File.Move(temporary, FilePath, overwrite: true);
             _written = text;
         }
-        catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException)
+        catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException or System.Security.SecurityException)
         {
             GD.PrintErr($"[settings] 写不了设置文件 {FilePath}：{ex.Message}；本次设置只在内存里生效。");
         }
