@@ -24,6 +24,7 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v0.16.7 首启教学引导、快速局预设与新手保护版 | 2026-12-26 | 正式 | `6ed672d` | `Siege-windows-x64-v0.16.7.zip` | 待 Windows 导出后补 | 待 Windows 导出后补 | 待 Windows 导出后补 | 云端 Linux 构建验证，Windows 包待导出验收，未实机试玩 |
 | v0.16.6 新玩法三阶段战斗动画与四家族沙盘协同特效版 | 2026-12-18 | 正式 · Latest | `b121f54` | `Siege-windows-x64-v0.16.6.zip` | 78053377 | `2F6ACC96C4BF1B3528565EF4343D5C4986C307778F1AF7A45642903AFE3C83B5` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.6`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 12 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2388 条通过、1 条跳过、0 失败；未实机试玩 |
 | v0.16.5 退出泄漏修复 | 2026-12-14 | 正式 | `bf60938` | `Siege-windows-x64-v0.16.5.zip` | 78014977 | `16C6E9FEDE53CC287313BEC05E5C3E1E96DC7683A8E1A35D94E858D08BB16683` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.5`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
 | v0.16.4 新玩法八单位与紧凑浮空岛版 | 2026-12-13 | 正式 | `fd5f686` | `Siege-windows-x64-v0.16.4.zip` | 78015004 | `035AD367344C569C3F097721C1C34420B8C29A4BBA8C951EE0D370B2BBD30C81` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.4`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、`[terrain-chibi]` 0 回退；大图 `link:1:4:l` 已随紧凑浮空岛移除，不再验收；退出时有引擎 RID 泄漏警告（不影响对局）；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
@@ -51,6 +52,12 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.16.7 首启教学引导、快速局预设与新手保护版（2026-12-26）
+
+- **首启教学引导**（`a7fbcea`）：首次启动时引导玩家进入新玩法教学，增加教学引导状态与相关设置文案。
+- **快速局预设**（`5315fbe`）：新局面板增加快速局预设，便于直接采用预设配置开局。
+- **新手保护**（`6ed672d`）：新玩家前 3 局默认关闭带入带出，并提供相应设置与局外提示。
 
 ### v0.16.6 新玩法三阶段战斗动画与四家族沙盘协同特效版（2026-12-18）
 
