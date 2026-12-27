@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using Siege.Core.Ai;
 using Siege.Core.Board;
+using Siege.Core.Board.Maps;
 using Siege.Presentation.MapSelect;
 using Siege.Presentation.Style;
 using Siege.Presentation.Text;
@@ -20,6 +21,12 @@ namespace Siege.Godot;
 /// </remarks>
 public sealed partial class Hud
 {
+    private readonly List<(string ThemeId, Button Button, Label NameLabel)> _themeCards = [];
+    private readonly List<(CampaignScale Scale, Button Button)> _scaleButtons = [];
+    private PanelContainer? _scaleDiagram2x2;
+    private PanelContainer? _scaleDiagram4x4;
+    private Label? _scaleDesc2x2;
+    private Label? _scaleDesc4x4;
     private readonly List<Button> _difficultyButtons = [];
     private readonly List<Button> _playerButtons = [];
     private readonly List<Button> _seatQuickButtons = [];
@@ -40,6 +47,12 @@ public sealed partial class Hud
     private Label _mapInfoText = null!;
     private Label _mapNotice = null!;
     private Label _homeProfileText = null!;
+
+    /// <summary>点选精选战场地图主题。</summary>
+    public event Action<string>? MapThemePicked;
+
+    /// <summary>点选战役规模（2×2 / 4×4）。</summary>
+    public event Action<CampaignScale>? MapScalePicked;
 
     /// <summary>在种子输入框里回车，或点"采用"：带上输入框原文。</summary>
     public event Action<string>? MapSeedSubmitted;
@@ -165,6 +178,36 @@ public sealed partial class Hud
         _mapNotice.Visible = model.Notice.Length > 0;
         _homeProfileText.Text = profileStrip;
 
+        for (int i = 0; i < _themeCards.Count; i++)
+        {
+            (string themeId, Button button, Label nameLabel) = _themeCards[i];
+            MapThemeInfo theme = MapCatalog.ListFeaturedThemes()[i];
+            bool active = string.Equals(themeId, model.ThemeId, StringComparison.Ordinal);
+            nameLabel.Text = (active ? "● " : "○ ") + theme.DisplayName;
+            Ui.Selected(button, active);
+        }
+
+        for (int i = 0; i < _scaleButtons.Count; i++)
+        {
+            (CampaignScale scale, Button button) = _scaleButtons[i];
+            bool active = scale == model.Scale;
+            string caption = scale == CampaignScale.Compact2x2 ? "2×2 紧凑战役" : "4×4 大型战役";
+            button.Text = (active ? "● " : "○ ") + caption;
+            Ui.Selected(button, active);
+        }
+
+        ApplyDiagramHighlight(_scaleDiagram2x2, model.Scale == CampaignScale.Compact2x2);
+        ApplyDiagramHighlight(_scaleDiagram4x4, model.Scale == CampaignScale.Large4x4);
+        if (_scaleDesc2x2 is not null)
+        {
+            _scaleDesc2x2.AddThemeColorOverride("font_color", model.Scale == CampaignScale.Compact2x2 ? Ui.InfoText : Ui.MutedText);
+        }
+
+        if (_scaleDesc4x4 is not null)
+        {
+            _scaleDesc4x4.AddThemeColorOverride("font_color", model.Scale == CampaignScale.Large4x4 ? Ui.InfoText : Ui.MutedText);
+        }
+
         for (int i = 0; i < _playerButtons.Count; i++)
         {
             int players = MapSelectModel.PlayerOptions[i];
@@ -256,6 +299,12 @@ public sealed partial class Hud
             _mapPreviewTexture = null;
             _seatOverlay = null;
             _mapHoverText = null;
+            _themeCards.Clear();
+            _scaleButtons.Clear();
+            _scaleDiagram2x2 = null;
+            _scaleDiagram4x4 = null;
+            _scaleDesc2x2 = null;
+            _scaleDesc4x4 = null;
             _difficultyButtons.Clear();
             _playerButtons.Clear();
             _seatQuickButtons.Clear();
@@ -299,7 +348,7 @@ public sealed partial class Hud
         mapHeader.MouseFilter = Control.MouseFilterEnum.Ignore;
         var headerRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         headerRow.AddThemeConstantOverride("separation", UiTheme.Space2);
-        Label chartTitle = Ui.Text("浮空岛海图 · 点击选择出生点", Ui.PanelTop, UiTheme.BodyFontPx + 2);
+        Label chartTitle = Ui.Text("浮空岛海图 · 分区与出生点选择", Ui.PanelTop, UiTheme.BodyFontPx + 2);
         chartTitle.AddThemeFontOverride("font", Ui.ChineseBoldFont);
         chartTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         chartTitle.VerticalAlignment = VerticalAlignment.Center;
@@ -414,7 +463,96 @@ public sealed partial class Hud
         content.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(content);
 
-        // 对局：人数（map-expand-25 D1：2 / 3 / 4，缺省 4）与 AI 难度（expert-lookahead D10：四档，缺省标准）。
+        // ① 战场地图：4 张精选地貌卡（2 列网格；每卡含主题配色条 + 中文名 + 特性短句 + 争夺点）。
+        content.AddChild(Ui.Heading("战场地图"));
+        var themeGrid = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        themeGrid.AddThemeConstantOverride("h_separation", 6);
+        themeGrid.AddThemeConstantOverride("v_separation", 6);
+        foreach (MapThemeInfo theme in MapCatalog.ListFeaturedThemes())
+        {
+            TerrainPalette palette = TerrainPalette.ForTheme(theme.ThemeId);
+            Button card = Ui.Action(string.Empty);
+            card.CustomMinimumSize = new Vector2(0f, 84f);
+            card.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            card.TooltipText = $"{theme.DisplayName}\n{theme.Trait}\n争夺点：{theme.ContestPoint}";
+
+            var cardBody = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            cardBody.AddThemeConstantOverride("separation", 2);
+
+            var swatchRow = new HBoxContainer
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                CustomMinimumSize = new Vector2(0f, 5f),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            };
+            swatchRow.AddThemeConstantOverride("separation", 0);
+            swatchRow.AddChild(ThemeSwatch(palette.GrassPatchA));
+            swatchRow.AddChild(ThemeSwatch(palette.DeepWater));
+            swatchRow.AddChild(ThemeSwatch(palette.IslandCliff));
+            cardBody.AddChild(swatchRow);
+
+            Label nameLabel = Ui.Text("○ " + theme.DisplayName, Ui.InfoText, UiTheme.BodyFontPx - 1);
+            nameLabel.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+            cardBody.AddChild(nameLabel);
+
+            Label traitLabel = Ui.Text(theme.Trait, Ui.MutedText, UiTheme.BodyFontPx - 4);
+            traitLabel.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
+            cardBody.AddChild(traitLabel);
+
+            Label contestLabel = Ui.Text($"争夺点：{theme.ContestPoint}", Ui.PanelBorder, UiTheme.BodyFontPx - 4);
+            contestLabel.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
+            cardBody.AddChild(contestLabel);
+
+            Ui.FillButton(card, cardBody);
+            cardBody.OffsetLeft = 6f;
+            cardBody.OffsetRight = -6f;
+            cardBody.OffsetTop = 6f;
+            cardBody.OffsetBottom = -6f;
+            string themeId = theme.ThemeId;
+            card.Pressed += () => MapThemePicked?.Invoke(themeId);
+            _themeCards.Add((themeId, card, nameLabel));
+            themeGrid.AddChild(card);
+        }
+
+        content.AddChild(themeGrid);
+
+        // ② 战役规模：2×2 / 4×4 切换按钮 + 4 分区 vs 16 分区示意图 + 两行规格说明。
+        content.AddChild(Ui.OrnateDivider(6f));
+        content.AddChild(Ui.Heading("战役规模"));
+        var scaleRow = new HBoxContainer();
+        scaleRow.AddThemeConstantOverride("separation", 6);
+        foreach (CampaignScale scale in MapSelectModel.ScaleOptions)
+        {
+            string caption = scale == CampaignScale.Compact2x2 ? "2×2 紧凑战役" : "4×4 大型战役";
+            Button option = Ui.Action(caption);
+            option.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            CampaignScale captured = scale;
+            option.Pressed += () => MapScalePicked?.Invoke(captured);
+            _scaleButtons.Add((scale, option));
+            scaleRow.AddChild(option);
+        }
+
+        content.AddChild(scaleRow);
+
+        var diagramRow = new HBoxContainer();
+        diagramRow.AddThemeConstantOverride("separation", 6);
+        _scaleDiagram2x2 = BuildScaleDiagram(CampaignScale.Compact2x2);
+        _scaleDiagram4x4 = BuildScaleDiagram(CampaignScale.Large4x4);
+        diagramRow.AddChild(_scaleDiagram2x2);
+        diagramRow.AddChild(_scaleDiagram4x4);
+        content.AddChild(diagramRow);
+
+        _scaleDesc2x2 = Ui.Text("2×2 紧凑战役：4 大分区 · 2–4 人 · 标准局（快速局 15 回合）", Ui.InfoText, UiTheme.BodyFontPx - 4, wrap: true);
+        _scaleDesc4x4 = Ui.Text("4×4 大型战役：16 分区 A1–D4 · 2–4 人长局 · 30 回合上限", Ui.MutedText, UiTheme.BodyFontPx - 4, wrap: true);
+        content.AddChild(_scaleDesc2x2);
+        content.AddChild(_scaleDesc4x4);
+
+        // ③ 原有对局：人数（map-expand-25 D1：2 / 3 / 4，缺省 4）与 AI 难度（expert-lookahead D10：四档，缺省标准）。
+        content.AddChild(Ui.OrnateDivider(6f));
         content.AddChild(Ui.Heading("对局 · 人数与 AI 难度"));
         var playersRow = new HBoxContainer();
         foreach (int players in MapSelectModel.PlayerOptions)
@@ -438,7 +576,7 @@ public sealed partial class Hud
         content.AddChild(difficultyRow);
 
         Button quickGame = Ui.Action("快速局 · 15 回合", 160);
-        quickGame.TooltipText = "套用 2 人最小地图，并在第 15 大回合结束对局；保留当前难度。";
+        quickGame.TooltipText = "套用 2×2 紧凑战役（2 人），并在第 15 回合结束对局；保留当前主题与难度。";
         quickGame.Pressed += () => MapQuickGamePresetPicked?.Invoke();
         content.AddChild(quickGame);
 
@@ -490,6 +628,94 @@ public sealed partial class Hud
         Ui.Primary(_mapStart);
         _mapStart.Pressed += () => MapStartPressed?.Invoke();
         body.AddChild(_mapStart);
+    }
+
+    private static ColorRect ThemeSwatch(Color color) => new()
+    {
+        Color = color,
+        CustomMinimumSize = new Vector2(0f, 5f),
+        SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
+
+    private static PanelContainer BuildScaleDiagram(CampaignScale scale)
+    {
+        int cols = CampaignScales.SectorCols(scale);
+        int rows = CampaignScales.SectorRows(scale);
+        bool large = scale == CampaignScale.Large4x4;
+
+        var box = new PanelContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        ApplyDiagramHighlight(box, active: !large);
+
+        var grid = new GridContainer
+        {
+            Columns = cols,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        grid.AddThemeConstantOverride("h_separation", large ? 2 : 3);
+        grid.AddThemeConstantOverride("v_separation", large ? 2 : 3);
+
+        for (int rowFromBottom = rows - 1; rowFromBottom >= 0; rowFromBottom--)
+        {
+            for (int col = 0; col < cols; col++)
+            {
+                bool central = large && col is 1 or 2 && rowFromBottom is 1 or 2;
+                var cell = new PanelContainer
+                {
+                    CustomMinimumSize = new Vector2(0f, large ? 15f : 31f),
+                    SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                };
+                cell.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+                {
+                    BgColor = central ? new Color(Ui.PanelTop, 0.28f) : new Color(0.14f, 0.17f, 0.22f, 0.85f),
+                    BorderColor = central ? Ui.PanelTop : new Color(Ui.PanelTop, 0.40f),
+                    BorderWidthLeft = 1,
+                    BorderWidthTop = 1,
+                    BorderWidthRight = 1,
+                    BorderWidthBottom = 1,
+                    CornerRadiusTopLeft = 2,
+                    CornerRadiusTopRight = 2,
+                    CornerRadiusBottomRight = 2,
+                    CornerRadiusBottomLeft = 2,
+                });
+                Label label = Ui.Text(CampaignScales.SectorLabel(scale, col, rowFromBottom), central ? Ui.PanelTop : Ui.SecondaryText, large ? 9 : 12);
+                label.AddThemeFontOverride("font", Ui.ChineseBoldFont);
+                label.HorizontalAlignment = HorizontalAlignment.Center;
+                label.VerticalAlignment = VerticalAlignment.Center;
+                cell.AddChild(label);
+                grid.AddChild(cell);
+            }
+        }
+
+        box.AddChild(grid);
+        return box;
+    }
+
+    private static void ApplyDiagramHighlight(PanelContainer? diagram, bool active)
+    {
+        if (diagram is null)
+        {
+            return;
+        }
+
+        var style = new StyleBoxFlat
+        {
+            BgColor = active ? new Color(0.12f, 0.15f, 0.20f, 0.92f) : new Color(0.14f, 0.16f, 0.20f, 0.52f),
+            BorderColor = active ? Ui.PanelTop : new Color(Ui.PanelBorder, 0.45f),
+            ContentMarginLeft = 4,
+            ContentMarginRight = 4,
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4,
+        };
+        style.SetBorderWidthAll(active ? 2 : 1);
+        style.SetCornerRadiusAll(4);
+        diagram.AddThemeStyleboxOverride("panel", style);
     }
 
     private static void AddLegendItem(HBoxContainer parent, string text, Color color, bool hollow)

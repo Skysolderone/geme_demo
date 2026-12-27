@@ -34,6 +34,24 @@ public sealed record MapData
     /// </summary>
     public MapTier Tier { get; init; } = MapTier.Small;
 
+    /// <summary>
+    /// 精选战场地图主题标识（uiux-redesign-v3），缺省 <see cref="Maps.MapThemes.DefaultThemeId"/>（中央圣域）。
+    /// 仅用于地貌布局区分与表现层主题色板，规则内核不读它。
+    /// </summary>
+    public string ThemeId { get; init; } = Maps.MapThemes.DefaultThemeId;
+
+    /// <summary>
+    /// 战役分区列数（东西向，uiux-redesign-v3），缺省 2（2×2 紧凑战役）；4×4 大型战役为 4。
+    /// 仅用于表现层分区标识与海图叠层，不改变逻辑格网，规则内核不读它。
+    /// </summary>
+    public int SectorCols { get; init; } = 2;
+
+    /// <summary>
+    /// 战役分区行数（南北向，uiux-redesign-v3），缺省 2（2×2 紧凑战役）；4×4 大型战役为 4。
+    /// 仅用于表现层分区标识与海图叠层，不改变逻辑格网，规则内核不读它。
+    /// </summary>
+    public int SectorRows { get; init; } = 2;
+
     /// <summary>障碍格：虚空（不可落子、不可通行）。terrain-bonus 段 B 起岩石是可落子的地表（<see cref="Surface"/> 的岩石），不再写进这里；地图文件的地表行在障碍格写虚空码 V（<see cref="MapFile.VoidCode"/>）。</summary>
     public required ImmutableHashSet<Coord> Obstacles { get; init; }
 

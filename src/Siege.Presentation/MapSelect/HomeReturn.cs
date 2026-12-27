@@ -33,11 +33,15 @@ public sealed record HomeReturn(NewGameChoice Choice, ulong MapSeed, bool FreshS
     public MapSelectModel Open(ulong freshSeed) => new(SeedFor(freshSeed), Choice);
 
     /// <summary>
-    /// 离开的那一局的选择：种子与人数从地图标识经链接图标识的唯一实现解析，玩法与难度由调用方给出。
+    /// 离开的那一局的选择：种子、人数、主题与战役规模从地图标识经链接图标识的唯一实现解析，玩法与难度由调用方给出。
     /// </summary>
     public static (NewGameChoice Choice, ulong MapSeed) FromMatch(string mapId, GameMode mode, AiDifficulty difficulty, MapTier? _ = null)
     {
-        (ulong seed, int players, _) = LinkMapId.Parse(mapId);
-        return (new NewGameChoice(GameMode.Simul, players, difficulty), seed);
+        ParsedLinkMapId parsed = LinkMapId.ParseFull(mapId);
+        return (new NewGameChoice(GameMode.Simul, parsed.Players, difficulty)
+        {
+            ThemeId = parsed.ThemeId,
+            Scale = parsed.Scale,
+        }, parsed.Seed);
     }
 }

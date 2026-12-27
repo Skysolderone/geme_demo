@@ -95,6 +95,9 @@ public sealed partial class SeatMapOverlay : Control
             return;
         }
 
+        // 0. 战役分区边界线与分区标签（uiux-redesign-v3）：先于平台与出生座位绘制；2×2 画 1–4 大号，4×4 画 A1–D4 小胶囊并在中央 B2/B3/C2/C3 叠金色核心框。
+        DrawSectors(model);
+
         // 1. 中立平台：浅石半透明框 + 细边 + “中立”标签，与出生座位清晰区分。
         foreach (BoardPlate plate in model.NeutralPlates)
         {
@@ -156,6 +159,84 @@ public sealed partial class SeatMapOverlay : Control
         var outer = new Rect2(Vector2.Zero, Size);
         DrawRect(outer.Grow(-1f), Ui.PanelBorder, false, 3f);
         DrawRect(outer, Ui.Ink, false, 2f);
+    }
+
+    private void DrawSectors(SeatPickModel model)
+    {
+        CampaignScale scale = model.Scale;
+        int cols = CampaignScales.SectorCols(scale);
+        int rows = CampaignScales.SectorRows(scale);
+        Color lineDark = new Color(0.11f, 0.14f, 0.19f, 0.50f);
+        Color lineGold = new Color(Ui.PanelTop, 0.62f);
+
+        for (int c = 1; c < cols; c++)
+        {
+            float gx = (model.Width * (float)c) / cols;
+            Vector2 top = PixelOf(gx, model.Height);
+            Vector2 bottom = PixelOf(gx, 0f);
+            DrawLine(top, bottom, lineDark, 3.0f);
+            DrawLine(top, bottom, lineGold, 1.2f);
+        }
+
+        for (int r = 1; r < rows; r++)
+        {
+            float gy = (model.Height * (float)r) / rows;
+            Vector2 left = PixelOf(0f, gy);
+            Vector2 right = PixelOf(model.Width, gy);
+            DrawLine(left, right, lineDark, 3.0f);
+            DrawLine(left, right, lineGold, 1.2f);
+        }
+
+        if (scale == CampaignScale.Large4x4)
+        {
+            Vector2 coreTopLeft = PixelOf(model.Width * 0.25f, model.Height * 0.75f);
+            Vector2 coreBotRight = PixelOf(model.Width * 0.75f, model.Height * 0.25f);
+            var coreRect = new Rect2(coreTopLeft, coreBotRight - coreTopLeft);
+            DrawRect(coreRect, new Color(Ui.PanelTop, 0.08f));
+            DrawRect(coreRect, new Color(Ui.PanelTop, 0.72f), false, 2.0f);
+        }
+
+        var seatRects = new Rect2[model.Seats.Length];
+        for (int i = 0; i < model.Seats.Length; i++)
+        {
+            SeatOption seat = model.Seats[i];
+            seatRects[i] = PlateRect(seat.Origin, seat.Width, seat.Height);
+        }
+
+        bool large = scale == CampaignScale.Large4x4;
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                string label = CampaignScales.SectorLabel(scale, c, r);
+                Vector2 topLeft = PixelOf((model.Width * (float)c) / cols, (model.Height * (float)(r + 1)) / rows);
+                Vector2 botRight = PixelOf((model.Width * (float)(c + 1)) / cols, (model.Height * (float)r) / rows);
+                var sectorRect = new Rect2(topLeft, botRight - topLeft);
+                Vector2 at = sectorRect.GetCenter();
+
+                // 若分区中心与任一出生座位重叠，把标签移到分区左上内侧角，避免与座位圆形徽章叠在一起。
+                bool overlapsSeat = false;
+                for (int i = 0; i < seatRects.Length; i++)
+                {
+                    if (seatRects[i].Grow(12f).HasPoint(at))
+                    {
+                        overlapsSeat = true;
+                        break;
+                    }
+                }
+
+                if (overlapsSeat)
+                {
+                    at = topLeft + new Vector2(large ? 20f : 24f, large ? 14f : 18f);
+                }
+
+                bool centralCore = large && c is 1 or 2 && r is 1 or 2;
+                Color bg = centralCore ? new Color(0.16f, 0.14f, 0.10f, 0.80f) : new Color(0.10f, 0.13f, 0.18f, 0.68f);
+                Color border = centralCore ? Ui.PanelTop : new Color(Ui.PanelTop, 0.55f);
+                Color textCol = centralCore ? Ui.PanelTop : Ui.SecondaryText;
+                DrawTag(at, label, textCol, bg, fontSize: large ? 11 : 17, border: border);
+            }
+        }
     }
 
     private Rect2 PlateRect(Coord origin, int width, int height)

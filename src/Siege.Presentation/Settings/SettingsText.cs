@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Siege.Core.Ai;
 using Siege.Core.Board;
+using Siege.Core.Board.Maps;
 using Siege.Presentation.MapSelect;
 
 namespace Siege.Presentation.Settings;
@@ -38,6 +39,12 @@ public static class SettingsText
     /// <summary>上次新局难度的键：难度名（与 <c>--difficulty=</c> 同一份解析）。</summary>
     public const string LastDifficultyKey = "last_difficulty";
 
+    /// <summary>上次新局地图主题的键（uiux-redesign-v3）：写 <see cref="MapThemeInfo.ThemeId"/>，仅非缺省时写出。</summary>
+    public const string LastThemeKey = "last_map_theme";
+
+    /// <summary>上次新局战役规模的键（uiux-redesign-v3）：写 <c>2x2</c> / <c>4x4</c>，仅非缺省时写出。</summary>
+    public const string LastScaleKey = "last_campaign_scale";
+
     /// <summary>垂直同步的键。</summary>
     public const string VsyncKey = "vsync";
 
@@ -66,6 +73,8 @@ public static class SettingsText
         Line(text, LastModeKey, settings.LastMode is { } mode ? ModeCode(mode) : null);
         Line(text, LastPlayersKey, settings.LastPlayers?.ToString(CultureInfo.InvariantCulture));
         Line(text, LastDifficultyKey, settings.LastDifficulty?.ToString());
+        Line(text, LastThemeKey, settings.LastThemeId is { } theme && theme != MapThemes.DefaultThemeId ? theme : null);
+        Line(text, LastScaleKey, settings.LastScale is { } scale && scale != CampaignScale.Compact2x2 ? CampaignScales.Code(scale) : null);
         Line(text, VsyncKey, settings.Vsync ? null : Bool(false));
         Line(text, WindowSizeKey, settings.HasWindowSize ? $"{settings.WindowWidth.ToString(CultureInfo.InvariantCulture)}x{settings.WindowHeight.ToString(CultureInfo.InvariantCulture)}" : null);
         Line(text, CameraSpeedKey, settings.CameraSpeedPercent != GameSettings.DefaultCameraSpeedPercent ? settings.CameraSpeedPercent.ToString(CultureInfo.InvariantCulture) : null);
@@ -113,6 +122,8 @@ public static class SettingsText
                 LastPlayersKey => settings with { LastPlayers = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int p) ? p : null },
                 // compact-map-redesign D3：历史 settings.cfg 的 last_tier / tier 键静默忽略，不报错、不写出。
                 LastDifficultyKey => settings with { LastDifficulty = ParseDifficulty(value) },
+                LastThemeKey => settings with { LastThemeId = MapThemes.FindById(value)?.ThemeId },
+                LastScaleKey => settings with { LastScale = CampaignScales.TryParseCode(value, out CampaignScale scale) ? scale : null },
                 VsyncKey => settings with { Vsync = ParseBool(value) ?? GameSettings.Default.Vsync },
                 WindowSizeKey => ParseWindowSize(settings, value),
                 CameraSpeedKey => settings with { CameraSpeedPercent = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int speed) ? speed : GameSettings.Default.CameraSpeedPercent },

@@ -183,6 +183,24 @@ public sealed record DefaultBoardView(
     public MapTier Tier { get; init; } = MapTier.Small;
 
     /// <summary>
+    /// 精选战场地图主题标识（uiux-redesign-v3），原样取自 <see cref="MapData.ThemeId"/>，缺省中央圣域。
+    /// 进入 <see cref="LayoutKey"/>（切主题需重搭 3D 场景与色板）。
+    /// </summary>
+    public string ThemeId { get; init; } = Core.Board.Maps.MapThemes.DefaultThemeId;
+
+    /// <summary>
+    /// 战役分区列数（uiux-redesign-v3），原样取自 <see cref="MapData.SectorCols"/>，缺省 2。
+    /// 进入 <see cref="LayoutKey"/>（切规格需重搭分区边界与标注）。
+    /// </summary>
+    public int SectorCols { get; init; } = 2;
+
+    /// <summary>
+    /// 战役分区行数（uiux-redesign-v3），原样取自 <see cref="MapData.SectorRows"/>，缺省 2。
+    /// 进入 <see cref="LayoutKey"/>（切规格需重搭分区边界与标注）。
+    /// </summary>
+    public int SectorRows { get; init; } = 2;
+
+    /// <summary>
     /// 信物遗址清单（relic-sites 裁决 6 / 10）：原样取自地图数据的 <see cref="MapData.RelicSites"/>（格 + 档位），静态、开局固定，不随对局变化、不进 <see cref="LayoutKey"/>。
     /// 渲染层据此在缩略 / 小地图上画稀有星 / 普通点、在 3D 场景放石碑；小图恒为空。Godot 不直接读地图，只读这里。
     /// </summary>
@@ -233,6 +251,7 @@ public sealed record DefaultBoardView(
             sb.Append(plate.Origin.X).Append(',').Append(plate.Origin.Y).Append(':').Append(plate.Width).Append('x').Append(plate.Height).Append(';');
         }
 
+        sb.Append('|').Append(ThemeId).Append('|').Append(SectorCols).Append('x').Append(SectorRows);
         return sb.ToString();
     }
 
@@ -377,6 +396,9 @@ public sealed record DefaultBoardView(
         {
             RelicForecastRound = world.View.RelicForecast?.LandingRound,
             Tier = world.View.Tier,
+            ThemeId = board.Map.ThemeId,
+            SectorCols = board.Map.SectorCols,
+            SectorRows = board.Map.SectorRows,
             RelicSites = board.Map.RelicSites.IsDefault ? [] : board.Map.RelicSites,
         };
     }

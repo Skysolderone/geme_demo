@@ -242,7 +242,7 @@ public sealed partial class GameRoot
 
         NewGameChoice choice = NewGameChoice.Of(confirmed);
         ChangeSettings(_settings.Remember(choice));
-        GD.Print($"[settings] 记住新局选择：{choice.Mode} · {choice.Players} 人 · {choice.Difficulty}");
+        GD.Print($"[settings] 记住新局选择：{choice.Mode} · {choice.Players} 人 · {choice.Difficulty} · {choice.ThemeId} · {CampaignScales.Code(choice.Scale)}");
     }
 
     private void OpenSettings()
@@ -291,16 +291,30 @@ public sealed partial class GameRoot
             HomeProfileSource.Peek => RelicProfileStore.Peek(_carryArgStore!.FilePath),
             _ => null,
         };
-        _homeProfileLine = HomePanelText.ProfileStrip(source, peek);
-        profileExists = peek is not null
-            ? peek.Status is not RelicProfilePeekStatus.Missing
-            : profileExists || (_carryArgStore is null && _carryPath is not null && System.IO.File.Exists(_carryPath));
-        if (_settings.IsNewPlayerCarryProtection(profileExists))
-        {
-            _homeProfileLine += " · " + HomePanelText.CarryProtectionNote(true);
-        }
+        _homeProfileLine = FormatHomeProfileStrip(source, peek, HasExistingCarryProfile(peek), _settings);
         _dirty = true;
     }
+
+    /// <summary>
+    /// 按来源、档案存在性与设置拼出首页档案条（含新手保护期提示后缀）；<see cref="RefreshHomeProfile"/> 与 <see cref="SelfCheckHome"/> 共用，保证口径一致。
+    /// </summary>
+    private static string FormatHomeProfileStrip(HomeProfileSource source, RelicProfilePeek? peek, bool profileExists, GameSettings settings)
+    {
+        string strip = HomePanelText.ProfileStrip(source, peek);
+        if (settings.IsNewPlayerCarryProtection(profileExists))
+        {
+            strip += " · " + HomePanelText.CarryProtectionNote(true);
+        }
+
+        return strip;
+    }
+
+    /// <summary>按与 <see cref="RefreshHomeProfile"/> 相同的口径判断是否存在既有档案文件。</summary>
+    private bool HasExistingCarryProfile(RelicProfilePeek? peek = null) =>
+        peek is not null
+            ? peek.Status is not RelicProfilePeekStatus.Missing
+            : (_carryArgStore is not null && System.IO.File.Exists(_carryArgStore.FilePath))
+              || (_carryArgStore is null && _carryPath is not null && System.IO.File.Exists(_carryPath));
 
     /// <summary>设置文件此刻的存在性与修改时间（自检核对"没写任何文件"；只看元数据，不读内容）。</summary>
     private static (bool Exists, long Ticks) SettingsFileStamp()
@@ -341,7 +355,7 @@ public sealed partial class GameRoot
             bool inside = panel.End.Y <= viewport.Y - 14f + 0.5f && start.End.Y <= panel.End.Y + 0.5f && start.Size.Y > 0f && panel.Position.Y >= 0f;
             OpenSettings();
             bool keys = KeyHelpMatchesInputMap(out string detail);
-            string strip = HomePanelText.ProfileStrip(HomeProfileSource.Unattended, null);
+            string strip = FormatHomeProfileStrip(HomeProfileSource.Unattended, null, HasExistingCarryProfile(), _settings);
             bool ok = _hud.SettingsOpen && _settingsStore is null && keys && inside && _hud.HomeProfileText == strip;
             return ($"打开设置页（{detail}；首页面板 ({panel.Position.X:0}, {panel.Position.Y:0}) {panel.Size.X:0}×{panel.Size.Y:0}、底边 {panel.End.Y:0} / 视口 {viewport.Y:0}、「开始」底边 {start.End.Y:0}；档案条「{_hud.HomeProfileText}」）", ok);
         }
@@ -354,10 +368,18 @@ public sealed partial class GameRoot
             OnSettingsVolume(37);
             OnSettingsFullscreen(true);
             OnSettingsCarry(false);
-            GameSettings expected = GameSettings.Default with { SoundOn = false, VolumePercent = 37, Fullscreen = true, CarryOn = false };
+            GameSettings expected = GameSettings.Default with
+            {
+                SoundOn = false,
+                VolumePercent = 37,
+                Fullscreen = true,
+                CarryOn = false,
+                CarryPreferenceExplicit = true,
+            };
+            string strip = FormatHomeProfileStrip(HomeProfileSource.Unattended, null, HasExistingCarryProfile(), _settings);
             bool ok = _settings == expected && _settingsStore is null && _hud.SettingsOpen
                 && DisplayServer.WindowGetMode() == windowBefore && AudioServer.IsBusMute(AudioServer.GetBusIndex("Master")) == muteBefore
-                && _hud.HomeProfileText == HomePanelText.ProfileStrip(HomeProfileSource.Unattended, null);
+                && _hud.HomeProfileText == strip;
             return ("设置页改音效关、音量 37%、全屏、带入带出关（只改内存：窗口模式与音频总线不动，档案条仍不读档案）", ok);
         }
 
@@ -367,6 +389,7 @@ public sealed partial class GameRoot
             (bool exists, long ticks) = SettingsFileStamp();
             bool ok = !_hud.SettingsOpen && _settingsStore is null && (exists, ticks) == _settingsFileEntry;
             _settings = _settingsCheckEntry;   // 换回进入时的设置（自动化模式下即缺省），后面的开局与引入设置之前相同
+            _carryPreferenceExplicit = _settingsCheckEntry.CarryPreferenceExplicit;
             ResolveCarryStore();
             return ($"关闭设置页（设置文件 {(exists ? "存在" : "不存在")}，与进入时{(ok ? "相同" : "不同")}；没有设置存取）", ok);
         }

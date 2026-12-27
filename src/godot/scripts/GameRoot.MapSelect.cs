@@ -32,6 +32,9 @@ public sealed partial class GameRoot
     private int? _cellLimit;
     private int _selectStep;
     private string _selectEntryId = string.Empty;
+    private string _selectEntryThemeId = MapThemes.DefaultThemeId;
+    private CampaignScale _selectEntryScale = CampaignScale.Compact2x2;
+    private int? _selectEntryRoundCap;
     private int _selectEntryBoardNodes;
     private int _selectEntryOrphans;
 
@@ -70,6 +73,9 @@ public sealed partial class GameRoot
         MatchSession preview = PreviewSession();
         _select.Accept();
         _selectEntryId = _select.CurrentId;
+        _selectEntryThemeId = _select.ThemeId;
+        _selectEntryScale = _select.Scale;
+        _selectEntryRoundCap = _select.RoundCap;
         RefreshHomeProfile();
         return preview;
     }
@@ -105,6 +111,8 @@ public sealed partial class GameRoot
 
     private void ConnectMapSelect()
     {
+        _hud.MapThemePicked += themeId => OnSelectionChanged(_select?.SelectTheme(themeId));
+        _hud.MapScalePicked += scale => OnSelectionChanged(_select?.SelectScale(scale));
         _hud.MapSeedSubmitted += text => OnSelectionChanged(_select?.SubmitSeed(text));
         _hud.MapRerollPressed += () => OnSelectionChanged(_select?.Reroll(NewMapSeed()));
         _hud.MapStartPressed += StartMatch;
@@ -251,7 +259,7 @@ public sealed partial class GameRoot
         {
             what = "输入种子 12345";
             OnSelectionChanged(model.SubmitSeed("12345"));
-            ok = model.MapSeed == 12345UL && model.Notice.Length == 0 && model.CurrentId == LinkMapId.Format(12345UL, model.Players) && _session.Match.Map.Id == model.CurrentId
+            ok = model.MapSeed == 12345UL && model.Notice.Length == 0 && model.CurrentId == LinkMapId.Format(12345UL, model.Players, model.ThemeId, model.Scale) && _session.Match.Map.Id == model.CurrentId
                 && BackdropOk();
         }
         else if (step == 2)
@@ -267,7 +275,7 @@ public sealed partial class GameRoot
             ulong seedBefore = model.MapSeed;
             what = $"选 {players} 人";
             OnSelectionChanged(model.SelectPlayers(players));
-            ok = model.Players == players && model.MapSeed == seedBefore && model.CurrentId == LinkMapId.Format(seedBefore, players)
+            ok = model.Players == players && model.MapSeed == seedBefore && model.CurrentId == LinkMapId.Format(seedBefore, players, model.ThemeId, model.Scale)
                 && _session.Match.Map.Id == model.CurrentId && _session.Match.Map.MaxPlayers == players && _session.Match.Players.Length == players
                 && BackdropOk();
         }
@@ -279,6 +287,38 @@ public sealed partial class GameRoot
             ok &= model.CurrentId == _selectEntryId && _session.Match.Map.Id == _selectEntryId;
         }
         else if (step == 6)
+        {
+            what = "选双河夹洲主题";
+            OnSelectionChanged(model.SelectTheme(MapThemes.TwinRiversId));
+            ok = model.ThemeId == MapThemes.TwinRiversId
+                && model.CurrentId.Contains(MapThemes.TwinRivers.Code, System.StringComparison.Ordinal)
+                && _session.Match.Map.ThemeId == MapThemes.TwinRiversId
+                && BackdropOk();
+        }
+        else if (step == 7)
+        {
+            what = "选 4×4 战役规模";
+            OnSelectionChanged(model.SelectScale(CampaignScale.Large4x4));
+            ok = model.Scale == CampaignScale.Large4x4
+                && model.RoundCap == MapSelectModel.LargeCampaignRoundCap
+                && model.CurrentId.Contains(CampaignScales.Large4x4Code, System.StringComparison.Ordinal)
+                && _session.Match.Map.SectorCols == 4
+                && _session.Match.Map.SectorRows == 4
+                && _seatPick.SectorCols == 4
+                && BackdropOk();
+        }
+        else if (step == 8)
+        {
+            what = "回到进入时的标识（恢复主题、规格与回合上限）";
+            ok = model.TrySelectId(_selectEntryId);
+            OnSelectionChanged(model.CurrentId != before);
+            ok &= model.CurrentId == _selectEntryId
+                && _session.Match.Map.Id == _selectEntryId
+                && model.ThemeId == _selectEntryThemeId
+                && model.Scale == _selectEntryScale
+                && model.RoundCap == _selectEntryRoundCap;
+        }
+        else if (step == 9)
         {
             SeatOption? probeSeat = _seatPick.Seats.FirstOrDefault(s => s.Zone != _seatPick.PickedZone)
                 ?? _seatPick.Seats.FirstOrDefault(s => s.Zone != 0);
@@ -361,7 +401,7 @@ public sealed partial class GameRoot
         }
     }
 
-    private const int HomeCheckBase = 7;
+    private const int HomeCheckBase = 10;
     private const int HomeCheckSteps = 4;
 
     /// <summary>

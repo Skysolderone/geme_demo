@@ -36,6 +36,30 @@ public sealed class SeatPickModel
     /// <summary>当前画布高（格）。</summary>
     public int Height { get; private set; }
 
+    /// <summary>当前地图的分区列数（uiux-redesign-v3，缺省 2）。</summary>
+    public int SectorCols { get; private set; } = 2;
+
+    /// <summary>当前地图的分区行数（uiux-redesign-v3，缺省 2）。</summary>
+    public int SectorRows { get; private set; } = 2;
+
+    /// <summary>当前地图对应的战役规模（由分区行列唯一决定）。</summary>
+    public CampaignScale Scale => SectorCols == 4 && SectorRows == 4 ? CampaignScale.Large4x4 : CampaignScale.Compact2x2;
+
+    /// <summary>某格所属的分区标签（2×2 为 1–4，4×4 为 A1–D4；纯整数换算）。</summary>
+    public string SectorLabelOf(Coord cell)
+    {
+        if (Width <= 0 || Height <= 0)
+        {
+            return string.Empty;
+        }
+
+        int cols = CampaignScales.SectorCols(Scale);
+        int rows = CampaignScales.SectorRows(Scale);
+        int col = Math.Clamp((cell.X * cols) / Width, 0, cols - 1);
+        int row = Math.Clamp((cell.Y * rows) / Height, 0, rows - 1);
+        return CampaignScales.SectorLabel(Scale, col, row);
+    }
+
     /// <summary>当前选中的出生座位编号（0 起）；未绑定或无座位时为 <c>null</c>。</summary>
     public int? PickedZone { get; private set; }
 
@@ -103,19 +127,21 @@ public sealed class SeatPickModel
         {
             if (HoverCell is { } cell)
             {
+                string sector = SectorLabelOf(cell);
+                string sectorTag = sector.Length > 0 ? $" · 分区 {sector}" : string.Empty;
                 if (SeatAt(cell) is { } hoverSeat)
                 {
                     string theme = hoverSeat.ThemeName is { } name ? $" · {name}" : string.Empty;
                     string tag = hoverSeat.Zone == PickedZone ? "（当前已选）" : "（点击选择此出生点）";
-                    return $"出生座位 {BirthZoneLabel.Number(hoverSeat.Zone)}{theme} {tag}";
+                    return $"出生座位 {BirthZoneLabel.Number(hoverSeat.Zone)}{sectorTag}{theme} {tag}";
                 }
 
                 if (IsNeutral(cell))
                 {
-                    return "中立平台（不可作为出生点，仅作公共争夺区域）";
+                    return $"中立平台{sectorTag}（不可作为出生点，仅作公共争夺区域）";
                 }
 
-                return "浮空岛地形（请点击带编号的出生座位选择出生点）";
+                return $"浮空岛地形{sectorTag}（请点击带编号的出生座位选择出生点）";
             }
 
             if (Notice.Length > 0)
@@ -125,8 +151,10 @@ public sealed class SeatPickModel
 
             if (PickedZone is { } z && Seats.FirstOrDefault(s => s.Zone == z) is { } picked)
             {
+                string sector = SectorLabelOf(picked.Center);
+                string sectorTag = sector.Length > 0 ? $"（分区 {sector}）" : string.Empty;
                 string theme = picked.ThemeName is { } name ? $" · {name}" : string.Empty;
-                return $"已选 {BirthZoneLabel.Number(z)} 号出生点{theme} — 点击右侧海图带编号区域或上方快捷按钮可切换";
+                return $"已选 {BirthZoneLabel.Number(z)} 号出生点{sectorTag}{theme} — 点击右侧海图带编号区域或上方快捷按钮可切换";
             }
 
             return "点击右侧海图带编号的出生座位选择出生点";
@@ -142,6 +170,8 @@ public sealed class SeatPickModel
             NeutralPlates = [];
             Width = 0;
             Height = 0;
+            SectorCols = 2;
+            SectorRows = 2;
             PickedZone = null;
             HoverCell = null;
             HoverZone = null;
@@ -151,6 +181,8 @@ public sealed class SeatPickModel
 
         Width = seatBoard.Width;
         Height = seatBoard.Height;
+        SectorCols = Math.Max(1, seatBoard.SectorCols);
+        SectorRows = Math.Max(1, seatBoard.SectorRows);
         Seats =
         [
             .. seatBoard.Placeholders

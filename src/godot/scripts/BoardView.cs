@@ -190,6 +190,9 @@ public sealed partial class BoardView : Node3D
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(zoneOwners);
 
+        // uiux-redesign-v3：单点按地图主题切换地块/浮岛色板，保证选图预览、插旗与正式对局一致。
+        TerrainPalette.SelectTheme(board.ThemeId);
+
         // 幂等：插旗锁定后要按出生区归属重染地砖，会再搭一次；地形被改造、或布局指纹变了（插旗锁定展开全图）后，Refresh 也会再搭一次（见 DefaultBoardView.LayoutKey）。
         long buildStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         Clear(this);
@@ -684,6 +687,7 @@ public sealed partial class BoardView : Node3D
             + (bays.Length == 0 ? string.Empty : $"（{string.Join(" ", bays.Take(8).Select(c => c.ToNotation()))}{(bays.Length > 8 ? " …" : string.Empty)}）"));
 
         BuildCoordinateLabels(low, high);
+        AddSectorMarkers(board, low, high, minX, maxX, minZ, maxZ);
 
         _overlay = new Node3D { Name = "Overlay" };
         AddChild(_overlay);
@@ -1313,9 +1317,12 @@ public sealed partial class BoardView : Node3D
     };
 
     /// <summary>大图选点与小地图共用的手绘海图配色：从当前 3D 色板派生并向暖羊皮纸柔化 14%，确保 3D 战场与 2D 海图同一套色调语言。</summary>
-    internal static Color CartographyColorOf(Surface surface)
+    internal static Color CartographyColorOf(Surface surface) => CartographyColorOf(surface, TerrainPalette.Current);
+
+    /// <summary>按指定主题色板取手绘海图配色（避免依赖全局 <see cref="TerrainPalette.Current"/> 的时序巧合）。</summary>
+    internal static Color CartographyColorOf(Surface surface, TerrainPalette palette)
     {
-        TerrainPalette palette = TerrainPalette.Current;
+        ArgumentNullException.ThrowIfNull(palette);
         Color parchment = Color.Color8(236, 228, 206);
         Color raw = surface switch
         {
@@ -3847,6 +3854,79 @@ public sealed partial class BoardView : Node3D
     /// 所以这个缺陷靠"扫一眼截图"发现不了，必须逐字辨认。对局相机本身是固定的（见 <see cref="Build"/> 里的
     /// <see cref="Camera3D"/>，没有任何旋转绑定），不存在"转到背面"的情形，平铺没有代价。（board-coordinates D2 修订）
     /// </remarks>
+
+    /// <summary>
+    /// 在 3D 岛面上绘制战役分区边界细带与分区坐标标注（uiux-redesign-v3）：
+    /// 2×2 画 4 个大号标签（1–4）与 2 条边界带；4×4 画 16 个小号标签（A1–D4，中央 B2/B3/C2/C3 用亮金色）与 6 条边界带。
+    /// 同一规格内节点数恒定（与种子无关），复用 <see cref="Label"/> 的平铺朝向口径（同出生区编号）。
+    /// </summary>
+    private void AddSectorMarkers(DefaultBoardView board, Coord low, Coord high, float minX, float maxX, float minZ, float maxZ)
+    {
+        CampaignScale scale = board.SectorCols == 4 && board.SectorRows == 4
+            ? CampaignScale.Large4x4
+            : CampaignScale.Compact2x2;
+        int cols = CampaignScales.SectorCols(scale);
+        int rows = CampaignScales.SectorRows(scale);
+        var root = new Node3D { Name = "SectorMarkers" };
+        AddChild(root);
+
+        float half = BoardGeometry.CellSize * 0.5f;
+        float west = minX - half;
+        float east = maxX + half;
+        float north = minZ - half;
+        float south = maxZ + half;
+        float totalX = east - west;
+        float totalZ = south - north;
+        float stripY = BoardGeometry.TopY + 0.018f;
+        float stripThickness = scale == CampaignScale.Large4x4 ? 0.06f : 0.08f;
+        StandardMaterial3D bandMat = FlatOf(new Color(Ui.PanelTop, 0.45f));
+
+        for (int c = 1; c < cols; c++)
+        {
+            float x = west + (totalX * c / cols);
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = BoxOf(new Vector3(stripThickness, 0.01f, totalZ)),
+                MaterialOverride = bandMat,
+                Position = new Vector3(x, stripY, (north + south) * 0.5f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+        }
+
+        for (int r = 1; r < rows; r++)
+        {
+            float z = south - (totalZ * r / rows);
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = BoxOf(new Vector3(totalX, 0.01f, stripThickness)),
+                MaterialOverride = bandMat,
+                Position = new Vector3((west + east) * 0.5f, stripY, z),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+        }
+
+        bool large = scale == CampaignScale.Large4x4;
+        int fontSize = large ? CoordinateLabelStyle.FontSize - 2 : CoordinateLabelStyle.FontSize + 18;
+        int outlineSize = large ? CoordinateLabelStyle.OutlineSize - 2 : CoordinateLabelStyle.OutlineSize;
+        int spanCols = high.X - low.X + 1;
+        int spanRows = high.Y - low.Y + 1;
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                string text = CampaignScales.SectorLabel(scale, c, r);
+                float sx = west + (totalX * (c + 0.5f) / cols);
+                float sz = south - (totalZ * (r + 0.5f) / rows);
+                int cx = Math.Clamp(low.X + ((spanCols * ((2 * c) + 1)) / (2 * cols)), low.X, high.X);
+                int cy = Math.Clamp(low.Y + ((spanRows * ((2 * r) + 1)) / (2 * rows)), low.Y, high.Y);
+                float sy = BoardGeometry.Center(new Coord(cx, cy), _width, _height, LevelOf(new Coord(cx, cy)) ?? 0).Y + 0.045f;
+                Label3D tag = Label(text, new Vector3(sx, sy, sz), fontSize, outlineSize);
+                bool centralCore = large && c is 1 or 2 && r is 1 or 2;
+                tag.Modulate = centralCore ? new Color(Ui.PanelTop, 0.92f) : new Color(Ui.PanelTop, 0.72f);
+                root.AddChild(tag);
+            }
+        }
+    }
 
     private static Label3D Label(
         string text, Vector3 position, int fontSize = CoordinateLabelStyle.FontSize, int outlineSize = CoordinateLabelStyle.OutlineSize) => new()

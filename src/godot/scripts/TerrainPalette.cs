@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using Godot;
+using Siege.Core.Board.Maps;
 
 namespace Siege.Godot;
 
@@ -140,11 +143,108 @@ public sealed record TerrainPalette
         Waterfall = new Color(0.25f, 0.67f, 0.93f, 0.92f),
     };
 
-    /// <summary>可选的色板（段 ② 负责人选定 A，候选 B / C 已删；留着按套名选的入口供以后再调色）。</summary>
+    /// <summary>中央圣域主题色板：与现有定稿色板 <see cref="A"/> 完全一致。</summary>
+    public static readonly TerrainPalette CentralSanctuary = A;
+
+    /// <summary>
+    /// 双河夹洲主题色板（uiux-redesign-v3，以 <see cref="A"/> 为基底派生）：
+    /// 草地偏青碧、深水更亮蓝、沼泽偏青、岛崖偏湿岩青灰；避开金/紫/蓝阵营大面积色相冲突。
+    /// </summary>
+    public static readonly TerrainPalette TwinRivers = A with
+    {
+        Name = "TwinRivers",
+        Intent = "双河夹洲：青碧草地、亮蓝双河、青苍沼泽与湿岩青灰岛崖（由色板 A 派生）",
+        GrassPatchA = Color.Color8(102, 178, 132),
+        GrassPatchB = Color.Color8(92, 172, 144),
+        GrassPatchC = Color.Color8(116, 174, 126),
+        Forest = Color.Color8(56, 126, 98),
+        Marsh = Color.Color8(58, 118, 112),
+        Shallows = Color.Color8(106, 204, 222),
+        DeepWater = Color.Color8(46, 168, 226),
+        SlopeSide = Color.Color8(134, 136, 128),
+        CliffSide = Color.Color8(98, 118, 130),
+        IslandGround = Color.Color8(118, 136, 140),
+        IslandCliff = Color.Color8(100, 120, 128),
+        IslandRoot = Color.Color8(70, 88, 96),
+        IslandTiers = [Color.Color8(108, 126, 132), Color.Color8(86, 104, 114), Color.Color8(60, 74, 86)],
+        Waterfall = new Color(0.20f, 0.72f, 0.96f, 0.94f),
+    };
+
+    /// <summary>
+    /// 雪山隘口主题色板（uiux-redesign-v3，以 <see cref="A"/> 为基底派生）：
+    /// 银白雪原草地、霜松深青林地、冷灰土路、冰蓝白荒漠、冷灰岩岛崖与冰蓝浅滩。
+    /// </summary>
+    public static readonly TerrainPalette SnowyPass = A with
+    {
+        Name = "SnowyPass",
+        Intent = "雪山隘口：银白雪原、霜松深青、冷灰土路、冰蓝浅滩与冷灰岩崖（由色板 A 派生）",
+        GrassPatchA = Color.Color8(212, 224, 234),
+        GrassPatchB = Color.Color8(202, 218, 232),
+        GrassPatchC = Color.Color8(220, 228, 236),
+        Forest = Color.Color8(54, 102, 104),
+        Road = Color.Color8(152, 160, 170),
+        Desert = Color.Color8(228, 238, 246),
+        Marsh = Color.Color8(86, 110, 122),
+        Crag = Color.Color8(124, 132, 144),
+        Shallows = Color.Color8(146, 206, 232),
+        DeepWater = Color.Color8(56, 132, 184),
+        SlopeSide = Color.Color8(138, 148, 160),
+        CliffSide = Color.Color8(104, 114, 128),
+        HighWash = Color.Color8(244, 250, 255),
+        IslandGround = Color.Color8(138, 146, 158),
+        IslandCliff = Color.Color8(116, 126, 140),
+        IslandRoot = Color.Color8(80, 90, 104),
+        IslandTiers = [Color.Color8(126, 136, 148), Color.Color8(98, 108, 122), Color.Color8(68, 76, 90)],
+        Waterfall = new Color(0.42f, 0.76f, 0.94f, 0.92f),
+    };
+
+    /// <summary>
+    /// 沙海绿洲主题色板（uiux-redesign-v3，以 <see cref="A"/> 为基底派生）：
+    /// 暖金沙草地、绿洲翡翠绿林地、赤红岩土路、明金沙荒漠、赤红风蚀岩岛崖与翡翠碧深水。
+    /// </summary>
+    public static readonly TerrainPalette DesertOasis = A with
+    {
+        Name = "DesertOasis",
+        Intent = "沙海绿洲：暖金沙丘、翡翠绿洲、赤红风蚀岩与翡翠碧泉（由色板 A 派生）",
+        GrassPatchA = Color.Color8(216, 184, 124),
+        GrassPatchB = Color.Color8(224, 192, 134),
+        GrassPatchC = Color.Color8(204, 170, 114),
+        Forest = Color.Color8(56, 148, 98),
+        Road = Color.Color8(178, 106, 82),
+        Desert = Color.Color8(238, 212, 148),
+        Marsh = Color.Color8(64, 132, 108),
+        Crag = Color.Color8(158, 96, 78),
+        Shallows = Color.Color8(96, 198, 176),
+        DeepWater = Color.Color8(42, 156, 146),
+        SlopeSide = Color.Color8(176, 104, 76),
+        CliffSide = Color.Color8(146, 78, 62),
+        IslandGround = Color.Color8(172, 98, 72),
+        IslandCliff = Color.Color8(154, 82, 60),
+        IslandRoot = Color.Color8(112, 58, 44),
+        IslandTiers = [Color.Color8(168, 94, 68), Color.Color8(136, 70, 54), Color.Color8(98, 48, 38)],
+        Waterfall = new Color(0.22f, 0.74f, 0.68f, 0.92f),
+    };
+
+    /// <summary>
+    /// 命令行 <c>--palette=</c> 可选的基础色板（段 ② 负责人选定 A，保持既有行为不变；4 张精选地图的主题色板均以 A 为基底派生）。
+    /// </summary>
     public static readonly IReadOnlyList<TerrainPalette> All = [A];
 
-    /// <summary>本进程使用的一套（缺省 A）；GameRoot 在建局前按 <c>--palette=</c> 设定。</summary>
+    /// <summary>本进程当前激活的一套色板（缺省 A）；随 <see cref="BoardView.Build"/> 按地图主题自动切换。</summary>
     public static TerrainPalette Current { get; private set; } = A;
+
+    /// <summary>按精选地图主题标识取对应色板（未知标识回落到 <see cref="A"/>）。</summary>
+    public static TerrainPalette ForTheme(string? themeId) =>
+        MapThemes.FindById(themeId)?.ThemeId switch
+        {
+            MapThemes.TwinRiversId => TwinRivers,
+            MapThemes.SnowyPassId => SnowyPass,
+            MapThemes.DesertOasisId => DesertOasis,
+            _ => A,
+        };
+
+    /// <summary>按精选地图主题标识切换 <see cref="Current"/>（由 <see cref="BoardView.Build"/> 开头单点调用，保证预览/插旗/对局一致）。</summary>
+    public static void SelectTheme(string? themeId) => Current = ForTheme(themeId);
 
     /// <summary>按套名（不区分大小写）选定本进程的色板；未知套名返回 false、不改动。</summary>
     public static bool TrySelect(string name)

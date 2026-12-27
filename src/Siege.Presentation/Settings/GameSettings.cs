@@ -53,6 +53,8 @@ public sealed record GameSettings
     private readonly GameMode? _lastMode;
     private readonly int? _lastPlayers;
     private readonly AiDifficulty? _lastDifficulty;
+    private readonly string? _lastThemeId;
+    private readonly CampaignScale? _lastScale;
 
     /// <summary>缺省设置（首次启动、无人值守 / 截图 / 自检时一律用它）。</summary>
     public static GameSettings Default { get; } = new();
@@ -133,11 +135,36 @@ public sealed record GameSettings
         init => _lastDifficulty = value is { } difficulty && Enum.IsDefined(difficulty) ? difficulty : null;
     }
 
-    /// <summary>记住一次新局选择（点「开始」时调用）：三项一起写入，其余设置不变。</summary>
+    /// <summary>上次新局的地图主题标识（uiux-redesign-v3）；未知值记成 <c>null</c>（没记住）。</summary>
+    public string? LastThemeId
+    {
+        get => _lastThemeId;
+        init => _lastThemeId = MapThemes.FindById(value)?.ThemeId;
+    }
+
+    /// <summary>上次新局的战役规模（uiux-redesign-v3）；未定义记成 <c>null</c>（没记住）。</summary>
+    public CampaignScale? LastScale
+    {
+        get => _lastScale;
+        init => _lastScale = value is { } scale && Enum.IsDefined(scale) ? scale : null;
+    }
+
+    /// <summary>
+    /// 记住一次新局选择（点「开始」时调用）：玩法、人数、难度、主题与规模一起写入，其余设置不变。
+    /// 主题与规模取缺省值时记为 <c>null</c>，使 <see cref="SettingsText.Serialize"/> 仅在非缺省时写出新键且读写往返相等。
+    /// </summary>
     public GameSettings Remember(NewGameChoice choice)
     {
         ArgumentNullException.ThrowIfNull(choice);
-        return this with { LastMode = choice.Mode, LastPlayers = choice.Players, LastDifficulty = choice.Difficulty };
+        string? normalizedTheme = MapThemes.FindById(choice.ThemeId)?.ThemeId;
+        return this with
+        {
+            LastMode = choice.Mode,
+            LastPlayers = choice.Players,
+            LastDifficulty = choice.Difficulty,
+            LastThemeId = normalizedTheme == MapThemes.DefaultThemeId ? null : normalizedTheme,
+            LastScale = choice.Scale == CampaignScale.Compact2x2 ? null : choice.Scale,
+        };
     }
 
     /// <summary>恢复画面、声音、操控与带入偏好为缺省值，同时保留已记住的上次开局选择。</summary>
@@ -146,6 +173,8 @@ public sealed record GameSettings
         LastMode = LastMode,
         LastPlayers = LastPlayers,
         LastDifficulty = LastDifficulty,
+        LastThemeId = LastThemeId,
+        LastScale = LastScale,
         TutorialSeen = TutorialSeen,
         CompletedMatches = CompletedMatches,
     };

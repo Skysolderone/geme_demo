@@ -40,7 +40,7 @@ public static partial class LinkMapGenerator
 
     internal static readonly ImmutableArray<BoardTheme> IslandThemes = [BoardTheme.River, BoardTheme.Forest, BoardTheme.Palisade, BoardTheme.Mixed];
 
-    private static readonly ConcurrentDictionary<(ulong Seed, int Players), MapData> Cache = new();
+    private static readonly ConcurrentDictionary<(ulong Seed, int Players, string ThemeId, CampaignScale Scale), MapData> Cache = new();
     private static readonly ImmutableArray<(int Dx, int Dy)> Directions = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 
     /// <summary>人数为 <paramref name="players"/> 时岛的宽与高（2 人 24×14，3 人 25×21，4 人 25×25；不含留白）。</summary>
@@ -88,11 +88,12 @@ public static partial class LinkMapGenerator
 
     public static MapData Generate(string mapId)
     {
-        (ulong seed, int players, MapTier tier) = LinkMapId.Parse(mapId);
-        return Generate(seed, players, tier);
+        ParsedLinkMapId parsed = LinkMapId.ParseFull(mapId);
+        return Generate(parsed.Seed, parsed.Players, parsed.ThemeId, parsed.Scale);
     }
 
-    public static MapData Generate(ulong mapSeed, int players) => Generate(mapSeed, players, MapTier.Small);
+    public static MapData Generate(ulong mapSeed, int players) =>
+        Generate(mapSeed, players, MapThemes.DefaultThemeId, CampaignScale.Compact2x2);
 
     public static MapData Generate(ulong mapSeed, int players, MapTier tier)
     {
@@ -102,7 +103,19 @@ public static partial class LinkMapGenerator
             throw new ArgumentOutOfRangeException(nameof(tier), tier, "大图档已移除，请使用三段紧凑浮空岛标识 link:<地图种子>:<人数>。");
         }
 
-        return Cache.GetOrAdd((mapSeed, players), static key => Layout(key.Seed, key.Players, overlaySurfaces: true).Map);
+        return Generate(mapSeed, players, MapThemes.DefaultThemeId, CampaignScale.Compact2x2);
+    }
+
+    /// <summary>
+    /// 按种子、人数、主题与战役规模生成链接档紧凑浮空岛（uiux-redesign-v3）：
+    /// 中央圣域盐为 0（与改动前逐格一致），其余主题以互异非零盐混入四条地图随机子流；规格只写入分区行列，不改变岛几何。
+    /// </summary>
+    public static MapData Generate(ulong mapSeed, int players, string themeId, CampaignScale scale)
+    {
+        LinkMapId.RequirePlayers(players);
+        string normalizedTheme = MapThemes.NormalizeId(themeId);
+        _ = CampaignScales.Code(scale);
+        return Cache.GetOrAdd((mapSeed, players, normalizedTheme, scale), static key => Layout(key.Seed, key.Players, key.ThemeId, key.Scale, overlaySurfaces: true).Map);
     }
 
     internal sealed record IslandGeneration(
@@ -125,7 +138,7 @@ public static partial class LinkMapGenerator
             throw new ArgumentOutOfRangeException(nameof(tier), tier, "大图档已移除。");
         }
 
-        return Layout(mapSeed, players, overlaySurfaces: true);
+        return Layout(mapSeed, players, MapThemes.DefaultThemeId, CampaignScale.Compact2x2, overlaySurfaces: true);
     }
 
     internal static MapData GenerateWithoutSurfaces(ulong mapSeed, int players, MapTier tier = MapTier.Small)
@@ -136,16 +149,17 @@ public static partial class LinkMapGenerator
             throw new ArgumentOutOfRangeException(nameof(tier), tier, "大图档已移除。");
         }
 
-        return Layout(mapSeed, players, overlaySurfaces: false).Map;
+        return Layout(mapSeed, players, MapThemes.DefaultThemeId, CampaignScale.Compact2x2, overlaySurfaces: false).Map;
     }
 
-    private static IslandGeneration Layout(ulong mapSeed, int players, bool overlaySurfaces)
+    private static IslandGeneration Layout(ulong mapSeed, int players, string themeId, CampaignScale scale, bool overlaySurfaces)
     {
-        string id = LinkMapId.Format(mapSeed, players);
+        string id = LinkMapId.Format(mapSeed, players, themeId, scale);
+        ulong effectiveSeed = mapSeed ^ MapThemes.SeedSaltOf(themeId);
         (int width, int height) = IslandSize(players);
         Island rect = Island.Rectangle(width, height);
-        RandomStream rng = MapRandom.ForLinkLayout(mapSeed, players);
-        RandomStream coast = MapRandom.ForLinkCoast(mapSeed, players);
+        RandomStream rng = MapRandom.ForLinkLayout(effectiveSeed, players);
+        RandomStream coast = MapRandom.ForLinkCoast(effectiveSeed, players);
         for (int layoutRedraw = 0; layoutRedraw <= MaxLayoutRedraws; layoutRedraw++)
         {
             if (TryLayout(rect, players, rng) is not { } layout)
@@ -162,10 +176,10 @@ public static partial class LinkMapGenerator
                 }
 
                 BoardTerrain[] boards = overlaySurfaces
-                    ? OverlaySurfaces(layout.Boards, MapRandom.ForLinkSurfaces(mapSeed, players))
+                    ? OverlaySurfaces(layout.Boards, MapRandom.ForLinkSurfaces(effectiveSeed, players))
                     : [.. layout.Boards];
-                LandscapeOverlay landscape = SculptLandscape(island, players, layout, lowland, MapRandom.ForLinkLandscape(mapSeed, players));
-                MapData map = Assemble(id, players, island, layout, boards, lowland, rocksAsSurface: true, landscape: landscape);
+                LandscapeOverlay landscape = SculptLandscape(island, players, layout, lowland, MapRandom.ForLinkLandscape(effectiveSeed, players));
+                MapData map = Assemble(id, players, island, layout, boards, lowland, rocksAsSurface: true, landscape: landscape, themeId: themeId, scale: scale);
 
                 MapValidationResult validation = MapValidator.Validate(map);
                 if (!validation.IsValid)
@@ -631,7 +645,9 @@ public static partial class LinkMapGenerator
         IReadOnlyList<BoardTerrain> boards,
         Lowland lowland,
         bool rocksAsSurface = false,
-        LandscapeOverlay? landscape = null)
+        LandscapeOverlay? landscape = null,
+        string themeId = MapThemes.DefaultThemeId,
+        CampaignScale scale = CampaignScale.Compact2x2)
     {
         ImmutableHashSet<Coord> rocks = [.. boards.SelectMany(b => b.Rocks), .. lowland.Rocks, .. lowland.RockClusters];
         var obstacles = ImmutableHashSet.CreateBuilder<Coord>();
@@ -693,6 +709,9 @@ public static partial class LinkMapGenerator
             MaxPlayers = players,
             Profile = MapProfile.Link,
             Tier = MapTier.Small,
+            ThemeId = themeId,
+            SectorCols = CampaignScales.SectorCols(scale),
+            SectorRows = CampaignScales.SectorRows(scale),
             Obstacles = obstacles.ToImmutable(),
             TerrainData = terrain,
             BirthZones = [.. layout.Plates.Where(p => p.Kind == BoardPlateKind.Birth).Select(p => (ImmutableHashSet<Coord>)[.. p.CoreCells()])],

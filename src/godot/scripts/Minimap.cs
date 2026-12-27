@@ -20,7 +20,7 @@ public sealed partial class Minimap : Control
     public const int SizePx = 180;
 
     private DefaultBoardView? _board;
-    private (int Width, int Height, int Cells, int Boards, int Edits) _key;
+    private (int Width, int Height, int Cells, int Boards, int Edits, string ThemeId) _key;
     private ImageTexture? _terrain;
     private readonly List<(Vector2 At, Color Color)> _pieces = [];
     private readonly List<(Rect2 Rect, Color Color)> _zones = [];
@@ -42,7 +42,7 @@ public sealed partial class Minimap : Control
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(zoneOwners);
         _board = board;
-        (int, int, int, int, int) key = (board.Width, board.Height, board.Cells.Length, board.Boards.IsDefault ? 0 : board.Boards.Length, board.Edits.IsDefault ? 0 : board.Edits.Length);
+        (int, int, int, int, int, string) key = (board.Width, board.Height, board.Cells.Length, board.Boards.IsDefault ? 0 : board.Boards.Length, board.Edits.IsDefault ? 0 : board.Edits.Length, board.ThemeId);
         if (_terrain is null || key != _key)
         {
             _key = key;
@@ -128,9 +128,10 @@ public sealed partial class Minimap : Control
         var surfaceAt = new Surface[cols, rows];
         var cellColors = new Color[cols, rows];
 
+        TerrainPalette palette = TerrainPalette.ForTheme(board.ThemeId);
         Color parchment = Color.Color8(226, 220, 202);
         Color bridgeColor = Color.Color8(204, 148, 92);
-        Color sceneryColor = TerrainPalette.Current.Obstacle.Lerp(parchment, 0.22f);
+        Color sceneryColor = palette.Obstacle.Lerp(parchment, 0.22f);
 
         HashSet<Coord> island = BoardView.IslandCells(board);
         foreach (BoardCellView cell in board.Cells)
@@ -149,14 +150,14 @@ public sealed partial class Minimap : Control
             surfaceAt[cx, cy] = cell.Surface;
             cellColors[cx, cy] = cell.HasBridge ? bridgeColor
                 : cell.Terrain != Terrain.Playable ? sceneryColor
-                : BoardView.CartographyColorOf(cell.Surface);
+                : BoardView.CartographyColorOf(cell.Surface, palette);
         }
 
         Color seaParchment = Color.Color8(224, 218, 198);
         Color seaHalo = Color.Color8(176, 214, 212);
         Color coastInk = Color.Color8(78, 62, 48);
         Color beachSand = Color.Color8(236, 224, 186);
-        Color riverWater = BoardView.CartographyColorOf(Surface.DeepWater);
+        Color riverWater = BoardView.CartographyColorOf(Surface.DeepWater, palette);
         Color riverRipple = Color.Color8(152, 214, 238);
         Color riverBankInk = Color.Color8(66, 122, 148);
         Color bridgeSeam = Color.Color8(142, 92, 52);

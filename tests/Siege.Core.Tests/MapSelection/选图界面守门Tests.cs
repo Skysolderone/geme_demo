@@ -51,10 +51,10 @@ public class 选图界面守门Tests
         Assert.DoesNotMatch(new Regex(@"""(board|gen|link):", RegexOptions.CultureInvariant), model);   // 不手拼标识
         Assert.DoesNotMatch(new Regex(@"BoardMapId|GeneratedMapId\.(Format|Parse)", RegexOptions.CultureInvariant), model);   // 旧标识族的拼装 / 解析不再出现
 
-        // retire-legacy-maps：内置图、显示名表（BuiltinMaps / BuiltinIds）与内置图类型随旧地图删除——目录不再有任何"内置"成员，
-        // 原"显示名只登记在目录里"的逐项扫描失去对象，改为断言目录的公开面只剩缺省标识与解析（反射，比扫源码更直接）。
+        // retire-legacy-maps / uiux-redesign-v3：内置图、显示名表（BuiltinMaps / BuiltinIds）与内置图类型随旧地图删除——目录不再有任何"内置"成员，
+        // 改为断言目录的公开面只剩缺省标识、精选主题只读元数据列表（ListFeaturedThemes）与解析（反射，比扫源码更直接）。
         Assert.Equal(
-            ["DefaultId", "Resolve"],
+            ["DefaultId", "ListFeaturedThemes", "Resolve"],
             typeof(MapCatalog).GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Select(m => m.Name).Distinct().Order(StringComparer.Ordinal));
         Assert.DoesNotContain(CodeLines(File.ReadAllText(Path.Combine(Src, "Siege.Core", "Board", "Maps", "MapCatalog.cs"))), l => l.Contains("Builtin", StringComparison.Ordinal));

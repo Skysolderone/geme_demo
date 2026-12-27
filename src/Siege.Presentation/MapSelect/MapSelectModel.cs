@@ -29,6 +29,10 @@ public sealed class MapSelectModel
 {
     /// <summary>快速局最多结算的大回合数。</summary>
     public const int QuickGameRoundCap = 15;
+
+    /// <summary>4×4 大型战役默认结算的大回合上限（uiux-redesign-v3）。</summary>
+    public const int LargeCampaignRoundCap = 30;
+
     /// <summary>非法种子输入的提示。</summary>
     public const string SeedHelp = "地图种子须为非负整数（十进制数字，最大 18446744073709551615）。";
 
@@ -37,8 +41,12 @@ public sealed class MapSelectModel
 
     private ulong _current;
     private int _players;
+    private string _themeId;
+    private CampaignScale _scale;
     private ulong _accepted;
     private int _acceptedPlayers;
+    private string _acceptedThemeId;
+    private CampaignScale _acceptedScale;
     private AiDifficulty _difficulty;
     private GameMode _mode;
     private GameMode _acceptedMode;
@@ -52,7 +60,8 @@ public sealed class MapSelectModel
     }
 
     /// <summary>
-    /// 以注入的地图种子与一份初始选择建模（compact-map-redesign：取消尺寸档位，统一为按人数自适应的紧凑浮空岛）。
+    /// 以注入的地图种子与一份初始选择建模（compact-map-redesign / uiux-redesign-v3）：含主题与 2×2 / 4×4 战役规模；
+    /// 4×4 规模且未显式指定回合上限时默认取 <see cref="LargeCampaignRoundCap"/>（30 回合）。
     /// </summary>
     public MapSelectModel(ulong initialMapSeed, NewGameChoice initial)
     {
@@ -67,15 +76,27 @@ public sealed class MapSelectModel
             throw new ArgumentOutOfRangeException(nameof(initial), initial, "玩法未定义。");
         }
 
+        string normalizedTheme = MapThemes.NormalizeId(initial.ThemeId);
+        if (!Enum.IsDefined(initial.Scale))
+        {
+            throw new ArgumentOutOfRangeException(nameof(initial), initial.Scale, "战役规模未定义。");
+        }
+
+        int? initialRoundCap = initial.RoundCap ?? (initial.Scale == CampaignScale.Large4x4 ? LargeCampaignRoundCap : null);
+
         _difficulty = Defined(initial.Difficulty);
         _current = initialMapSeed;
         _accepted = initialMapSeed;
         _players = initial.Players;
         _acceptedPlayers = initial.Players;
+        _themeId = normalizedTheme;
+        _acceptedThemeId = normalizedTheme;
+        _scale = initial.Scale;
+        _acceptedScale = initial.Scale;
         _mode = GameMode.Simul;
         _acceptedMode = GameMode.Simul;
-        _roundCap = initial.RoundCap;
-        _acceptedRoundCap = initial.RoundCap;
+        _roundCap = initialRoundCap;
+        _acceptedRoundCap = initialRoundCap;
         SeedText = Invariant(initialMapSeed);
     }
 
@@ -85,11 +106,20 @@ public sealed class MapSelectModel
     /// <summary>当前人数（2–4；开局人数 = 地图人数 = 本值）。</summary>
     public int Players => _players;
 
+    /// <summary>当前精选地图主题标识（uiux-redesign-v3）。</summary>
+    public string ThemeId => _themeId;
+
+    /// <summary>当前战役规模（uiux-redesign-v3：2×2 / 4×4）。</summary>
+    public CampaignScale Scale => _scale;
+
     /// <summary>人数选择的选项：2 / 3 / 4（链接图标识人数段的全部取值）。</summary>
     public static IReadOnlyList<int> PlayerOptions { get; } = [.. Enumerable.Range(LinkMapId.MinPlayers, LinkMapId.MaxPlayers - LinkMapId.MinPlayers + 1)];
 
-    /// <summary>当前地图的完整标识 <c>link:&lt;种子&gt;:&lt;人数&gt;</c>（经链接图标识的唯一实现拼出，恒为三段）。</summary>
-    public string CurrentId => LinkMapId.Format(_current, _players);
+    /// <summary>战役规模选项：2×2 与 4×4。</summary>
+    public static IReadOnlyList<CampaignScale> ScaleOptions { get; } = [CampaignScale.Compact2x2, CampaignScale.Large4x4];
+
+    /// <summary>当前地图的规范化完整标识（经链接图标识的唯一实现拼出：缺省中央圣域+2×2 为三段，其余为五段）。</summary>
+    public string CurrentId => LinkMapId.Format(_current, _players, _themeId, _scale);
 
     /// <summary>种子输入框该显示的文本：操作成功后是当前种子，非法输入后保留用户敲的原文。</summary>
     public string SeedText { get; private set; }
@@ -129,11 +159,11 @@ public sealed class MapSelectModel
     /// <summary>新玩法大回合上限；<c>null</c> 表示使用标准局缺省值。</summary>
     public int? RoundCap => _roundCap;
 
-    /// <summary>一键套用快速局：最小紧凑地图（2 人）与 15 大回合终局上限，保留当前难度。</summary>
+    /// <summary>一键套用快速局：重置为 2×2 紧凑战役（2 人）与 15 大回合终局上限，保留当前地图主题与难度。</summary>
     public bool ApplyQuickGamePreset()
     {
         EnsureOpen();
-        bool mapChanged = Move(_current, LinkMapId.MinPlayers);
+        bool mapChanged = Move(_current, LinkMapId.MinPlayers, _themeId, CampaignScale.Compact2x2);
         _roundCap = QuickGameRoundCap;
         if (!mapChanged)
         {
@@ -151,6 +181,37 @@ public sealed class MapSelectModel
     }
 
     /// <summary>
+    /// 选择精选地图主题（uiux-redesign-v3）：主题是标识的一部分，返回标识是否变了；未知主题抛 <see cref="ArgumentOutOfRangeException"/>，确认后抛 <see cref="InvalidOperationException"/>。
+    /// </summary>
+    public bool SelectTheme(string themeId)
+    {
+        EnsureOpen();
+        string normalized = MapThemes.NormalizeId(themeId);
+        return Move(_current, _players, normalized, _scale);
+    }
+
+    /// <summary>
+    /// 选择战役规模（uiux-redesign-v3）：切到 4×4 时回合上限设为 <see cref="LargeCampaignRoundCap"/>（30），切回 2×2 时清空为标准局缺省（<c>null</c>）；
+    /// 同值选择不改回合上限、返回 <c>false</c>。未定义规格抛 <see cref="ArgumentOutOfRangeException"/>，确认后抛 <see cref="InvalidOperationException"/>。
+    /// </summary>
+    public bool SelectScale(CampaignScale scale)
+    {
+        EnsureOpen();
+        if (!Enum.IsDefined(scale))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), scale, "未知战役规模。");
+        }
+
+        if (scale == _scale)
+        {
+            return Move(_current, _players, _themeId, _scale);
+        }
+
+        _roundCap = scale == CampaignScale.Large4x4 ? LargeCampaignRoundCap : null;
+        return Move(_current, _players, _themeId, scale);
+    }
+
+    /// <summary>
     /// 选择人数（2 / 3 / 4）：人数是标识的一部分，返回"标识是否变了"——变了调用方重新解析并重搭预览（同 <see cref="SubmitSeed"/>）。
     /// 不在 2–4 抛 <see cref="ArgumentOutOfRangeException"/>；确认开局后不再接受。
     /// </summary>
@@ -162,12 +223,12 @@ public sealed class MapSelectModel
             throw new ArgumentOutOfRangeException(nameof(players), players, $"人数须为 {LinkMapId.MinPlayers}–{LinkMapId.MaxPlayers}。");
         }
 
-        return Move(_current, players);
+        return Move(_current, players, _themeId, _scale);
     }
 
     /// <summary>
-    /// 按地图标识预选（仅供截图 / 自检的启动选项 <c>--map-select --map=link:&lt;种子&gt;:&lt;人数&gt;</c>）：完整的链接图标识带上其中的种子与人数，返回 <c>true</c>。
-    /// 其余一切（裸 <c>link</c>、旧大图标识、写错的标识）返回 <c>false</c>、状态不变——新局界面只有紧凑链接图。
+    /// 按地图标识预选（三段、带主题四段、旧 <c>:s</c> 四段与新五段均支持）：完整链接图标识带上其中的种子、人数、主题与规格，并按规格设置回合上限，返回 <c>true</c>。
+    /// 其余一切（裸 <c>link</c>、旧大图 <c>:l</c>、写错的标识）返回 <c>false</c>、状态不变。
     /// </summary>
     public bool TrySelectId(string? mapId)
     {
@@ -179,8 +240,9 @@ public sealed class MapSelectModel
 
         try
         {
-            (ulong seed, int players, _) = LinkMapId.Parse(mapId);
-            Move(seed, players);
+            ParsedLinkMapId parsed = LinkMapId.ParseFull(mapId);
+            _roundCap = parsed.Scale == CampaignScale.Large4x4 ? LargeCampaignRoundCap : null;
+            Move(parsed.Seed, parsed.Players, parsed.ThemeId, parsed.Scale);
             return true;
         }
         catch (FormatException)
@@ -190,7 +252,7 @@ public sealed class MapSelectModel
     }
 
     /// <summary>
-    /// 输入种子并确认。非法输入（不是十进制非负整数，或超出 64 位）给出 <see cref="SeedHelp"/>、当前图不变、输入框保留原文。
+    /// 输入种子并确认（保留当前人数、主题与规格）。非法输入（不是十进制非负整数，或超出 64 位）给出 <see cref="SeedHelp"/>、当前图不变、输入框保留原文。
     /// </summary>
     public bool SubmitSeed(string? text)
     {
@@ -214,29 +276,31 @@ public sealed class MapSelectModel
             return false;
         }
 
-        return Move(seed, _players);
+        return Move(seed, _players, _themeId, _scale);
     }
 
-    /// <summary>换一张（人数不变）：种子取调用方注入的 <paramref name="newMapSeed"/>（恰与当前相同则顺延 1，保证真的换了）。</summary>
+    /// <summary>换一张（人数、主题与规格不变）：种子取调用方注入的 <paramref name="newMapSeed"/>（恰与当前相同则顺延 1，保证真的换了）。</summary>
     public bool Reroll(ulong newMapSeed)
     {
         EnsureOpen();
-        return Move(newMapSeed == _current ? unchecked(newMapSeed + 1UL) : newMapSeed, _players);
+        return Move(newMapSeed == _current ? unchecked(newMapSeed + 1UL) : newMapSeed, _players, _themeId, _scale);
     }
 
     /// <summary>调用方已按 <see cref="CurrentId"/> 解析出地图并搭好预览：当前状态成为"上一张成功的图"。</summary>
     public void Accept()
     {
-        (_accepted, _acceptedPlayers, _acceptedMode) = (_current, _players, _mode);
+        (_accepted, _acceptedPlayers, _acceptedMode, _acceptedThemeId, _acceptedScale) = (_current, _players, _mode, _themeId, _scale);
         _acceptedRoundCap = _roundCap;
     }
 
-    /// <summary>调用方解析 / 搭预览失败：回到上一张成功的图（种子与人数一起），面板显示 <paramref name="message"/>。</summary>
+    /// <summary>调用方解析 / 搭预览失败：回到上一张成功的图（种子、人数、主题、规格与回合上限一起），面板显示 <paramref name="message"/>。</summary>
     public void RollBack(string message)
     {
         _current = _accepted;
         _players = _acceptedPlayers;
         _mode = _acceptedMode;
+        _themeId = _acceptedThemeId;
+        _scale = _acceptedScale;
         _roundCap = _acceptedRoundCap;
         SeedText = Invariant(_current);
         Notice = message ?? string.Empty;
@@ -249,6 +313,8 @@ public sealed class MapSelectModel
         _current = _accepted;
         _players = _acceptedPlayers;
         _mode = _acceptedMode;
+        _themeId = _acceptedThemeId;
+        _scale = _acceptedScale;
         _roundCap = _acceptedRoundCap;
         SeedText = Invariant(_current);
         IsConfirmed = true;
@@ -256,7 +322,7 @@ public sealed class MapSelectModel
     }
 
     /// <summary>
-    /// 从带入面板返回首页：按一个已确认的模型重开一个可操作的新模型——种子、人数、玩法与难度都与确认时相同，提示清空，已接受。
+    /// 从带入面板返回首页：按一个已确认的模型重开一个可操作的新模型——种子、人数、主题、规格、玩法、难度与回合上限都与确认时相同，提示清空，已接受。
     /// </summary>
     public static MapSelectModel Reopen(MapSelectModel confirmed)
     {
@@ -266,13 +332,13 @@ public sealed class MapSelectModel
             throw new InvalidOperationException("只有已确认开局的选择才需要重开。");
         }
 
-        var model = new MapSelectModel(confirmed.MapSeed, NewGameChoice.Default with { Difficulty = confirmed.Difficulty, RoundCap = confirmed.RoundCap });
-        model.SelectMode(confirmed.Mode);
-        if (!model.TrySelectId(confirmed.CurrentId))
+        var choice = new NewGameChoice(confirmed.Mode, confirmed.Players, confirmed.Difficulty)
         {
-            throw new InvalidOperationException($"重开首页时标识 {confirmed.CurrentId} 不被接受。");
-        }
-
+            RoundCap = confirmed.RoundCap,
+            ThemeId = confirmed.ThemeId,
+            Scale = confirmed.Scale,
+        };
+        var model = new MapSelectModel(confirmed.MapSeed, choice);
         model.Accept();
         return model;
     }
@@ -282,12 +348,17 @@ public sealed class MapSelectModel
 
     private static string Invariant(ulong value) => value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>状态迁移的唯一出口：清提示、同步输入框文本，返回标识是否变了（种子或人数）。</summary>
-    private bool Move(ulong seed, int players)
+    /// <summary>状态迁移的唯一出口：清提示、同步输入框文本，返回标识是否变了（种子、人数、主题或规格）。</summary>
+    private bool Move(ulong seed, int players, string themeId, CampaignScale scale)
     {
-        bool changed = seed != _current || players != _players;
+        bool changed = seed != _current
+            || players != _players
+            || !string.Equals(themeId, _themeId, StringComparison.Ordinal)
+            || scale != _scale;
         _current = seed;
         _players = players;
+        _themeId = themeId;
+        _scale = scale;
         SeedText = Invariant(seed);
         Notice = string.Empty;
         return changed;

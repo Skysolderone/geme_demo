@@ -523,7 +523,7 @@ public static class TerrainParts
     /// <summary>描边顶沿（朝下的那条压边）高出棱线的量：盖在棱线外侧、低于一切贴地标记（最低 +0.008）。</summary>
     public const float OutlineLift = 0.004f;
 
-    private static readonly Dictionary<(string Kind, int Tier), Material> ToonPieces = [];
+    private static readonly Dictionary<(TerrainPalette Palette, string Kind, int Tier), Material> ToonPieces = [];
     private static readonly Dictionary<Mesh, ArrayMesh> Hulls = [];
     private static readonly Dictionary<(TerrainPalette Palette, int Tier), Material> IsletMaterials = [];
     private static StandardMaterial3D? _reliefOutline;
@@ -556,7 +556,7 @@ public static class TerrainParts
             return piece;
         }
 
-        if (!ToonPieces.TryGetValue((kind.Name, s.Tier), out Material? material))
+        if (!ToonPieces.TryGetValue((palette, kind.Name, s.Tier), out Material? material))
         {
             if (kind == Cloud)
             {
@@ -575,7 +575,7 @@ public static class TerrainParts
                 material = Visuals.ToonCliff(s.Color);
             }
 
-            ToonPieces[(kind.Name, s.Tier)] = material;
+            ToonPieces[(palette, kind.Name, s.Tier)] = material;
         }
 
         return piece with { Material = material };
