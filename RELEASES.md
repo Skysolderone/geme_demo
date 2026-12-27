@@ -24,7 +24,8 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| v0.16.7 首启教学引导、快速局预设与新手保护版 | 2026-12-26 | 正式 | `6ed672d` | `Siege-windows-x64-v0.16.7.zip` | 78182947 | `403FC8699DCEB4819F0BC16CA5CE004B9D3F3EAEB49804E308B3BD0AA09DCB83` | 待更新 | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 与 Godot 工程构建 0 警告 0 错误；Windows exe 未实机验收，未实机试玩 |
+| v0.17.0 四主题地图与双规格战役版 | 2026-12-27 | 正式 · Latest | `3c1a746` | `Siege-windows-x64-v0.17.0.zip` | 78194741 | `A254C681C9F5FAF7E1D1164A88598BBDA0869E65DEEDB019D4B9F2AF8CF7564D` | Workers，与本条登记同一提交 | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 构建与快速测试通过；Windows exe 未实机验收，未实机试玩 |
+| v0.16.7 首启教学引导、快速局预设与新手保护版 | 2026-12-26 | 正式 | `6ed672d` | `Siege-windows-x64-v0.16.7.zip` | 78182947 | `403FC8699DCEB4819F0BC16CA5CE004B9D3F3EAEB49804E308B3BD0AA09DCB83` | Workers | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 与 Godot 工程构建 0 警告 0 错误；Windows exe 未实机验收，未实机试玩 |
 | v0.16.6 新玩法三阶段战斗动画与四家族沙盘协同特效版 | 2026-12-18 | 正式 · Latest | `b121f54` | `Siege-windows-x64-v0.16.6.zip` | 78053377 | `2F6ACC96C4BF1B3528565EF4343D5C4986C307778F1AF7A45642903AFE3C83B5` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.6`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 12 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2388 条通过、1 条跳过、0 失败；未实机试玩 |
 | v0.16.5 退出泄漏修复 | 2026-12-14 | 正式 | `bf60938` | `Siege-windows-x64-v0.16.5.zip` | 78014977 | `16C6E9FEDE53CC287313BEC05E5C3E1E96DC7683A8E1A35D94E858D08BB16683` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.5`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
 | v0.16.4 新玩法八单位与紧凑浮空岛版 | 2026-12-13 | 正式 | `fd5f686` | `Siege-windows-x64-v0.16.4.zip` | 78015004 | `035AD367344C569C3F097721C1C34420B8C29A4BBA8C951EE0D370B2BBD30C81` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.4`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 11 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、`[terrain-chibi]` 0 回退；大图 `link:1:4:l` 已随紧凑浮空岛移除，不再验收；退出时有引擎 RID 泄漏警告（不影响对局）；源码快速 Release 测试 2382 条通过、1 条跳过、0 失败；未实机试玩 |
@@ -52,6 +53,14 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.17.0 四主题地图与双规格战役版（2026-12-27）
+
+- **四张精选主题地图**（`3c1a746`）：新增「中央圣域」「双河夹洲」「雪山隘口」「沙海绿洲」四张主题战场地图，各具独立地貌生成与主题地貌色板（中央圣域与改动前同种子同人数逐格一致）。
+- **2×2 / 4×4 双规格战役**：支持 2×2 紧凑战役（4 分区 `1–4`）与 4×4 大型战役（16 分区 `A1–D4`，回合上限 30）双规格切换。
+- **选图界面重构**：新版 4 卡主题选图界面搭配双规格切换，海图与战场同步显示分区标签。
+- **地图标识向后兼容**：`LinkMapId` 支持新格式 `link:<种子>:<人数>:<主题>:<规格>`，同时完全兼容旧格式地图 ID。
+- **已知情况**：云端 Linux 交叉导出（Godot 4.7.2 .NET 导出模板），dotnet 与 Godot 工程 Release 构建 0 警告 0 错误，源码 Release 快速测试 2407 通过 / 1 跳过 / 0 失败；Windows exe 未实机验收，未实机试玩；暂未提供 macOS 版。
 
 ### v0.16.7 首启教学引导、快速局预设与新手保护版（2026-12-26）
 
