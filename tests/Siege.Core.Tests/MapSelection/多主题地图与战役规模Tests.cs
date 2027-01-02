@@ -9,7 +9,7 @@ using Siege.Presentation.Visibility;
 namespace Siege.Core.Tests.MapSelection;
 
 /// <summary>
-/// uiux-redesign-v3 单元测试：精选四主题元数据、2×2 / 4×4 战役规模与分区标签、五段链接图标识兼容、
+/// uiux-redesign-v3 单元测试：精选五主题元数据、2×2 / 4×4 战役规模与分区标签、五段链接图标识兼容、
 /// 主题混盐生成与规格几何不变性、选图视图模型（主题/规格/回合上限/回退/快速局/重开）、设置往返与默认视图指纹。
 /// </summary>
 public class 多主题地图与战役规模Tests
@@ -63,16 +63,16 @@ public class 多主题地图与战役规模Tests
     }
 
     [Fact]
-    public void 精选四主题目录齐全且生成行为符合口径()
+    public void 精选五主题目录齐全且生成行为符合口径()
     {
-        // ListFeaturedThemes 返回 4 张且字段齐全。
+        // ListFeaturedThemes 返回 5 张且字段齐全。
         var themes = MapCatalog.ListFeaturedThemes();
-        Assert.Equal(4, themes.Length);
+        Assert.Equal(5, themes.Length);
         Assert.Equal(
-            [MapThemes.CentralSanctuaryId, MapThemes.TwinRiversId, MapThemes.SnowyPassId, MapThemes.DesertOasisId],
+            [MapThemes.CentralSanctuaryId, MapThemes.TwinRiversId, MapThemes.SnowyPassId, MapThemes.DesertOasisId, MapThemes.MoltenRiftId],
             themes.Select(t => t.ThemeId));
-        Assert.Equal(["sanctuary", "rivers", "snow", "desert"], themes.Select(t => t.Code));
-        Assert.Equal(["中央圣域", "双河夹洲", "雪山隘口", "沙海绿洲"], themes.Select(t => t.DisplayName));
+        Assert.Equal(["sanctuary", "rivers", "snow", "desert", "magma"], themes.Select(t => t.Code));
+        Assert.Equal(["中央圣域", "双河夹洲", "雪山隘口", "沙海绿洲", "熔火裂谷"], themes.Select(t => t.DisplayName));
         Assert.All(themes, t =>
         {
             Assert.False(string.IsNullOrWhiteSpace(t.Trait));
@@ -93,13 +93,15 @@ public class 多主题地图与战役规模Tests
         Assert.Equal(2, sanctuary.SectorRows);
         Assert.Equal(MapFile.ToJson(legacy), MapFile.ToJson(sanctuary));
 
-        // 四主题同 seed 生成的 MapData.ThemeId / Sector 正确；不同主题间布局或地表存在差异。
+        // 五主题同 seed 生成的 MapData.ThemeId / Sector 正确；不同主题间布局或地表存在差异。
         MapData rivers = LinkMapGenerator.Generate(seed, players, MapThemes.TwinRiversId, CampaignScale.Compact2x2);
         MapData snow = LinkMapGenerator.Generate(seed, players, MapThemes.SnowyPassId, CampaignScale.Compact2x2);
         MapData desert = LinkMapGenerator.Generate(seed, players, MapThemes.DesertOasisId, CampaignScale.Compact2x2);
+        MapData molten = LinkMapGenerator.Generate(seed, players, MapThemes.MoltenRiftId, CampaignScale.Compact2x2);
         Assert.Equal((MapThemes.TwinRiversId, 2, 2, "link:42:4:rivers:2x2"), (rivers.ThemeId, rivers.SectorCols, rivers.SectorRows, rivers.Id));
         Assert.Equal((MapThemes.SnowyPassId, 2, 2, "link:42:4:snow:2x2"), (snow.ThemeId, snow.SectorCols, snow.SectorRows, snow.Id));
         Assert.Equal((MapThemes.DesertOasisId, 2, 2, "link:42:4:desert:2x2"), (desert.ThemeId, desert.SectorCols, desert.SectorRows, desert.Id));
+        Assert.Equal((MapThemes.MoltenRiftId, 2, 2, "link:42:4:magma:2x2"), (molten.ThemeId, molten.SectorCols, molten.SectorRows, molten.Id));
 
         // 比较同 seed 下不同主题的实际障碍或地表差异（不只看 Id）。
         static string GeometrySignature(MapData m) => string.Join(
@@ -110,10 +112,13 @@ public class 多主题地图与战役规模Tests
         string sigRivers = GeometrySignature(rivers);
         string sigSnow = GeometrySignature(snow);
         string sigDesert = GeometrySignature(desert);
+        string sigMolten = GeometrySignature(molten);
         Assert.NotEqual(sigSanctuary, sigRivers);
         Assert.NotEqual(sigSanctuary, sigSnow);
         Assert.NotEqual(sigSanctuary, sigDesert);
+        Assert.NotEqual(sigSanctuary, sigMolten);
         Assert.NotEqual(sigRivers, sigSnow);
+        Assert.NotEqual(sigDesert, sigMolten);
 
         // 4×4 与 2×2 同主题同 seed 几何逐格一致，仅 Id 与分区行列不同。
         MapData rivers4x4 = LinkMapGenerator.Generate(seed, players, MapThemes.TwinRiversId, CampaignScale.Large4x4);
@@ -136,6 +141,46 @@ public class 多主题地图与战役规模Tests
         Assert.Equal(MapThemes.TwinRiversId, resolved.ThemeId);
         Assert.Equal(4, resolved.SectorCols);
         Assert.Equal(4, resolved.SectorRows);
+    }
+
+    [Fact]
+    public void 熔火裂谷标识往返与双规格生成校验通过()
+    {
+        // 熔火裂谷五段与四段标识往返。
+        Assert.Equal("link:42:4:magma:4x4", LinkMapId.Format(42UL, 4, MapThemes.MoltenRiftId, CampaignScale.Large4x4));
+        Assert.Equal("link:42:4:magma:2x2", LinkMapId.Format(42UL, 4, MapThemes.MoltenRiftId, CampaignScale.Compact2x2));
+        ParsedLinkMapId moltenFour = LinkMapId.ParseFull("link:42:3:magma");
+        Assert.Equal(new ParsedLinkMapId(42UL, 3, MapTier.Small, MapThemes.MoltenRiftId, CampaignScale.Compact2x2), moltenFour);
+        Assert.Equal("link:42:3:magma:2x2", LinkMapId.Normalize("link:42:3:magma"));
+        Assert.Equal(
+            new ParsedLinkMapId(42UL, 4, MapTier.Small, MapThemes.MoltenRiftId, CampaignScale.Large4x4),
+            LinkMapId.ParseFull(" link:042:4:MAGMA:4X4 "));
+
+        // 熔火裂谷两种规格各生成一次，验证 ThemeId、Id、分区及整图静态校验（连通与出生区）。
+        const ulong seed = 42UL;
+        const int players = 4;
+        MapData molten2x2 = LinkMapGenerator.Generate(seed, players, MapThemes.MoltenRiftId, CampaignScale.Compact2x2);
+        MapData molten4x4 = LinkMapGenerator.Generate(seed, players, MapThemes.MoltenRiftId, CampaignScale.Large4x4);
+        Assert.Equal((MapThemes.MoltenRiftId, 2, 2, "link:42:4:magma:2x2"), (molten2x2.ThemeId, molten2x2.SectorCols, molten2x2.SectorRows, molten2x2.Id));
+        Assert.Equal((MapThemes.MoltenRiftId, 4, 4, "link:42:4:magma:4x4"), (molten4x4.ThemeId, molten4x4.SectorCols, molten4x4.SectorRows, molten4x4.Id));
+
+        GameBoard board2x2 = GameBoard.Load(molten2x2);
+        GameBoard board4x4 = GameBoard.Load(molten4x4);
+        Assert.Equal(molten2x2.Id, board2x2.Map.Id);
+        Assert.Equal(molten4x4.Id, board4x4.Map.Id);
+
+        // 同 seed 下 2×2 与 4×4 几何逐格一致，且与中央圣域的布局/地表存在差异。
+        static string GeometrySignature(MapData m) => string.Join(
+            "|",
+            m.Obstacles.Order().Select(c => c.ToNotation()).Concat(
+                m.AllCoords().Select(c => $"{c.X},{c.Y}:{m.HeightAt(c)}:{(int)m.SurfaceAt(c)}")));
+        MapData sanctuary = LinkMapGenerator.Generate(seed, players, MapThemes.CentralSanctuaryId, CampaignScale.Compact2x2);
+        Assert.Equal(GeometrySignature(molten2x2), GeometrySignature(molten4x4));
+        Assert.NotEqual(GeometrySignature(sanctuary), GeometrySignature(molten2x2));
+
+        // MapCatalog.Resolve 解析熔火裂谷五段标识并回填主题与分区。
+        MapData resolved = MapCatalog.Resolve("link:42:4:magma:4x4");
+        Assert.Equal((MapThemes.MoltenRiftId, 4, 4, "link:42:4:magma:4x4"), (resolved.ThemeId, resolved.SectorCols, resolved.SectorRows, resolved.Id));
     }
 
     [Fact]

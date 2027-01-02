@@ -18,7 +18,7 @@ public static class MapCatalog
     /// <summary>缺省地图标识（board-link-mode Q4 / 规格 map-selection「批量入口缺省」；map-expand-25 D1 起带人数）：批量与终端入口未给地图选项时加载 <c>link:1:4</c>；图形版未给时进入新局界面。</summary>
     public const string DefaultId = LinkMapId.Prefix + ":1:4";
 
-    /// <summary>返回 4 张精选战场地图主题的只读元数据（uiux-redesign-v3，唯一来源 <see cref="MapThemes.All"/>）。</summary>
+    /// <summary>返回 5 张精选战场地图主题的只读元数据（uiux-redesign-v3，唯一来源 <see cref="MapThemes.All"/>）。</summary>
     public static ImmutableArray<MapThemeInfo> ListFeaturedThemes() => MapThemes.All;
 
     /// <summary>
