@@ -226,7 +226,39 @@ public sealed record TerrainPalette
     };
 
     /// <summary>
-    /// 命令行 <c>--palette=</c> 可选的基础色板（段 ② 负责人选定 A，保持既有行为不变；4 张精选地图的主题色板均以 A 为基底派生）。
+    /// 熔火裂谷主题色板（以 <see cref="A"/> 为基底派生）：
+    /// 玄武岩黑灰岛体、灰烬暖调暗草、焦土土路、深炭林地、暗红岩台与崖壁、炽橙熔岩流及熔浆橙瀑布。
+    /// </summary>
+    public static readonly TerrainPalette MoltenRift = A with
+    {
+        Name = "MoltenRift",
+        Intent = "熔火裂谷：灰烬暗草、焦土深炭、暗红岩崖、玄武岩黑灰岛体与炽橙熔岩流（由色板 A 派生）",
+        GrassPatchA = Color.Color8(128, 114, 108),
+        GrassPatchB = Color.Color8(136, 112, 102),
+        GrassPatchC = Color.Color8(120, 116, 112),
+        Road = Color.Color8(166, 128, 98),
+        Forest = Color.Color8(68, 64, 58),
+        Desert = Color.Color8(218, 196, 166),
+        Marsh = Color.Color8(84, 86, 68),
+        Crag = Color.Color8(136, 86, 78),
+        Shallows = Color.Color8(246, 154, 96),
+        Rock = Color.Color8(50, 44, 48),
+        RockShade = Color.Color8(30, 26, 30),
+        DeepWater = Color.Color8(238, 98, 30),
+        Obstacle = Color.Color8(88, 76, 78),
+        SlopeSide = Color.Color8(124, 72, 58),
+        CliffSide = Color.Color8(94, 48, 44),
+        HighWash = Color.Color8(255, 228, 196),
+        BankFoam = Color.Color8(255, 198, 112),
+        IslandGround = Color.Color8(62, 54, 56),
+        IslandCliff = Color.Color8(54, 46, 48),
+        IslandRoot = Color.Color8(36, 30, 34),
+        IslandTiers = [Color.Color8(74, 62, 60), Color.Color8(52, 46, 48), Color.Color8(34, 30, 34)],
+        Waterfall = new Color(0.95f, 0.42f, 0.14f, 0.94f),
+    };
+
+    /// <summary>
+    /// 命令行 <c>--palette=</c> 可选的基础色板（段 ② 负责人选定 A，保持既有行为不变；5 张精选地图的主题色板均以 A 为基底派生）。
     /// </summary>
     public static readonly IReadOnlyList<TerrainPalette> All = [A];
 
@@ -240,6 +272,7 @@ public sealed record TerrainPalette
             MapThemes.TwinRiversId => TwinRivers,
             MapThemes.SnowyPassId => SnowyPass,
             MapThemes.DesertOasisId => DesertOasis,
+            MapThemes.MoltenRiftId => MoltenRift,
             _ => A,
         };
 
