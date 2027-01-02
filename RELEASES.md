@@ -24,6 +24,7 @@
 
 | 版本 | 日期 | 类型 | 标签提交 | 附件 | 大小（字节） | SHA256 | 官网 | 验收 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v0.18.0 熔火裂谷新地图版 | 2027-01-02 | 正式 · Latest | `4745205` | `Siege-windows-x64-v0.18.0.zip` | 78195035 | `D6733B298F95FCC61375F78C93F3AA1D8A18A3BD06C2AF5E58A304C96C8B896E` | Workers，与本条登记同一提交 | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 构建与快速测试通过；Windows exe 未实机验收，未实机试玩 |
 | v0.17.0 四主题地图与双规格战役版 | 2026-12-27 | 正式 · Latest | `3c1a746` | `Siege-windows-x64-v0.17.0.zip` | 78194741 | `A254C681C9F5FAF7E1D1164A88598BBDA0869E65DEEDB019D4B9F2AF8CF7564D` | Workers，与本条登记同一提交 | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 构建与快速测试通过；Windows exe 未实机验收，未实机试玩 |
 | v0.16.7 首启教学引导、快速局预设与新手保护版 | 2026-12-26 | 正式 | `6ed672d` | `Siege-windows-x64-v0.16.7.zip` | 78182947 | `403FC8699DCEB4819F0BC16CA5CE004B9D3F3EAEB49804E308B3BD0AA09DCB83` | Workers | 云端 Linux 交叉导出 Windows x64 包（Godot 4.7.2 .NET 导出模板），dotnet 与 Godot 工程构建 0 警告 0 错误；Windows exe 未实机验收，未实机试玩 |
 | v0.16.6 新玩法三阶段战斗动画与四家族沙盘协同特效版 | 2026-12-18 | 正式 · Latest | `b121f54` | `Siege-windows-x64-v0.16.6.zip` | 78053377 | `2F6ACC96C4BF1B3528565EF4343D5C4986C307778F1AF7A45642903AFE3C83B5` | Workers，与本条登记同一提交 | Windows 本机解压到 `E:\wws\Siege-v0.16.6`，独立 exe headless 五项验收（小图 `link:1:4` 与 2 人图 `link:1:2` 各 6 大回合、新玩法 `--simul --auto-demo` 6 回合、`--map-select --auto-demo` 12 步、`--auto-demo --home-check --home-replay`）全部退出码 0、自检零失败、退出零 RID / ObjectDB 泄漏、`[terrain-chibi]` 0 回退；源码快速 Release 测试 2388 条通过、1 条跳过、0 失败；未实机试玩 |
@@ -53,6 +54,12 @@
 v0.1.0–v0.3.0 的 SHA256 取自 GitHub 记录的附件摘要。
 
 ## 各版本说明
+
+### v0.18.0 熔火裂谷新地图版（2027-01-02）
+
+- **第五张精选主题地图「熔火裂谷」**（`d90849f`，经 PR #2 合入，合并提交 `4745205`）：在既有主题框架（生成盐 + 主题地貌色板）内新增第五张精选地图：玄武岩黑灰岛体、灰烬暗草、焦土深炭、暗红岩崖与炽橙熔岩流专属色板，核心争夺点「熔核祭坛 · 裂谷隘口」；地图标识 `link:<种子>:<人数>:magma:<规格>`，2×2 与 4×4 双规格均可玩，选图界面主题卡自动增至 5 张。
+- **既有四图零扰动**：中央圣域同种子同人数与改动前逐格一致；双河夹洲、雪山隘口、沙海绿洲的生成盐与色板数值未动；生成器内部逻辑未改。
+- **已知情况**：云端 Linux 交叉导出（Godot 4.7.2 .NET 导出模板），dotnet 与 Godot 工程 Release 构建通过；源码快速测试 2409 通过 / 10 跳过 / 0 失败（本机容器 vstest 的 testhost 通道不可用，改用进程内 xrunner 全量分批实跑）；Windows exe 未实机验收，未实机试玩；暂未提供 macOS 版。
 
 ### v0.17.0 四主题地图与双规格战役版（2026-12-27）
 

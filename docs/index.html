@@ -158,10 +158,10 @@
       <h1>围杀 Siege<small>回合制策略构筑 · 原型</small></h1>
       <p class="lead">2–4 方在一块 60×60 的大陆上各自选点插旗，旗与旗之间至少隔 20 格。前三个大回合只在旗帜周围 13×13 里筑阵，第四个大回合起全图开放：像围棋一样围住对手的棋串把它提走，抢地块、夺信物，把“加值 × 倍率”滚成势力。</p>
       <div class="cta">
-        <a class="btn" href="https://github.com/Skysolderone/geme_demo/releases/download/v0.17.0/Siege-windows-x64-v0.17.0.zip">下载 Windows 版<span>64 位 · 约 74.6 MB · v0.17.0</span></a>
+        <a class="btn" href="https://github.com/Skysolderone/geme_demo/releases/download/v0.18.0/Siege-windows-x64-v0.18.0.zip">下载 Windows 版<span>64 位 · 约 74.6 MB · v0.18.0</span></a>
         <a class="btn ghost" href="https://github.com/Skysolderone/geme_demo/releases">全部版本</a>
       </div>
-      <p class="note">当前版本 v0.17.0（2026-12-27），四主题地图与双规格战役版：新增「中央圣域」「双河夹洲」「雪山隘口」「沙海绿洲」四张精选主题地图，支持 2×2 紧凑战役与 4×4 大型战役双规格切换，选图界面重构为 4 卡主题选图并同步显示分区标签。单机人机对局，1 名玩家对 1–3 个 AI；免安装，解压即玩。macOS 版暂未提供。首次打开的系统提示见<a href="#download">下载与安装</a>。</p>
+      <p class="note">当前版本 v0.18.0（2027-01-02），熔火裂谷新地图版：精选主题地图增至五张，新增「熔火裂谷」（玄武岩黑灰岛体、炽橙熔岩流，核心争夺点熔核祭坛），支持 2×2 紧凑战役与 4×4 大型战役双规格切换，选图界面主题卡增至 5 张，既有四图生成不变。单机人机对局，1 名玩家对 1–3 个 AI；免安装，解压即玩。macOS 版暂未提供。首次打开的系统提示见<a href="#download">下载与安装</a>。</p>
       <div class="shot"><img src="assets/hero-v0163.jpg" width="1600" height="900" alt="v0.16.3 独立主标题开始页实拍：左侧围杀 Siege 深板岩木品牌匾额与手绘羊皮纸菜单卡，右侧实时呈现晴空绘本卡通 3D 大陆地形"></div>
     </div>
   </div>
@@ -226,17 +226,17 @@
       <div class="dl">
         <div class="card" style="--c:var(--ink)">
           <h3>Windows</h3>
-          <a class="btn" href="https://github.com/Skysolderone/geme_demo/releases/download/v0.17.0/Siege-windows-x64-v0.17.0.zip">Siege-windows-x64-v0.17.0.zip<span>Windows 10 / 11，64 位 · v0.17.0</span></a>
+          <a class="btn" href="https://github.com/Skysolderone/geme_demo/releases/download/v0.18.0/Siege-windows-x64-v0.18.0.zip">Siege-windows-x64-v0.18.0.zip<span>Windows 10 / 11，64 位 · v0.18.0</span></a>
           <ol>
             <li>解压整个文件夹（<code>Siege.exe</code>、<code>Siege.pck</code> 和 <code>data_Siege.Godot_windows_x86_64</code> 要放在一起，别只拿出 exe）。</li>
             <li>运行 <code>Siege.exe</code>。</li>
             <li>出现“Windows 已保护你的电脑”时：点“更多信息”→“仍要运行”。</li>
           </ol>
-          <p class="note" style="word-break:break-all">SHA256：<code>A254C681C9F5FAF7E1D1164A88598BBDA0869E65DEEDB019D4B9F2AF8CF7564D</code></p>
+          <p class="note" style="word-break:break-all">SHA256：<code>D6733B298F95FCC61375F78C93F3AA1D8A18A3BD06C2AF5E58A304C96C8B896E</code></p>
         </div>
         <div class="card" style="--c:var(--line)">
           <h3>macOS</h3>
-          <p>v0.17.0 暂未提供 macOS 版。旧的 v0.3.0 有 macOS 包，但那是另一条开发线、规则不同，见<a href="https://github.com/Skysolderone/geme_demo/releases">全部版本</a>。</p>
+          <p>v0.18.0 暂未提供 macOS 版。旧的 v0.3.0 有 macOS 包，但那是另一条开发线、规则不同，见<a href="https://github.com/Skysolderone/geme_demo/releases">全部版本</a>。</p>
         </div>
       </div>
       <p class="note">显卡需要支持 Vulkan。不需要另装 .NET，运行时已经打在包里。遇到问题请到 <a href="https://github.com/Skysolderone/geme_demo/issues">Issues</a> 反馈。</p>
@@ -282,6 +282,14 @@ godot --path src/godot -- --map=link:12345          # 直接开一张指定种�
     <div class="wrap">
       <h2>更新记录</h2>
       <div class="log">
+        <h3>v0.18.0 熔火裂谷新地图版 <time datetime="2027-01-02">2027-01-02</time></h3>
+        <ul>
+          <li><b>第五张精选主题地图「熔火裂谷」</b>：独立生成盐与专属地貌色板（玄武岩黑灰岛体、灰烬暗草、焦土深炭、暗红岩崖与炽橙熔岩流），核心争夺点「熔核祭坛 · 裂谷隘口」，地图标识 <code>link:&lt;种子&gt;:&lt;人数&gt;:magma:&lt;规格&gt;</code>。</li>
+          <li><b>双规格均可玩</b>：2×2 紧凑战役与 4×4 大型战役都可选择熔火裂谷，选图界面主题卡增至 5 张。</li>
+          <li><b>既有四图不变</b>：中央圣域同种子同人数与改动前逐格一致，其余三图的生成盐与色板未动。</li>
+        </ul>
+      </div>
+      <div class="log" style="margin-top:22px">
         <h3>v0.17.0 四主题地图与双规格战役版 <time datetime="2026-12-27">2026-12-27</time></h3>
         <ul>
           <li><b>四张精选主题地图</b>：新增「中央圣域」「双河夹洲」「雪山隘口」「沙海绿洲」四张主题战场地图，各具独立地貌生成与主题地貌色板（中央圣域与改动前同种子同人数逐格一致）。</li>
